@@ -5,8 +5,7 @@ use std::fs::{self, FileTimes};
 use std::io;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use kit_base::jspath;
-use kit_base::Env;
+use kit_base::{local_files, Env};
 use kit_store::dispatch::code_index_extract::classify_stamp;
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 use serde_json::Value;
@@ -151,7 +150,7 @@ fn drop_path(db: &Connection, path: &str) -> rusqlite::Result<()> {
 
 /// A file's text and symbols, `None` for one that is no text.
 fn read(file: &File) -> io::Result<Option<(String, Vec<Symbol>)>> {
-    let bytes = fs::read(&file.abs)?;
+    let bytes = local_files::read(&file.abs)?;
     Ok(source::is_text(&bytes).then(|| {
         let text = String::from_utf8_lossy(&bytes).into_owned();
         let symbols = symbols(&file.lang, &text, &file.rel);
@@ -222,7 +221,7 @@ fn apply(db: &Connection, plan: &Plan, before: Option<&str>, states: Option<&[(S
             set(LISTED_KEY, &now_ms().to_string())?;
         }
         set(STAMP_KEY, &stamp())?;
-        set(ROOT_KEY, &jspath::realpath(root).unwrap_or_else(|| root.to_string()))?;
+        set(ROOT_KEY, &local_files::real(root).unwrap_or_else(|| root.to_string()))?;
         Ok(Applied::Level)
     };
     db.execute_batch("BEGIN IMMEDIATE")?;

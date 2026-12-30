@@ -1,9 +1,9 @@
 //! The file that holds a work item (`findItemFile`, scripts/q-show.mjs).
 
-use std::fs;
 use std::path::Path;
 
-use kit_base::jspath;
+use kit_base::local_files;
+use kit_base::local_path::LocalPath;
 use kit_base::runtime_path::is_sealed_runtime;
 use kit_store::frameworks::cap_routing::{project_table, Project};
 use kit_store::tickets::id_utils::read_id_config;
@@ -28,16 +28,16 @@ pub fn find_in(ai_dir: &str, id: &str) -> Option<String> {
     STORES.iter().find_map(|store| {
         let folder = store.split('/').next().unwrap_or(store).to_uppercase();
         let listed_as = format!("{key}-{folder}-");
-        let names = fs::read_dir(join(&[ai_dir, store])).ok()?.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned());
-        names.into_iter().find(|name| holds(name, id, &listed_as)).map(|name| join(&[ai_dir, store, &name]))
+        let mut names = local_files::entries(&join(&[ai_dir, store])).ok()?.map(|entry| entry.file_name().to_string_lossy().into_owned());
+        names.find(|name| holds(name, id, &listed_as)).map(|name| join(&[ai_dir, store, &name]))
     })
 }
 
 /// The registered stores in the order they are asked. A store in the temp folder is a test's copy: it answers last.
 fn registered(ctx: &Ctx) -> Vec<String> {
-    let kit = jspath::realpath(&ctx.kit_root).unwrap_or_else(|| ctx.kit_root.clone());
+    let kit = local_files::real(&ctx.kit_root).unwrap_or_else(|| ctx.kit_root.clone());
     let own = (!is_sealed_runtime(&kit, &ctx.cwd, &ctx.env)).then(|| join(&[&ctx.kit_root, ".ai"]));
-    let real = |path: &str| jspath::realpath(path).unwrap_or_else(|| ctx.resolve(path)).to_lowercase();
+    let real = |path: &str| local_files::real(path).unwrap_or_else(|| ctx.resolve(path)).to_lowercase();
     let temp = real(&ctx.env.temp_dir());
     let (copies, stores): (Vec<String>, Vec<String>) =
         own.into_iter().chain(project_table(&ctx.registry).into_iter().map(|Project { ai_dir, .. }| ai_dir)).partition(|dir| real(dir).starts_with(&temp));
@@ -45,7 +45,8 @@ fn registered(ctx: &Ctx) -> Vec<String> {
 }
 
 /// The file of `id`: in the store of `root`, in its frameworks' stores, then in every registered project's.
-pub fn find(ctx: &Ctx, id: &str, root: &str) -> Option<String> {
+pub fn find(ctx: &Ctx, id: &str, root: &LocalPath) -> Option<String> {
+    let root = root.as_str();
     // A framework's store without an id key is no store of its own: its items are in the registered one.
     let frameworks = ctx.frameworks(root).into_iter().map(|framework| join(&[&framework.dir, ".ai"])).filter(|dir| !read_id_config(Path::new(dir)).key.is_empty());
     let near = std::iter::once(join(&[root, ".ai"])).chain(frameworks);

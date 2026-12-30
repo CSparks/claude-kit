@@ -3,6 +3,8 @@
 use std::path::Path;
 
 use kit_base::jstext::trim;
+use kit_base::local_files;
+use kit_base::local_path::LocalPath;
 use kit_store::cache::parse::{row_of, Row};
 use kit_store::cache::trail::{clip, store_rank, GIST_UNITS};
 use kit_store::questions::js::utf16_len;
@@ -46,10 +48,10 @@ fn scanned(text: &str, file: &StoreFile, key: &str) -> Scanned {
 }
 
 /// Every item of the store at `root`, in the order of its folders and files. A file that is gone by now is left out.
-pub fn items(root: &str) -> Vec<Scanned> {
-    let ai_dir = join(&[root, ".ai"]);
+pub fn items(root: &LocalPath) -> Vec<Scanned> {
+    let ai_dir = join(&[root.as_str(), ".ai"]);
     let key = read_id_config(Path::new(&ai_dir)).key;
-    let read = |file: &StoreFile| std::fs::read(join(&[&ai_dir, &file.rel_path])).ok().map(|bytes| scanned(&String::from_utf8_lossy(&bytes), file, &key));
+    let read = |file: &StoreFile| local_files::read(&join(&[&ai_dir, &file.rel_path])).ok().map(|bytes| scanned(&String::from_utf8_lossy(&bytes), file, &key));
     parallel::map(&stat_store_files(Path::new(&ai_dir)), read).into_iter().flatten().collect()
 }
 
@@ -85,7 +87,7 @@ pub fn in_order(mut found: Vec<(&Scanned, Value)>) -> Value {
 /// `q mentions <agent>`: the comments that call an agent, read or not (scripts/comments.mjs).
 pub fn mentions(asked: &Asked) -> Result<Value, crate::Stop> {
     let agent = asked.args.first().filter(|agent| !agent.is_empty()).ok_or_else(|| crate::Stop::message("mentions needs an <agent>: q mentions <agent>"))?;
-    let read = kit_store::comments::acknowledged(asked.root, agent);
+    let read = kit_store::comments::acknowledged(asked.root.as_str(), agent);
     let mut rows = Vec::new();
     for item in items(asked.root).iter().filter(|item| item.row.store == "tickets") {
         for comment in kit_store::comments::parse_comments(&item.row.body).into_iter().filter(|comment| comment.mentions(agent)) {

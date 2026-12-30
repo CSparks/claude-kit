@@ -128,7 +128,7 @@ pub fn next_id(asked: &Asked) -> Result<Value, Stop> {
     let store = store(asked.args.get(1))?;
     let highest = asked.select("SELECT MAX(num) AS m FROM items WHERE scope = ? AND store = ?", &[scope, store])?;
     let next = highest.first().and_then(|row| row["m"].as_u64()).unwrap_or(0) + 1;
-    let pad = read_id_config(Path::new(&join(&[asked.root, ".ai"]))).pad;
+    let pad = read_id_config(Path::new(&join(&[asked.root.as_str(), ".ai"]))).pad;
     Ok(json!([{ "id": format_item_id(scope, store, next, pad), "scope": scope, "store": store, "num": next }]))
 }
 

@@ -4,6 +4,7 @@
 use std::rc::Rc;
 
 use kit_base::jspath::{self, Style};
+use kit_base::local_files;
 use kit_store::config::closed_paths;
 use kit_store::exclusions::glob_to_regexp;
 use regex::Regex;
@@ -47,7 +48,7 @@ fn canonical(ctx: &Ctx, path: &str) -> String {
     let mut tail: Vec<String> = Vec::new();
     let full = loop {
         let whole = |at: &str| join(&std::iter::once(at).chain(tail.iter().rev().map(String::as_str)).collect::<Vec<_>>());
-        if let Some(real) = jspath::realpath(&at) {
+        if let Some(real) = local_files::real(&at) {
             break whole(&real);
         }
         let parent = dirname(&at);

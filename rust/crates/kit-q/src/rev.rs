@@ -2,16 +2,17 @@
 //! folder, searched there and removed; the checkout and the index are never touched.
 
 use std::collections::HashSet;
-use std::fs;
 use std::rc::Rc;
 use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
+use std::{fs, io};
 
 use kit_base::jspath;
+use kit_base::local_path::LocalPath;
 use kit_store::exclusions::glob_to_regexp;
 use regex::Regex;
 
-use crate::ctx::{dirname, join, Ctx};
+use crate::ctx::{dirname, Ctx};
 use crate::filter::is_glob;
 use crate::flags::Flags;
 use crate::index::Index;
@@ -32,21 +33,30 @@ static PLACE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(.*?)((?::[0-9]+(?:-[0-9]+)?)|(?:-[0-9]+))$").expect("a pattern of this crate compiles"));
 
 /// The scratch folder, removed with its content when the search is over.
-struct Scratch(String);
+struct Scratch(LocalPath);
 
 impl Scratch {
     fn new(ctx: &Ctx) -> Result<Scratch, Stop> {
         let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_nanos());
-        let dir = join(&[&ctx.env.temp_dir(), &format!("q-rev-{}-{stamp}", std::process::id())]);
-        fs::create_dir(&dir).map_err(Stop::message)?;
+        let dir = ctx.local(&ctx.env.temp_dir(), &format!("q-rev-{}-{stamp}", std::process::id())).map_err(Stop::Message)?;
+        fs::create_dir(dir.as_str()).map_err(Stop::message)?;
         Ok(Scratch(dir))
+    }
+
+    /// Writes one file of the commit. False when its path names no file inside the folder, which a commit made by hand can hold.
+    fn write(&self, path: &str, bytes: &[u8]) -> io::Result<bool> {
+        let is_inside = |file: &LocalPath| file.as_str().strip_prefix(self.0.as_str()).is_some_and(|rest| rest.starts_with(['/', '\\']));
+        let Some(file) = self.0.join(path).filter(is_inside) else { return Ok(false) };
+        fs::create_dir_all(dirname(file.as_str()))?;
+        fs::write(file.as_str(), bytes)?;
+        Ok(true)
     }
 }
 
 impl Drop for Scratch {
     fn drop(&mut self) {
         // A scratch folder that stays is harmless.
-        let _ = fs::remove_dir_all(&self.0);
+        let _ = fs::remove_dir_all(self.0.as_str());
     }
 }
 
@@ -104,13 +114,21 @@ pub fn rows(ctx: &Ctx, verb: &str, flags: &Flags, root: &str, rev: &str, search:
     let kept: Vec<String> = kept.into_iter().take(MAX_FILES).map(|(path, _)| path).collect();
     let scratch = Scratch::new(ctx)?;
     let blobs = read_blobs(&top, &commit, &kept, &ctx.env);
-    for (path, bytes) in &blobs {
-        let file = join(&[&scratch.0, path]);
-        fs::create_dir_all(dirname(&file)).and_then(|()| fs::write(&file, bytes)).map_err(Stop::message)?;
+    let mut present: HashSet<String> = HashSet::new();
+    let mut unplaced: Vec<String> = Vec::new();
+    for (path, bytes) in blobs {
+        if scratch.write(&path, &bytes).map_err(Stop::message)? {
+            present.insert(path);
+        } else {
+            unplaced.push(path);
+        }
     }
-    let present: HashSet<String> = blobs.into_keys().collect();
-    let hits = scan_rows(ctx, &scratch.0, Some(&scratch.0), |index| search(&scratch.0, index))?;
-    let mut rows = tagged(hits, &jspath::slashed(&ctx.resolve(&scratch.0)), &present, rev, &commit);
+    let folder = scratch.0.as_str();
+    let hits = scan_rows(ctx, folder, Some(folder), |index| search(folder, index))?;
+    let mut rows = tagged(hits, &jspath::slashed(folder), &present, rev, &commit);
+    if !unplaced.is_empty() {
+        rows.push(Row::note(format!("NOT read at {rev}: {} (no file name inside a folder)", unplaced.join(", "))));
+    }
     if !too_large.is_empty() {
         let names: Vec<&str> = too_large.iter().take(NAMES_SHOWN).map(|(path, _)| path.as_str()).collect();
         let (plural, more) = (if too_large.len() == 1 { "" } else { "s" }, if too_large.len() > NAMES_SHOWN { ", …" } else { "" });
@@ -126,6 +144,25 @@ pub fn rows(ctx: &Ctx, verb: &str, flags: &Flags, root: &str, rev: &str, search:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_of_a_commit_is_never_written_outside_the_scratch_folder() {
+        let env = kit_base::Env::from_process();
+        let ctx = Ctx::new(env.clone(), env.temp_dir(), env.temp_dir());
+        let scratch = Scratch::new(&ctx).ok().unwrap();
+        let folder = scratch.0.clone();
+        assert!(scratch.write("a/b.rs", b"x").unwrap() && folder.join("a/b.rs").unwrap().exists());
+        for path in ["../q-rev-out.rs", "a/../../q-rev-out.rs", "/q-rev-out.rs", "//host/share/a", "."] {
+            assert!(!scratch.write(path, b"x").unwrap(), "{path}");
+        }
+        #[cfg(windows)]
+        for path in [r"..\q-rev-out.rs", r"\\host\share\a", r"C:\q-rev-out.rs", "a/NUL"] {
+            assert!(!scratch.write(path, b"x").unwrap(), "{path}");
+        }
+        assert!(!folder.parent().unwrap().join("q-rev-out.rs").unwrap().exists());
+        drop(scratch);
+        assert!(!folder.exists());
+    }
 
     #[test]
     fn a_place_carries_the_revision_after_its_path() {

@@ -52,7 +52,7 @@ fn matched(index: &Index, search: &Search, matcher: &Matcher, candidates: &[Cand
         Some(_) => HashMap::new(),
         None => index.files.iter().map(|file| (file.rel.as_str(), file.abs.as_str())).collect(),
     };
-    let read = |candidate: &Candidate| std::fs::read(on_disk.get(candidate.path.as_str())?).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+    let read = |candidate: &Candidate| kit_base::local_files::read(on_disk.get(candidate.path.as_str())?).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
     let mut found = Vec::new();
     for (at, candidate) in candidates.iter().enumerate() {
         if Instant::now() >= until {

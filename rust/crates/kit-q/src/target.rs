@@ -91,12 +91,13 @@ pub fn resolve(ctx: &Ctx, flags: &Flags, root: &str, source: &Source) -> Result<
     let Some(dir) = dir else {
         return Ok(Target { path: path.map(|path| repo_relative(root, &path)), root: root.to_string(), source: source.clone(), scanned: None, prefix: None });
     };
-    if let Some((top, place)) = indexed_place(ctx, &ctx.local(".", &dir).map_err(Stop::Message)?) {
+    let full = ctx.local(".", &dir).map_err(Stop::Message)?;
+    if let Some((top, place)) = indexed_place(ctx, &full) {
         let inner = path.map(|path| repo_relative(&top, &path));
         let path = [Some(place), inner].into_iter().flatten().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("/");
         return Ok(Target { path: Some(path).filter(|path| !path.is_empty()), prefix: Some(top.clone()), root: top, source: Source::Repo, scanned: None });
     }
     let found = scan(ctx, &dir)?;
     let path = path.map(|path| repo_relative(&dir, &path));
-    Ok(Target { source: Source::Listed(std::rc::Rc::clone(&found.index)), path, root: dir.clone(), scanned: Some((found, dir)), prefix: None })
+    Ok(Target { source: Source::Listed(std::rc::Rc::clone(&found.index)), path, root: full.to_string(), scanned: Some((found, dir)), prefix: None })
 }

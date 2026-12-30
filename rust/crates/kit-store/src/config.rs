@@ -2,12 +2,11 @@
 //! a missing or malformed file gives the documented default.
 
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-use kit_base::jspath::Style;
-use kit_base::jstext;
+use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
+use kit_base::{jstext, local_files};
 
 use crate::js::{self, pattern, DOT};
 
@@ -18,7 +17,7 @@ pub(crate) fn read_ai(root: &str, name: &str) -> Option<String> {
 
 /// `read_ai` for a gate: `Ok(None)` only when there is no such file, an error when one is there and cannot be read.
 pub(crate) fn read_ai_checked(root: &str, name: &str) -> std::io::Result<Option<String>> {
-    match std::fs::read(Path::new(root).join(".ai").join(name)) {
+    match local_files::read(&jspath::join(Style::native(), &[root, ".ai", name])) {
         Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
         Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => Ok(None),
         Err(e) => Err(e),

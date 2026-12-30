@@ -1,11 +1,9 @@
 //! One store file as the database's rows (scripts/db-parse.mjs, scripts/item-front.mjs). No database here.
 
 use std::collections::HashSet;
-use std::fs;
 use std::io;
-use std::path::Path;
 
-use kit_base::{jspath, jstext};
+use kit_base::{jspath, jstext, local_files};
 use serde_json::{Map, Value};
 
 use crate::js::pattern;
@@ -191,5 +189,5 @@ pub fn row_of(text: &str, entry: &StoreFile, key: &str) -> Row {
 /// Reads one store file.
 pub fn read_row(ai_dir: &str, entry: &StoreFile, key: &str) -> io::Result<Row> {
     let path = jspath::join(jspath::Style::native(), &[ai_dir, &entry.rel_path]);
-    Ok(row_of(&String::from_utf8_lossy(&fs::read(Path::new(&path))?), entry, key))
+    Ok(row_of(&String::from_utf8_lossy(&local_files::read(&path)?), entry, key))
 }

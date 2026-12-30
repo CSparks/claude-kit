@@ -1,10 +1,10 @@
 //! `q show <id> [<id> …] [--project <name>]`: work items in full (scripts/q-show.mjs). Above the text of an item stand its
 //! file, the decisions that replaced it, the commits that landed it and who was asked about it.
 
-use std::fs;
 use std::sync::LazyLock;
 
-use kit_base::{jspath, jstext};
+use kit_base::local_path::LocalPath;
+use kit_base::{jspath, jstext, local_files};
 use kit_store::questions::question_asks::asked_entries;
 use regex::Regex;
 
@@ -53,7 +53,7 @@ fn parse(args: &[String]) -> Result<Asked, Stop> {
 }
 
 fn read(file: &str) -> Result<String, Stop> {
-    let bytes = fs::read(file).map_err(|error| Stop::message(format!("{file}: {error}")))?;
+    let bytes = local_files::read(file).map_err(|error| Stop::message(format!("{file}: {error}")))?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
@@ -94,7 +94,7 @@ fn item(file: &str) -> Result<Vec<String>, Stop> {
     Ok(above.chain(text.split('\n').map(str::to_string)).collect())
 }
 
-pub fn shown(ctx: &Ctx, args: &[String], root: &str) -> Result<Shown, Stop> {
+pub fn shown(ctx: &Ctx, args: &[String], root: &LocalPath) -> Result<Shown, Stop> {
     let asked = parse(args)?;
     let ids: Vec<&str> = asked.ids.iter().map(|id| jstext::trim(id)).filter(|id| !id.is_empty()).collect();
     if ids.is_empty() {

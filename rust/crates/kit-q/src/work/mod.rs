@@ -14,6 +14,7 @@ pub mod scope;
 pub mod topics;
 pub mod verify;
 
+use kit_base::local_path::LocalPath;
 use kit_store::cache::select::{select, Record};
 use kit_store::cache::similar::{terms, HITS};
 use kit_store::command::Answer;
@@ -67,12 +68,12 @@ static SIMILAR_OPTION: LazyLock<Regex> = LazyLock::new(|| regex(r"^\s*--(store|s
 pub struct Asked<'a> {
     pub ctx: &'a Ctx,
     pub args: &'a [String],
-    pub root: &'a str,
+    pub root: &'a LocalPath,
 }
 
 impl Asked<'_> {
     fn scope(&self, word: Option<&str>) -> String {
-        scope::resolve(self.ctx, word, self.root)
+        scope::resolve(word, self.root)
     }
 
     fn select(&self, sql: &str, params: &[&str]) -> Result<Vec<Record>, Stop> {
@@ -94,7 +95,7 @@ pub struct How<'a> {
     /// The files are read in place of the database.
     pub no_db: bool,
     /// The store the caller named with `--root`.
-    pub forced_root: Option<&'a str>,
+    pub forced_root: Option<&'a LocalPath>,
     pub now_ms: i64,
 }
 
@@ -166,7 +167,7 @@ fn from_database(asked: &Asked, verb: &str, now_ms: i64) -> Result<Value, Stop> 
 }
 
 /// Answers `verb` from the project at `root`. An option it does not take is filed as a gap, which the JavaScript does.
-pub fn answer(ctx: &Ctx, verb: &str, args: &[String], root: &str, how: &How) -> Result<Answer, Stop> {
+pub fn answer(ctx: &Ctx, verb: &str, args: &[String], root: &LocalPath, how: &How) -> Result<Answer, Stop> {
     let options = VERBS.iter().find(|(name, _)| *name == verb).map(|(_, options)| *options).ok_or(Stop::HandOver)?;
     let args = if SCOPED.contains(&verb) { scope::placed_last(ctx, args)? } else { args.to_vec() };
     if args.iter().any(|arg| crate::entry::is_long_option(arg) && !options.contains(&arg.as_str())) {

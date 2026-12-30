@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use kit_base::jspath;
+use kit_base::{jspath, local_files};
 use kit_store::tickets::js_text::locale_compare;
 
 use crate::ctx::{is_absolute, Ctx};
@@ -58,7 +58,7 @@ pub fn not_indexed(ctx: &Ctx, args: &[String], root: &str) -> Option<Row> {
 
 /// The framework submodules the repo declares that are absent or empty here.
 pub fn unchecked_frameworks(ctx: &Ctx, root: &str) -> Option<Row> {
-    let is_empty = |dir: &str| std::fs::read_dir(dir).map_or(true, |mut entries| entries.next().is_none());
+    let is_empty = |dir: &str| local_files::entries(dir).map_or(true, |mut entries| entries.next().is_none());
     let names: Vec<String> =
         ctx.frameworks(root).into_iter().filter(|framework| is_empty(&framework.dir)).map(|framework| format!("{} ({})", framework.name, framework.path)).collect();
     let text = || {

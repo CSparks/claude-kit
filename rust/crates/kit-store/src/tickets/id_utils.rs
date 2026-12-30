@@ -2,12 +2,12 @@
 //! the resolved store directory.
 
 use std::cmp::Ordering;
-use std::fs;
 use std::io;
 use std::path::Path;
 use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
+use kit_base::local_files;
 use kit_base::stat_cache::{mtime_ms, path_key, stat_cached, FileStat};
 use regex::Regex;
 use serde_json::Value;
@@ -48,7 +48,7 @@ static TRAILING: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^([^\n\
 static CLAIM: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^(?:[^\n\r]*-)?([A-Za-z])?([0-9]+)$").ok());
 
 pub(super) fn read_text(file: &Path) -> io::Result<String> {
-    Ok(String::from_utf8_lossy(&fs::read(file)?).into_owned())
+    Ok(String::from_utf8_lossy(&local_files::read(&file.to_string_lossy())?).into_owned())
 }
 
 /// The key and display width of `<ai_dir>/config.yml`; defaults when unreadable.
@@ -63,8 +63,7 @@ pub fn read_id_config(ai_dir: &Path) -> IdConfig {
 
 /// The names in a folder in the order `readdirSync` returns them, each with whether it is a folder.
 pub(super) fn names(dir: &Path) -> io::Result<Vec<(String, bool)>> {
-    let mut out: Vec<(String, bool)> = fs::read_dir(dir)?
-        .flatten()
+    let mut out: Vec<(String, bool)> = local_files::entries(&dir.to_string_lossy())?
         .map(|e| (e.file_name().to_string_lossy().into_owned(), e.file_type().is_ok_and(|t| t.is_dir())))
         .collect();
     out.sort();
@@ -133,7 +132,7 @@ pub fn scan_stores(ai_dir: &Path) -> io::Result<Vec<Item>> {
     for store in store_dirs(ai_dir) {
         for sub in subdirs(&store) {
             let dir = ai_dir.join(&sub);
-            if !dir.exists() {
+            if !local_files::exists(&dir.to_string_lossy()) {
                 continue;
             }
             for (file, _) in names(&dir)? {
@@ -186,7 +185,7 @@ pub fn stat_store_files(ai_dir: &Path) -> Vec<StoreFile> {
                 if !item_file(&file) {
                     continue;
                 }
-                let Ok(meta) = fs::metadata(dir.join(&file)) else { continue };
+                let Ok(meta) = local_files::metadata(&dir.join(&file).to_string_lossy()) else { continue };
                 let rel_path = format!("{sub}/{file}");
                 out.push(StoreFile { store: store.clone(), sub: sub.clone(), file, rel_path, mtime_ms: mtime_ms(&meta), size: meta.len() });
             }

@@ -6,6 +6,7 @@
 use std::path::Path;
 use std::sync::LazyLock;
 
+use kit_base::local_path::LocalPath;
 use kit_base::paths::store_root;
 use kit_store::cache::fill::{hydrate, lock_wait_ms, Failure, Filled, Wanted};
 use kit_store::cache::search::{search, Hit};
@@ -48,11 +49,11 @@ fn locked_out(waited_ms: u64) -> Stop {
 }
 
 /// Reads what changed in the stores into the database; the notes say what it could not take in.
-pub(crate) fn bring_level(ctx: &Ctx,forced_root: Option<&str>) -> Result<Vec<String>, Stop> {
+pub(crate) fn bring_level(ctx: &Ctx, forced_root: Option<&LocalPath>) -> Result<Vec<String>, Stop> {
     let has_snapshot = exists(&db_path(&ctx.env));
     let budget = lock_wait_ms(&ctx.env);
     let wait = if has_snapshot { budget.min(REFRESH_WAIT_MS) } else { budget };
-    match hydrate(&ctx.env, &ctx.kit_root, &Wanted { root: forced_root, lock_wait_ms: Some(wait), ..Wanted::default() }) {
+    match hydrate(&ctx.env, &ctx.kit_root, &Wanted { root: forced_root.map(LocalPath::as_str), lock_wait_ms: Some(wait), ..Wanted::default() }) {
         Ok(Filled::Level { .. }) => Ok(Vec::new()),
         // The machine's database holds nothing of a root it does not know: only a reading of its files answers.
         Ok(Filled::Unregistered) => Err(Stop::HandOver),
@@ -68,7 +69,7 @@ fn key_of(root: &str) -> String {
 }
 
 /// The projects a search covers: the one asked for, else the caller's with the frameworks it uses. None is every project.
-fn scopes(ctx: &Ctx, asked: &Asked, root: &str) -> Result<Vec<String>, Stop> {
+fn scopes(ctx: &Ctx, asked: &Asked, root: &LocalPath) -> Result<Vec<String>, Stop> {
     let named = match &asked.project {
         Some(name) => Some(project::scope(ctx, name)?),
         None => asked.scope.clone(),
@@ -76,11 +77,11 @@ fn scopes(ctx: &Ctx, asked: &Asked, root: &str) -> Result<Vec<String>, Stop> {
     if let Some(named) = named {
         return Ok(if named.eq_ignore_ascii_case("all") { Vec::new() } else { vec![named.to_uppercase()] });
     }
-    let own = store_root(&ctx.resolve(root)).map(|root| key_of(&root)).unwrap_or_default();
+    let own = store_root(root.as_str()).map(|root| key_of(&root)).unwrap_or_default();
     if own.is_empty() {
         return Ok(Vec::new());
     }
-    let used = ctx.frameworks(root).into_iter().map(|framework| key_of(&framework.dir)).filter(|key| !key.is_empty() && *key != own);
+    let used = ctx.frameworks(root.as_str()).into_iter().map(|framework| key_of(&framework.dir)).filter(|key| !key.is_empty() && *key != own);
     Ok(std::iter::once(own.clone()).chain(used).collect())
 }
 
@@ -126,7 +127,7 @@ fn section(title: &str, rows: &[Row]) -> String {
 }
 
 /// Answers one call from the project at `root`. A `forced_root` is the one store whose files are read first.
-pub fn fts(ctx: &Ctx, args: &[String], root: &str, forced_root: Option<&str>, json: bool) -> Result<Found, Stop> {
+pub fn fts(ctx: &Ctx, args: &[String], root: &LocalPath, forced_root: Option<&LocalPath>, json: bool) -> Result<Found, Stop> {
     let mut notes = bring_level(ctx, forced_root)?;
     let asked = read(&args.join(" "))?;
     let scopes = scopes(ctx, &asked, root)?;
@@ -140,7 +141,7 @@ pub fn fts(ctx: &Ctx, args: &[String], root: &str, forced_root: Option<&str>, js
     let rows: Vec<Row> = hits.into_iter().map(row).collect();
     let mut text = printed(&rows, json);
     if !json {
-        let search = Search { ctx, indexes: &Indexes::default(), root, source: &Source::Repo, text: "", flags: &Flags::new() };
+        let search = Search { ctx, indexes: &Indexes::default(), root: root.as_str(), source: &Source::Repo, text: "", flags: &Flags::new() };
         if !holds_every_word {
             text += &section("also in docs/config (q code):", &doc_lines(&search, &asked.query));
         }

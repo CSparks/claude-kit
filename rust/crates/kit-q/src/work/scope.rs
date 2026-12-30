@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use kit_base::jstext::trim;
+use kit_base::local_path::LocalPath;
 use kit_base::paths::store_root;
 use kit_store::tickets::id_utils::read_id_config;
 
@@ -12,14 +13,14 @@ use crate::{project, Stop};
 const EVERY_PROJECT: &str = "all";
 
 /// The id key of the project around `root`; "" outside every project.
-fn own(ctx: &Ctx, root: &str) -> String {
-    store_root(&ctx.resolve(root)).map(|root| read_id_config(Path::new(&join(&[&root, ".ai"]))).key).unwrap_or_default()
+fn own(root: &LocalPath) -> String {
+    store_root(root.as_str()).map(|root| read_id_config(Path::new(&join(&[&root, ".ai"]))).key).unwrap_or_default()
 }
 
 /// The id key a word names: none is the caller's project, `all` is "", which stands for every project.
-pub fn resolve(ctx: &Ctx, word: Option<&str>, root: &str) -> String {
+pub fn resolve(word: Option<&str>, root: &LocalPath) -> String {
     match trim(word.unwrap_or_default()) {
-        "" => own(ctx, root),
+        "" => own(root),
         word if word.eq_ignore_ascii_case(EVERY_PROJECT) => String::new(),
         word => word.to_uppercase(),
     }

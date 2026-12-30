@@ -4,6 +4,7 @@
 use std::rc::Rc;
 
 use kit_base::excluded_trees::{excluded_roots, refusal};
+use kit_base::local_path::LocalPath;
 use kit_service_link::front::Front;
 use kit_store::command::{self, FAILED, MISUSED};
 use kit_store::unbounded::resolve_store_root;
@@ -32,8 +33,31 @@ struct Line {
     json: bool,
     /// The files are read in place of the database, which the JavaScript does.
     no_db: bool,
+    /// The folder `--root` names, as it was given; [`Place::of`] judges it.
     root: Option<String>,
     rest: Vec<String>,
+}
+
+/// The folders one call starts from.
+struct Place {
+    /// The one `--root` names.
+    forced: Option<LocalPath>,
+    /// That one, or the caller's project.
+    store_root: LocalPath,
+}
+
+impl Place {
+    /// The error says which folder is not on a local drive, by its own path or by a link.
+    fn of(ctx: &Ctx, root: Option<&str>) -> Result<Place, String> {
+        let forced = root.map(|root| ctx.local(".", root).map_err(|why| format!("--root {why}"))).transpose()?;
+        let near = || ctx.local(".", &resolve_store_root(&ctx.cwd, &ctx.env).unwrap_or_default());
+        let store_root = forced.clone().map_or_else(near, Ok)?;
+        // The store may be a link itself.
+        if !store_root.join(".ai").is_some_and(|store| store.stays_local()) {
+            return Err(format!("'{store_root}' is not on a local drive: a link on its way leads elsewhere"));
+        }
+        Ok(Place { forced, store_root })
+    }
 }
 
 fn read(args: &[String]) -> Line {
@@ -62,7 +86,7 @@ enum Answer {
     Judged(command::Answer),
 }
 
-fn search_store(ctx: &Ctx, line: &Line, args: &[String], root: &str) -> Result<Answer, Stop> {
+fn search_store(ctx: &Ctx, line: &Line, args: &[String], place: &Place) -> Result<Answer, Stop> {
     if let Some(unknown) = args.iter().find(|arg| is_long_option(arg) && !fts::OPTIONS.contains(&arg.as_str())) {
         // An option this search lacks is filed as a gap, which the JavaScript does.
         let hint = gap_hints::hint("fts", unknown).ok_or(Stop::HandOver)?;
@@ -71,14 +95,14 @@ fn search_store(ctx: &Ctx, line: &Line, args: &[String], root: &str) -> Result<A
     if line.no_db {
         return Err(Stop::HandOver);
     }
-    fts::fts(ctx, args, root, line.root.as_deref(), line.json).map(Answer::Found)
+    fts::fts(ctx, args, &place.store_root, place.forced.as_ref(), line.json).map(Answer::Found)
 }
 
-fn answer(ctx: &Rc<Ctx>, line: &Line, now_ms: i64) -> Result<Answer, Stop> {
-    let store_root = || line.root.clone().or_else(|| resolve_store_root(&ctx.cwd, &ctx.env)).unwrap_or_else(|| ctx.cwd.clone());
+fn answer(ctx: &Rc<Ctx>, line: &Line, place: &Place, now_ms: i64) -> Result<Answer, Stop> {
+    let (root, forced) = (&place.store_root, place.forced.as_ref());
     let about_items = |verb: &str, args: &[String]| {
-        let how = How { json: line.json, no_db: line.no_db, forced_root: line.root.as_deref(), now_ms };
-        work::answer(ctx, verb, args, &store_root(), &how).map(Answer::Judged)
+        let how = How { json: line.json, no_db: line.no_db, forced_root: forced, now_ms };
+        work::answer(ctx, verb, args, root, &how).map(Answer::Judged)
     };
     if let Some(at) = line.rest.iter().position(|arg| arg == TOPIC) {
         return about_items("topic", line.rest.get(at + 1).map(std::slice::from_ref).unwrap_or_default());
@@ -103,18 +127,18 @@ fn answer(ctx: &Rc<Ctx>, line: &Line, now_ms: i64) -> Result<Answer, Stop> {
         "lines" if lacks(&LINES_OPTIONS) => return Err(Stop::HandOver),
         "show" if lacks(&SHOW_OPTIONS) => return Err(Stop::HandOver),
         "lines" => return Ok(Answer::Rows(lines::rows(ctx, args))),
-        "show" => return shown(ctx, args, &store_root()).map(Answer::Items),
+        "show" => return shown(ctx, args, root).map(Answer::Items),
         "gates" => {
-            let judged = dry_run(ctx, args, &store_root(), line.root.as_deref())?;
-            return judged.map_or_else(|| gates(ctx, args, &store_root()).map(Answer::Text), |answer| Ok(Answer::Judged(answer)));
+            let judged = dry_run(ctx, args, root, forced)?;
+            return judged.map_or_else(|| gates(ctx, args, root).map(Answer::Text), |answer| Ok(Answer::Judged(answer)));
         }
-        "fts" => return search_store(ctx, line, args, &store_root()),
+        "fts" => return search_store(ctx, line, args, place),
         _ => {}
     }
     if let (Some(spec), rest) = registry::take(args) {
-        return registry_rows(ctx, verb, &spec, &rest, &store_root()).map(Answer::Rows);
+        return registry_rows(ctx, verb, &spec, &rest, root.as_str()).map(Answer::Rows);
     }
-    let root = code_root(ctx, &ctx.cwd, line.root.as_deref());
+    let root = code_root(ctx, &ctx.cwd, forced);
     Call { ctx, indexes: Indexes::default(), verb, args, root: &root, source: Source::Repo, caller_root: None }.rows().map(Answer::Rows)
 }
 
@@ -126,15 +150,13 @@ pub fn run(call: &command::Call) -> Option<command::Answer> {
     if let Some(refused) = refusal("q", &ctx.cwd, &excluded) {
         return Some(said(MISUSED, refused));
     }
-    let mut line = read(&call.args);
-    if let Some(root) = &line.root {
-        match ctx.local(".", root) {
-            Ok(full) => line.root = Some(full.into_string()),
-            Err(why) => return Some(said(FAILED, format!("q: --root {why}\n"))),
-        }
-    }
+    let line = read(&call.args);
+    let place = match Place::of(&ctx, line.root.as_deref()) {
+        Ok(place) => place,
+        Err(why) => return Some(said(FAILED, format!("q: {why}\n"))),
+    };
     let printed = |stdout: String| command::Answer { stdout, ..command::Answer::default() };
-    let mut answer = match answer(&ctx, &line, call.now_ms) {
+    let mut answer = match answer(&ctx, &line, &place, call.now_ms) {
         Ok(Answer::Rows(rows)) => printed(row::printed(&rows, line.json)),
         Ok(Answer::Items(Shown { lines, fault })) => {
             let printed = printed(row::printed_lines(&lines, line.json));
@@ -221,6 +243,47 @@ mod tests {
         for sql in ["PRAGMA temp_store_directory = '//host/share'", "EXPLAIN QUERY PLAN PRAGMA temp_store_directory = '//host/share'", "SELECT 1; ATTACH '//host/share' AS far"] {
             let told = ask(&["sql", sql]);
             assert!(told.code == FAILED && told.stdout.is_empty(), "{sql}: {told:?}");
+        }
+    }
+
+    #[cfg(windows)]
+    fn link(target: &str, at: &str) -> bool {
+        std::os::windows::fs::symlink_dir(target, at).is_ok()
+    }
+
+    #[cfg(unix)]
+    fn link(target: &str, at: &str) -> bool {
+        std::os::unix::fs::symlink(target, at).is_ok()
+    }
+
+    #[test]
+    fn a_link_that_leads_to_another_machine_is_not_followed() {
+        const FAR: &str = "//kit-no-such-host.invalid/share";
+        let dir = TempDir::new("q-link");
+        dir.write("registry.json", "{}\n");
+        dir.write("shop/.ai/config.yml", "ids:\n  key: \"SHP\"\n");
+        dir.write("shop/.ai/tickets/SHP-T001-a.md", "---\nid: SHP-T001\ntitle: \"The till\"\nstatus: todo\n---\n\n# SHP-T001\n");
+        dir.write("shop/src/a.rs", "fn till() {}\n");
+        dir.write("bare/a.txt", "x\n");
+        if !link(FAR, &dir.path("far")) {
+            println!("this user may make no link");
+            return;
+        }
+        assert!(link(FAR, &dir.path("shop/src/far")) && link(FAR, &dir.path("shop/.ai/decisions")) && link(FAR, &dir.path("bare/.ai")));
+        let env = Env::from_pairs([("CLAUDE_KIT_REGISTRY", dir.path("registry.json").as_str()), ("CLAUDE_HOME", &dir.path("home")), ("CLAUDE_KIT_DB", &dir.path("kit.db"))]);
+        let ask = |words: &[&str]| run(&command::Call::new(words.iter().map(|word| (*word).to_string()).collect(), dir.path("."), env.clone(), KIT.to_string(), 0)).unwrap();
+        for root in ["far", "far/below", "bare"] {
+            for verb in ["open", "show", "governing", "code"] {
+                let told = ask(&[verb, "x", "--root", root]);
+                assert!(told.code == FAILED && told.stderr.contains("a link on its way leads elsewhere"), "{verb} {root}: {told:?}");
+            }
+        }
+        assert!(ask(&["show", "SHP-T001", "--root", "shop"]).stdout.contains("The till"));
+        let found = ask(&["code", "till", "--dir", "shop/src"]);
+        assert!(found.stdout.contains("a.rs"), "{found:?}");
+        for words in [&["lines", "far/a.rs"][..], &["lines", "shop/src/far/a.rs", "--rev", "HEAD"], &["code", "x", "--dir", "far"], &["code", "x", "--path", "shop/src/far/a"]] {
+            let told = ask(words);
+            assert!(!told.stdout.contains("fn "), "{words:?}: {told:?}");
         }
     }
 

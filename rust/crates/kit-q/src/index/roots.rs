@@ -1,7 +1,7 @@
 //! The folder an index stands for: the name of its file, and whether the folder is temporary (scripts/code-index-roots.mjs).
 
-use kit_base::jspath::{self, Style};
-use kit_base::Env;
+use kit_base::jspath::Style;
+use kit_base::{local_files, Env};
 
 use crate::ctx::join;
 
@@ -16,7 +16,7 @@ fn is_sep(c: char) -> bool {
 
 /// The real path, lower-cased where the file system ignores case.
 fn canonical(path: &str) -> String {
-    let real = jspath::realpath(path).unwrap_or_else(|| path.to_string());
+    let real = local_files::real(path).unwrap_or_else(|| path.to_string());
     if cfg!(windows) { real.to_lowercase() } else { real }
 }
 

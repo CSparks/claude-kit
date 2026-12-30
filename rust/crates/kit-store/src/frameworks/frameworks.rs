@@ -1,11 +1,10 @@
 //! Framework-scoped contracts (hooks/lib/frameworks.mjs): one markdown file per framework in the kit's `frameworks/`,
 //! shown only in the repos that use it. A broken or missing doc costs its section, never the session.
 
-use std::path::Path;
 use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
-use kit_base::jstext;
+use kit_base::{jstext, local_files};
 use regex::Regex;
 
 use super::framework_first::framework_first_section;
@@ -74,12 +73,12 @@ fn join(parts: &[&str]) -> String {
 }
 
 fn file_holds(path: &str, needle: &str) -> bool {
-    std::fs::read(path).is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(needle))
+    local_files::read(path).is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(needle))
 }
 
 /// True when `root` shows any one signal of the framework: a path, a submodule or a Cargo dependency.
 pub fn used_by(root: &str, framework: &Framework) -> bool {
-    if framework.paths.iter().any(|rel| Path::new(&join(&[root, rel])).exists()) {
+    if framework.paths.iter().any(|rel| local_files::exists(&join(&[root, rel]))) {
         return true;
     }
     let signals = [(&framework.submodule, ".gitmodules"), (&framework.cargo, "Cargo.toml")];

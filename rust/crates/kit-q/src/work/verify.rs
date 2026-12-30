@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use kit_base::local_path::LocalPath;
 use kit_store::cache::db_path;
 use kit_store::cache::fill::stores;
 use kit_store::cache::select::Record;
@@ -69,11 +70,11 @@ impl Compared {
 }
 
 /// Fails when any store is behind, the ones not shown among them.
-pub fn verify(asked: &Asked, forced_root: Option<&str>, json: bool) -> Result<Answer, Stop> {
+pub fn verify(asked: &Asked, forced_root: Option<&LocalPath>, json: bool) -> Result<Answer, Stop> {
     if !exists(&db_path(&asked.ctx.env)) {
         return Ok(Answer { stdout: NEVER_FILLED.to_string(), code: FAILED, ..Answer::default() });
     }
-    let dirs = forced_root.map_or_else(|| stores(&asked.ctx.env, &asked.ctx.kit_root), |root| vec![join(&[root, ".ai"])]);
+    let dirs = forced_root.map_or_else(|| stores(&asked.ctx.env, &asked.ctx.kit_root), |root| vec![join(&[root.as_str(), ".ai"])]);
     let compared = dirs.into_iter().map(|dir| Compared::of(asked, dir)).collect::<Result<Vec<_>, _>>()?;
     let scope = asked.scope(asked.args.first().map(String::as_str));
     let shown: Vec<&Compared> = compared.iter().filter(|one| scope.is_empty() || one.scope == scope).collect();

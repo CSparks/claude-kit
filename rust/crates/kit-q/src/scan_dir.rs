@@ -1,14 +1,14 @@
 //! A search of files outside the index, read off the disk: logs, build output, a plain folder (scripts/q-scan-dir.mjs,
 //! scripts/q-scan-path.mjs). It stops at a time or a number of files, and says so.
 
-use std::fs;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use kit_base::jspath;
+use kit_base::local_path::LocalPath;
 use kit_store::dispatch::code_index_extract::classify;
 
-use crate::ctx::{join, Ctx};
+use crate::ctx::Ctx;
 use crate::index::source::{is_text_file, File};
 use crate::index::Index;
 use crate::row::Row;
@@ -39,15 +39,15 @@ struct Walk {
 
 impl Walk {
     /// Lists one file; false when the scan has reached its end.
-    fn add(&mut self, path: &str) -> bool {
+    fn add(&mut self, path: &LocalPath) -> bool {
         if Instant::now() > self.deadline || self.index.files.len() >= MAX_FILES {
             return false;
         }
-        let rel = jspath::slashed(path);
-        let refused = match fs::metadata(path) {
+        let rel = jspath::slashed(path.as_str());
+        let refused = match path.metadata() {
             Err(_) => Some("unreadable"),
             Ok(meta) if meta.len() > MAX_FILE_BYTES => Some("too large"),
-            Ok(_) if is_text_file(path) != Some(true) => Some("binary"),
+            Ok(_) if is_text_file(path.as_str()) != Some(true) => Some("binary"),
             Ok(_) => None,
         };
         if let Some(reason) = refused {
@@ -60,15 +60,15 @@ impl Walk {
         true
     }
 
-    fn folder(&mut self, dir: &str) -> bool {
-        let Ok(entries) = fs::read_dir(dir) else { return true };
-        for entry in entries.flatten() {
+    fn folder(&mut self, dir: &LocalPath) -> bool {
+        let Ok(entries) = dir.entries() else { return true };
+        for entry in entries {
             let name = entry.file_name().to_string_lossy().into_owned();
             let Ok(kind) = entry.file_type() else { continue };
             if NEVER_ENTERED.contains(&name.as_str()) {
                 continue;
             }
-            let child = join(&[dir, &name]);
+            let Some(child) = dir.join(&name) else { continue };
             let goes_on = if kind.is_dir() && BUILD_DIRS.contains(&name.as_str()) {
                 if !self.build_dirs.contains(&name) {
                     self.build_dirs.push(name);
@@ -91,7 +91,7 @@ pub fn scan(ctx: &Ctx, target: &str) -> Result<Scan, Stop> {
     let base = ctx.local(".", target).map_err(Stop::Message)?;
     let meta = base.metadata().map_err(|_| Stop::message(format!("q --dir: {base} does not exist")))?;
     let mut walk = Walk { index: Index::default(), skipped: Vec::new(), build_dirs: Vec::new(), deadline: Instant::now() + BUDGET };
-    let is_whole = if meta.is_file() { walk.add(base.as_str()) } else { walk.folder(base.as_str()) };
+    let is_whole = if meta.is_file() { walk.add(&base) } else { walk.folder(&base) };
     Ok(Scan { index: Rc::new(walk.index), skipped: walk.skipped, is_cut: !is_whole, build_dirs: walk.build_dirs })
 }
 

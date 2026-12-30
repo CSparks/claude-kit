@@ -2,7 +2,7 @@
 
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::LocalPath;
-use kit_base::Env;
+use kit_base::{local_files, Env};
 use kit_store::frameworks::frameworks::frameworks_for;
 use kit_store::registry::{read_registry, registry_path, Registry};
 
@@ -43,7 +43,7 @@ pub fn relative(root: &str, path: &str) -> String {
 }
 
 pub fn exists(path: &str) -> bool {
-    std::path::Path::new(path).exists()
+    local_files::exists(path)
 }
 
 impl Ctx {

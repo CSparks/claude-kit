@@ -46,7 +46,7 @@ fn read(files: &[&File], search: &Search) -> Vec<Found> {
         named && flags.types.as_ref().is_none_or(|types| types.contains(&symbol.kind))
     };
     let of_file = |file: &&File| {
-        let bytes = std::fs::read(&file.abs).unwrap_or_default();
+        let bytes = kit_base::local_files::read(&file.abs).unwrap_or_default();
         let found = symbols(&file.lang, &String::from_utf8_lossy(&bytes), &file.rel);
         found.into_iter().filter(is_wanted).map(|symbol| (file.rel.clone(), symbol)).collect::<Vec<_>>()
     };

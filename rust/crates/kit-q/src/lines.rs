@@ -12,7 +12,7 @@ use regex::Regex;
 
 use crate::closed::Room;
 use crate::code_root::code_root;
-use crate::ctx::{dirname, exists, join, relative, Ctx};
+use crate::ctx::{dirname, relative, Ctx};
 use crate::index::source::is_text;
 use crate::rev_git::{read_blobs, repo_top, resolve_rev};
 use crate::row::Row;
@@ -74,14 +74,14 @@ fn span(range: &str, total: i64) -> Option<(i64, i64)> {
 }
 
 /// The path with its existing part in the spelling git reports.
-fn real_path(path: &str) -> String {
-    let mut at = path.to_string();
-    while !exists(&at) && dirname(&at) != at {
-        at = dirname(&at);
+fn real_path(path: &LocalPath) -> LocalPath {
+    let mut at = path.clone();
+    while let Some(folder) = Some(&at).filter(|at| !at.exists()).and_then(|at| at.parent()) {
+        at = folder;
     }
-    let tail = path[at.len().min(path.len())..].trim_start_matches(['/', '\\']);
-    let real = jspath::realpath(&at).unwrap_or(at);
-    if tail.is_empty() { real } else { join(&[&real, tail]) }
+    let tail = path.as_str().get(at.as_str().len()..).unwrap_or_default().trim_start_matches(['/', '\\']);
+    let real = at.real().unwrap_or(at);
+    if tail.is_empty() { real } else { real.join(tail).unwrap_or(real) }
 }
 
 /// Why a file has no text.
@@ -98,13 +98,13 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
-    fn committed(&mut self, path: &str, rev: &str) -> Result<Vec<u8>, Lacking> {
+    fn committed(&mut self, path: &LocalPath, rev: &str) -> Result<Vec<u8>, Lacking> {
         let env = &self.ctx.env;
         let path = real_path(path);
-        let top = repo_top(&dirname(&path), env).ok_or_else(|| Lacking::Fault(format!("{path}: not inside a git repository")))?;
+        let top = repo_top(&dirname(path.as_str()), env).ok_or_else(|| Lacking::Fault(format!("{path}: not inside a git repository")))?;
         let commit = self.commits.entry(top.clone()).or_insert_with(|| resolve_rev(&top, rev, env));
         let commit = commit.as_ref().ok_or_else(|| Lacking::Fault(format!("q lines --rev: unknown revision '{rev}' of {top}")))?;
-        let rel = relative(&jspath::normalize(Style::native(), &top), &path);
+        let rel = relative(&jspath::normalize(Style::native(), &top), path.as_str());
         read_blobs(&top, commit, std::slice::from_ref(&rel), env).remove(&rel).ok_or(Lacking::Missing)
     }
 
@@ -113,17 +113,16 @@ impl Reader<'_> {
             Ok(local) => local,
             Err(why) => return vec![Row::note(format!("q lines: {why}"))],
         };
-        let path = local.as_str();
         if self.asked.clean_room {
-            let roots = [code_root(self.ctx, &self.ctx.cwd, None), code_root(self.ctx, &dirname(path), None)];
-            let refusal = Room::open(self.ctx, &roots.each_ref().map(String::as_str)).map_or_else(Some, |room| room.refuse(&[path.to_string()]));
+            let roots = [code_root(self.ctx, &self.ctx.cwd, None), code_root(self.ctx, &dirname(local.as_str()), None)];
+            let refusal = Room::open(self.ctx, &roots.each_ref().map(String::as_str)).map_or_else(Some, |room| room.refuse(&[local.to_string()]));
             if let Some(refusal) = refusal {
                 return vec![refusal];
             }
         }
         let rev = self.asked.rev.as_deref().filter(|rev| !rev.is_empty());
         let read = match rev {
-            Some(rev) => self.committed(path, rev),
+            Some(rev) => self.committed(&local, rev),
             None => from_disk(&local),
         };
         match read {

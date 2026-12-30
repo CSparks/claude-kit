@@ -93,7 +93,7 @@ fn title(capture: &Record) -> String {
 
 /// The store folder of each id key. The caller's project keeps its key against a registered one that has the same.
 fn folders(asked: &Asked) -> HashMap<String, String> {
-    let near = join(&[asked.root, ".ai"]);
+    let near = join(&[asked.root.as_str(), ".ai"]);
     let mut folders = HashMap::new();
     for dir in std::iter::once(near).chain(stores(&asked.ctx.env, &asked.ctx.kit_root)) {
         let key = read_id_config(Path::new(&dir)).key;

@@ -59,7 +59,7 @@ pub fn parse_comments(body: &str) -> Vec<Comment> {
 /// The comments `agent` has read, each as `<item id>#<number>`. A file that is missing or damaged holds none.
 pub fn acknowledged(root: &str, agent: &str) -> Vec<String> {
     let file = jspath::join(Style::native(), &[root, ".ai", RECEIPTS]);
-    let held = std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()).unwrap_or_default();
+    let held = kit_base::local_files::read(&file).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()).unwrap_or_default();
     let acks = held["acks"].as_array().map(Vec::as_slice).unwrap_or_default();
     acks.iter().filter(|ack| ack["agent"] == agent).filter_map(|ack| ack["ref"].as_str()).map(str::to_string).collect()
 }

@@ -1,10 +1,9 @@
 //! What later decisions did to an earlier one: replaced it whole, or replaced one clause
 //! (scripts/contract-rules/superseded-citations.mjs, scripts/decision-amends.mjs).
 
-use std::fs;
 use std::sync::LazyLock;
 
-use kit_base::jstext;
+use kit_base::{jstext, local_files};
 use kit_store::dispatch::superseded_decisions::whole_superseded_ids;
 use kit_store::tickets::frontmatter::{field, frontmatter_block};
 use regex::Regex;
@@ -42,10 +41,10 @@ impl Links {
 /// What the decisions of a store did to decision `id`.
 pub fn links(ai_dir: &str, id: &str) -> Links {
     let dir = join(&[ai_dir, "decisions"]);
-    let names = fs::read_dir(&dir).into_iter().flatten().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned());
+    let names = local_files::entries(&dir).into_iter().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned());
     let files: Vec<String> = names.filter(|name| DECISION_FILE.is_match(name)).map(|name| join(&[&dir, &name])).collect();
     let mut found = Links::default();
-    for bytes in parallel::map(&files, |file| fs::read(file)).into_iter().flatten() {
+    for bytes in parallel::map(&files, |file| local_files::read(file)).into_iter().flatten() {
         found.read(id, &String::from_utf8_lossy(&bytes));
     }
     found

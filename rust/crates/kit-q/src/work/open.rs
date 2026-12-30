@@ -1,8 +1,7 @@
 //! `q open [scope] [--status todo,doing,review] [--limit N]`: the items still to be done (scripts/q-open-args.mjs).
 
-use std::fs;
-
 use kit_base::jstext::{cmp_utf16, trim};
+use kit_base::local_files;
 use kit_store::cache::select::Record;
 use kit_store::js::number;
 use kit_store::questions::question_asks::asked_entries;
@@ -58,7 +57,7 @@ fn read(args: &[String]) -> Result<Wanted, Stop> {
 fn with_asked(asked: &Asked, mut row: Record) -> Value {
     if text_of(&row, "type") == QUESTION {
         let file = item_file::find(asked.ctx, text_of(&row, "id"), asked.root);
-        let last = file.and_then(|file| fs::read(file).ok()).and_then(|bytes| asked_entries(&String::from_utf8_lossy(&bytes)).pop());
+        let last = file.and_then(|file| local_files::read(&file).ok()).and_then(|bytes| asked_entries(&String::from_utf8_lossy(&bytes)).pop());
         if let Some(ask) = last {
             let label = format!("ASKED: {} {}", ask.session, ask.date);
             let title = [text_of(&row, "title"), label.as_str()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("  ");

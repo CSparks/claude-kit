@@ -6,10 +6,11 @@
 
 use hook_dispatch_rules::gate_protocol::{gate_names, gate_text, Protocol};
 use kit_base::clock::Clock;
+use kit_base::local_path::LocalPath;
 use kit_gates::{is_dry_run, Dry};
 use kit_store::command;
 
-use crate::ctx::{is_absolute, Ctx};
+use crate::ctx::Ctx;
 use crate::fts::bring_level;
 use crate::{unserved, Stop};
 
@@ -30,7 +31,7 @@ fn served(ctx: &Ctx, name: &str) -> Result<(), Stop> {
 /// The answer of a dry run, None when the words ask for none. It is judged in the folder `forced_root`, or the caller's;
 /// `root` is the project whose records are searched. The database is brought level first, so a draft that cites an item
 /// written a moment ago is judged with it.
-pub fn dry_run(ctx: &Ctx, args: &[String], root: &str, forced_root: Option<&str>) -> Result<Option<command::Answer>, Stop> {
+pub fn dry_run(ctx: &Ctx, args: &[String], root: &LocalPath, forced_root: Option<&LocalPath>) -> Result<Option<command::Answer>, Stop> {
     let name = gate_of(args);
     if !gate_names().contains(&name.as_str()) || !is_dry_run(&args[1..]) {
         return Ok(None);
@@ -41,11 +42,7 @@ pub fn dry_run(ctx: &Ctx, args: &[String], root: &str, forced_root: Option<&str>
         Err(Stop::Message(why)) => vec![format!("q: {why}")],
         Err(_) => Vec::new(),
     };
-    let dir = match forced_root {
-        Some(dir) if is_absolute(dir) => dir.to_string(),
-        Some(dir) => ctx.resolve(dir),
-        None => ctx.cwd.clone(),
-    };
+    let dir = forced_root.map_or_else(|| ctx.cwd.clone(), LocalPath::to_string);
     let dry = Dry { env: ctx.env.clone(), cwd: ctx.cwd.clone(), dir, store_root: root.to_string(), kit_root: ctx.kit_root.clone(), clock: Clock::system() };
     let mut answer = kit_gates::run(&dry, &name, &args[1..]);
     answer.stderr.insert_str(0, &notes.iter().map(|note| format!("{note}\n")).collect::<String>());
@@ -53,14 +50,14 @@ pub fn dry_run(ctx: &Ctx, args: &[String], root: &str, forced_root: Option<&str>
 }
 
 /// The text of the gate asked for in the project at `root`, or the list of gates.
-pub fn gates(ctx: &Ctx, args: &[String], root: &str) -> Result<String, Stop> {
+pub fn gates(ctx: &Ctx, args: &[String], root: &LocalPath) -> Result<String, Stop> {
     let name = gate_of(args);
     if name.is_empty() {
         return Ok(format!("gates: {}\nq gates <gate> prints the requirements and accepted tag forms of one.\n", gate_names().join(", ")));
     }
     served(ctx, &name)?;
     let protocol = Protocol { env: &ctx.env, kit_root: &ctx.kit_root, clock: Clock::system() };
-    let text = gate_text(&protocol, &name, Some(root)).map_err(Stop::message)?;
+    let text = gate_text(&protocol, &name, Some(root.as_str())).map_err(Stop::message)?;
     text.ok_or_else(|| Stop::Refused(format!("q gates: unknown gate '{name}'. Gates: {}", gate_names().join(", "))))
 }
 
@@ -75,10 +72,14 @@ mod tests {
 
     const KIT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
 
+    fn kit() -> LocalPath {
+        LocalPath::full(&join(&[KIT])).unwrap()
+    }
+
     fn ask(home: &str, session: &str, line: &str) -> Result<String, Stop> {
         let env = Env::from_pairs([("CLAUDE_HOME", home), ("CLAUDE_CODE_SESSION_ID", session)]);
         let args: Vec<String> = line.split_whitespace().map(str::to_string).collect();
-        gates(&Ctx::new(env, KIT.to_string(), KIT.to_string()), &args, KIT)
+        gates(&Ctx::new(env, KIT.to_string(), KIT.to_string()), &args, &kit())
     }
 
     #[test]
@@ -97,7 +98,7 @@ mod tests {
         }
         let gone = Env::from_pairs([("CLAUDE_HOME", home.as_str()), ("CLAUDE_CODE_SESSION_ID", "gone")]);
         let draft = ["agent", "--draft", "a.json"].map(str::to_string);
-        assert_eq!(dry_run(&Ctx::new(gone, KIT.to_string(), KIT.to_string()), &draft, KIT, None), Err(Stop::Refused(unserved::NO_WRITERS.to_string())));
+        assert_eq!(dry_run(&Ctx::new(gone, KIT.to_string(), KIT.to_string()), &draft, &kit(), None), Err(Stop::Refused(unserved::NO_WRITERS.to_string())));
         assert!(ask(&home, "gone", "question").is_ok());
         assert!(ask(&home, "heard", "agent").unwrap().starts_with("GATE agent: "));
         fs::remove_dir_all(&home).unwrap();

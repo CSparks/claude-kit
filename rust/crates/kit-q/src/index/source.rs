@@ -1,11 +1,11 @@
 //! Which files the index covers (scripts/code-index-source.mjs).
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
+use std::fs::FileType;
 
 use kit_base::stat_cache::mtime_ms;
 use kit_base::tree_walk::SKIP_DIRS;
-use kit_base::Env;
+use kit_base::{local_files, Env};
 use kit_store::dispatch::code_index_extract::classify;
 use kit_store::tickets::js_text::locale_compare;
 
@@ -67,13 +67,13 @@ fn class_of(rel: &str) -> Option<(&'static str, &'static str)> {
 pub fn describe(root: &str, rel: &str) -> Option<File> {
     let (kind, lang) = class_of(rel)?;
     let abs = join(&[root, rel]);
-    let meta = fs::metadata(&abs).ok().filter(|meta| meta.is_file() && meta.len() <= MAX_BYTES)?;
+    let meta = local_files::metadata(&abs).ok().filter(|meta| meta.is_file() && meta.len() <= MAX_BYTES)?;
     Some(File { rel: rel.to_string(), abs, kind: kind.to_string(), lang: lang.to_string(), mtime: mtime_ms(&meta), size: meta.len() })
 }
 
-fn entries(dir: &str) -> Vec<(String, fs::FileType)> {
-    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
-    entries.flatten().filter_map(|entry| Some((entry.file_name().to_string_lossy().into_owned(), entry.file_type().ok()?))).collect()
+fn entries(dir: &str) -> Vec<(String, FileType)> {
+    let Ok(entries) = local_files::entries(dir) else { return Vec::new() };
+    entries.filter_map(|entry| Some((entry.file_name().to_string_lossy().into_owned(), entry.file_type().ok()?))).collect()
 }
 
 fn walk(dir: &str, rel: &str, out: &mut Vec<String>) {
@@ -141,7 +141,7 @@ pub fn is_text(bytes: &[u8]) -> bool {
 pub fn is_text_file(path: &str) -> Option<bool> {
     use std::io::Read;
     let mut start = Vec::new();
-    fs::File::open(path).ok()?.take(PROBE_BYTES).read_to_end(&mut start).ok()?;
+    local_files::open(path).ok()?.take(PROBE_BYTES).read_to_end(&mut start).ok()?;
     Some(is_text(&start))
 }
 
@@ -156,7 +156,7 @@ pub fn left_out(ctx: &Ctx, root: &str) -> (Vec<(String, usize)>, Vec<String>) {
         let extension = name.rsplit_once('.').map_or_else(|| NO_EXTENSION.to_string(), |(_, ext)| format!(".{}", ext.to_lowercase()));
         counts.entry(extension).or_insert_with(|| (0, is_text_file(&join(&[root, &rel])).unwrap_or(false))).0 += 1;
     }
-    let is_over = parallel::map(&indexed, |rel| fs::metadata(join(&[root, rel])).is_ok_and(|meta| meta.len() > MAX_BYTES));
+    let is_over = parallel::map(&indexed, |rel| local_files::metadata(&join(&[root, rel])).is_ok_and(|meta| meta.len() > MAX_BYTES));
     let too_large = indexed.into_iter().zip(is_over).filter(|(_, over)| *over).map(|(rel, _)| rel).collect();
     let mut types: Vec<(String, usize)> = counts.into_iter().filter(|(_, (_, text))| *text).map(|(ext, (n, _))| (ext, n)).collect();
     types.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| locale_compare(&a.0, &b.0)));

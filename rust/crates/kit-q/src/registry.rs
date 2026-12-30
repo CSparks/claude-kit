@@ -1,10 +1,10 @@
 //! `--registry <crate-version>`: a search of one dependency crate's source, in the cargo registry or a `vendor` folder of the
 //! repo (scripts/q-registry.mjs). A crate is small, so its files are read and no index is kept.
 
-use std::fs;
 use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
+use kit_base::local_files;
 use regex::Regex;
 
 use crate::ctx::{dirname, exists, join, relative, Ctx};
@@ -46,8 +46,8 @@ pub fn take(args: &[String]) -> (Option<String>, Vec<String>) {
 }
 
 fn folders(dir: &str) -> Vec<String> {
-    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
-    entries.flatten().filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir())).map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()
+    let Ok(entries) = local_files::entries(dir) else { return Vec::new() };
+    entries.filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir())).map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()
 }
 
 fn registry_dir(ctx: &Ctx) -> String {
@@ -67,7 +67,7 @@ fn vendor_dirs(dir: &str, depth: usize, found: &mut Vec<String>) {
 }
 
 fn manifest_version(dir: &str) -> Option<String> {
-    let text = fs::read(join(&[dir, "Cargo.toml"])).ok()?;
+    let text = local_files::read(&join(&[dir, "Cargo.toml"])).ok()?;
     MANIFEST_VERSION.captures(&String::from_utf8_lossy(&text)).map(|found| found[1].to_string())
 }
 
@@ -98,7 +98,7 @@ fn locked_versions(ctx: &Ctx, name: &str, root: &str) -> Vec<String> {
     loop {
         let lock = join(&[&dir, "Cargo.lock"]);
         if exists(&lock) {
-            let text = fs::read(&lock).unwrap_or_default();
+            let text = local_files::read(&lock).unwrap_or_default();
             let text = String::from_utf8_lossy(&text);
             let mut versions: Vec<String> = Vec::new();
             for found in LOCKED.captures_iter(&text).filter(|found| &found[1] == name) {
@@ -165,8 +165,8 @@ pub fn crate_dir(ctx: &Ctx, spec: &str, root: &str) -> Result<String, Stop> {
 /// The files of a crate that an index would hold.
 pub fn crate_files(dir: &str) -> Vec<File> {
     fn visit(dir: &str, rel: &str, out: &mut Vec<File>) {
-        let Ok(entries) = fs::read_dir(join(&[dir, rel])) else { return };
-        for entry in entries.flatten() {
+        let Ok(entries) = local_files::entries(&join(&[dir, rel])) else { return };
+        for entry in entries {
             let name = entry.file_name().to_string_lossy().into_owned();
             let Ok(kind) = entry.file_type() else { continue };
             let child = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };

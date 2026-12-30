@@ -1,6 +1,7 @@
 //! What a write does when a file changes, goes or stops answering between the plan and the write. A folder that bears the
 //! file's name stands in for a file that is there and cannot be read. Starts no program.
 
+use std::fs;
 use std::path::PathBuf;
 
 use super::super::schema::SCHEMA;

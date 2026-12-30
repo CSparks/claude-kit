@@ -5,11 +5,11 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::fs;
 use std::io;
 use std::path::Path;
 
 use kit_base::jspath::{self, Style};
+use kit_base::local_files;
 use kit_base::stat_cache::mtime_ms;
 use rusqlite::{params, Connection, OptionalExtension, Result};
 
@@ -59,7 +59,7 @@ fn entry_of(rel_path: &str, (mtime_ms, size): Stat) -> StoreFile {
 
 /// The file as it is now, None when it is gone. An error is a file that is there and gives no answer.
 fn look(ai_dir: &str, rel_path: &str) -> io::Result<Option<StoreFile>> {
-    match fs::metadata(native(ai_dir, rel_path)) {
+    match local_files::metadata(&native(ai_dir, rel_path)) {
         Ok(meta) => Ok(Some(entry_of(rel_path, (mtime_ms(&meta), meta.len())))),
         Err(why) if is_gone(&why) => Ok(None),
         Err(why) => Err(why),
