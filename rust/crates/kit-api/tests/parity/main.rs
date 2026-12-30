@@ -21,7 +21,7 @@ fn differences(store: &Path, lines: &[Vec<String>], at_each: bool, name: &str) -
     let (before, mut found) = (old.files(), Vec::new());
     for line in lines {
         let (node, rust) = (old.node(line), new.rust(line));
-        println!("{:?} {:?}", line.iter().take(3).collect::<Vec<_>>(), node.code);
+        println!("{:?} {:?} {:?}", line.iter().take(3).collect::<Vec<_>>(), node.code, node.stdout.lines().take(2).collect::<Vec<_>>());
         if node != rust {
             found.push(format!("{line:?}\n  node {node:?}\n  rust {rust:?}"));
         }
@@ -212,6 +212,63 @@ fn new_items_the_anchor_and_handoffs_are_the_same() {
             &["t", "session", "--fix", "x"],
         ],
     );
+}
+
+/// The second project of the store stands for the kit: a fault or a wish aimed at it is a ticket.
+#[test]
+fn captures_are_the_same() {
+    let store = home("captures-store");
+    small_store(&store);
+    let window = store.join(".ai/tickets/ZZ-T002-window.md");
+    let text = std::fs::read_to_string(&window).expect("the ticket");
+    write(&window, &text.replace("uat-lapsed", "lapsed").replace("status: review", "status: done"));
+    write(&store.join("other/.ai/config.yml"), "ids:\n  key: OG\n  pad: 3\nclassifications:\n  bug: { routes_to: tickets, priority: medium }\n  feature: { routes_to: backlog }\n");
+    write(&store.join("other/.ai/tickets/OG-T001-lamp.md"), "---\nid: OG-T001\ntitle: The lamp flickers\ntype: bug\nstatus: todo\npriority: low\n---\n\n## Description\nA lamp.\n\n## History\n- [2026-01-01 10:00] (created) bug\n");
+    let long = format!("a very long wish {}. And more", "word ".repeat(40));
+    let said = lines(&[
+        &["cap", "bug", "the door sticks again"],
+        &["cap", "the cellar smells"],
+        &["cap", "bug"],
+        &["cap", "zebra", "stripes"],
+        &["cap", "--done", "bug", "door: oiled"],
+        &["cap", "--done", "Fixed --not-dup ZZ-T001 now"],
+        &["cap", "--not-dup", "ZZ-T001, ZZ-T003", "feature", "a door for the roof"],
+        &["cap", "a door --not-dup=ZZ-T001"],
+        &["cap", "He said \"never paint the door red again\" today"],
+        &["cap", "ann said the roof is ugly"],
+        &["cap", "--file", "draft.md"],
+        &["cap", "feature", "--file", "draft.md"],
+        &["cap", "two", "words", "--file", "draft.md"],
+        &["cap", "--file", "missing.md"],
+        &["cap", "--file"],
+        &["cap", "the other-game window is dark"],
+        &["cap", "project: og is dark"],
+        &["cap", "--project", "OG", "bug", "The lamp flickers when the fridge starts"],
+        &["cap", "--project", "OG", "bug", "The lamp flickers when the fridge starts!"],
+        &["cap", "--project=other", "feature", "--not-dup", "OG-T001", &long],
+        &["cap", "-p", "og", "just a thought"],
+        &["cap", "og: bug", "the lamp hums"],
+        &["cap", "og:", "a lamp"],
+        &["cap", "og:"],
+        &["cap", "door: it creaks"],
+        &["cap", "--project", "nowhere", "x"],
+        &["cap", "--project"],
+        &["cap", "Café: $& «lights»"],
+        &["cap", "topic"],
+        &["cap", "topic", "The Doors!"],
+        &["cap", "topic", "roofs"],
+        &["cap", "topic", "…"],
+        &["cap", "a thought with a topic"],
+        &["cap", "topic", "three", "words"],
+        &["cap", "a strong wind and the window rattles once more"],
+        &["cap", "--help"],
+        &["cap", "x", "--help"],
+        &["cap"],
+        &["cap", " "],
+    ]);
+    let found = differences(&store, &said, true, "captures");
+    let _ = std::fs::remove_dir_all(&store);
+    assert!(found.is_empty(), "{} differ:\n{}", found.len(), found.join("\n"));
 }
 
 #[test]

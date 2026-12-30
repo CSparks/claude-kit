@@ -1611,6 +1611,7 @@ name = "kit-api"
 version = "0.1.0"
 dependencies = [
  "kit-base",
+ "kit-cap",
  "kit-shell",
  "kit-store",
  "kit-t",
@@ -1682,6 +1683,17 @@ dependencies = [
  "notify",
  "rusqlite",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "kit-cap"
+version = "0.1.0"
+dependencies = [
+ "kit-base",
+ "kit-store",
+ "kit-t",
+ "regex",
+ "sha1",
 ]
 
 [[package]]

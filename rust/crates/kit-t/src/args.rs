@@ -64,6 +64,11 @@ pub struct Flags {
 }
 
 impl Flags {
+    /// The one option `name`, as if it had been typed.
+    pub fn of(name: &'static str, value: &str) -> Flags {
+        Flags { given: vec![(name, value.to_string())], fix: None }
+    }
+
     fn set(&mut self, name: &'static str, value: String) {
         match self.given.iter_mut().find(|(known, _)| *known == name) {
             Some((_, held)) => *held = value,

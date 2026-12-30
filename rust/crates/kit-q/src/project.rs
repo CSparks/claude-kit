@@ -1,27 +1,12 @@
-//! The registered project a name stands for: its registry name, its id key, or a start of the name only one project has
-//! (scripts/q-project.mjs, scripts/cap-routing.mjs).
+//! The registered project a name of the command line stands for (scripts/q-project.mjs).
 
 use kit_base::jstext;
-use kit_store::frameworks::cap_routing::{project_table, Project};
+use kit_store::frameworks::cap_routing::{match_project as find, project_table, Project};
 
 use crate::ctx::{exists, Ctx};
-use crate::text::units;
 use crate::Stop;
 
-const MIN_PREFIX: usize = 3;
 const NAMES_SHOWN: usize = 12;
-
-fn find<'a>(table: &'a [Project], name: &str) -> Option<&'a Project> {
-    let name = jstext::trim(name).to_lowercase();
-    if name.is_empty() {
-        return None;
-    }
-    table.iter().find(|project| project.aliases.contains(&name)).or_else(|| {
-        let mut starting = table.iter().filter(|project| project.name.to_lowercase().starts_with(&name));
-        let first = starting.next().filter(|_| units(&name) >= MIN_PREFIX);
-        first.filter(|_| starting.next().is_none())
-    })
-}
 
 fn unknown(name: &str, table: &[Project]) -> Stop {
     let mut names: Vec<&str> = table.iter().map(|project| project.name.as_str()).collect();
@@ -59,11 +44,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_name_a_key_or_the_start_of_one_name_picks_a_project() {
-        let project = |name: &str, key: &str| Project { name: name.into(), ai_dir: String::new(), key: key.into(), aliases: vec![name.to_lowercase(), key.to_lowercase()] };
-        let table = [project("Stiletto-2349", "STI"), project("roads", "RDG"), project("roadmap", "MAP")];
-        let name = |text: &str| find(&table, text).map(|project| project.name.as_str());
-        assert_eq!((name("stil"), name(" rdg "), name("road"), name("st"), name("")), (Some("Stiletto-2349"), Some("roads"), None, None, None));
+    fn an_empty_registry_is_said() {
         assert_eq!(unknown("x", &[]), Stop::message("unknown project 'x' — registered: none registered."));
     }
 }

@@ -50,8 +50,14 @@ pub fn main(args: Vec<String>) -> i32 {
         return MISUSED;
     };
     let cwd = std::env::current_dir().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
-    let call = Call { args: words.collect(), cwd, env: Env::from_process(), kit_root: kit_root(), now_ms: Clock::system().now_ms };
-    let Some(Answer { stdout, stderr, code }) = run(&call) else { return hand_over(&name, &call) };
-    let is_told = print(std::io::stdout().lock(), &stdout) & print(std::io::stderr().lock(), &stderr);
-    if is_told || code != 0 { code } else { FAILED }
+    let mut call = Call::new(words.collect(), cwd, Env::from_process(), kit_root(), Clock::system().now_ms);
+    call.early = Some(|answer| {
+        print_both(answer);
+    });
+    let Some(answer) = run(&call) else { return hand_over(&name, &call) };
+    if print_both(&answer) || answer.code != 0 { answer.code } else { FAILED }
+}
+
+fn print_both(answer: &Answer) -> bool {
+    print(std::io::stderr().lock(), &answer.stderr) & print(std::io::stdout().lock(), &answer.stdout)
 }

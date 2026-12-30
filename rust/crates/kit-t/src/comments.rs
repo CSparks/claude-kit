@@ -7,11 +7,11 @@ use kit_base::jspath::{self, Style};
 use kit_base::jstext::trim;
 use kit_store::js::DOT;
 use kit_store::questions::js::{utf16_len, utf16_prefix};
-use kit_store::tickets::md_body::append_under_section;
+use kit_store::tickets::md_body::{append_under_section, stamp};
 use regex::Regex;
 use serde_json::{json, Value};
 
-use crate::item_file::{read, write};
+use crate::item_file::{find_with_front, read, write};
 use crate::pattern::pattern;
 
 const INLINE_UNITS: usize = 200;
@@ -59,6 +59,14 @@ pub fn add(body: &str, author: &str, text: &str, stamp: &str) -> Added {
         body = append_under_section(&body, "Notes", &format!("### comment #{number} [{stamp}] @{author}\n{text}"));
     }
     Added { body, number, mentions, is_long }
+}
+
+/// Puts a comment on the item `id` names. The board and the database are the caller's to bring level.
+pub fn post(root: &str, id: &str, author: &str, text: &str, now_ms: i64) -> Result<Added, String> {
+    let mut item = find_with_front(root, id)?;
+    let added = add(&item.rest, author, text, &stamp(now_ms));
+    item.rest.clone_from(&added.body);
+    item.save().map(|()| added)
 }
 
 fn receipts_path(root: &str) -> String {

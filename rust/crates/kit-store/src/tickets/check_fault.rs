@@ -15,6 +15,8 @@ use serde_json::{Map, Value};
 mod test_store;
 mod unfiled;
 
+pub use test_store::is_storeless_test;
+
 /// The hook events whose `additionalContext` reaches the agent.
 pub const CONTEXT_EVENTS: &[&str] =
     &["PreToolUse", "PostToolUse", "PostToolUseFailure", "UserPromptSubmit", "SessionStart", "SubagentStart"];

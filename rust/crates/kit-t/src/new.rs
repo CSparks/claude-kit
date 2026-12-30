@@ -142,21 +142,39 @@ fn or(text: String, otherwise: &str) -> String {
 }
 
 fn scaffold(task: &Task, kind: &str, title: &str, description: &str) -> Result<(String, String), String> {
-    let priority = checked(&config::read(&task.ai()), kind, title, task.flags.text("priority"))?;
-    let Draft { description, criteria, plan, notes } = draft(description);
-    let id = reserve(task.call, &task.root, TICKETS)?;
-    let ai = task.ai();
+    let apart = task.flags.list("notDup");
+    write_ticket(task.call, &task.root, &Wish { kind, title, description, priority: task.flags.text("priority"), apart: &apart })
+}
+
+/// What a new ticket says.
+#[derive(Default)]
+pub struct Wish<'a> {
+    pub kind: &'a str,
+    pub title: &'a str,
+    pub description: &'a str,
+    /// The type's own without one.
+    pub priority: Option<&'a str>,
+    /// The ids checked and judged different work.
+    pub apart: &'a [String],
+}
+
+/// Writes a ticket into the store of the project at `root`: its id and its file.
+pub fn write_ticket(call: &kit_store::command::Call, root: &str, wish: &Wish) -> Result<(String, String), String> {
+    let ai = jspath::join(Style::native(), &[root, ".ai"]);
+    let (kind, title) = (wish.kind, wish.title);
+    let priority = checked(&config::read(&ai), kind, title, wish.priority)?;
+    let Draft { description, criteria, plan, notes } = draft(wish.description);
+    let id = reserve(call, root, TICKETS)?;
     let folder = jspath::join(Style::native(), &[&ai, TICKETS]);
     let path = jspath::join(Style::native(), &[&folder, &format!("{id}-{}.md", cap_text::slug(title, "ticket"))]);
     if id_exists(Path::new(&ai), &id).map_err(|why| why.to_string())? {
         let holder = file_for_id(Path::new(&ai), &id).map_err(|why| why.to_string())?;
         return Err(format!("t new: refusing to create '{id}' — that id already exists ({holder})"));
     }
-    let apart = task.flags.list("notDup");
-    let apart = if apart.is_empty() { String::new() } else { format!("Checked as possible duplicates and judged different work (--not-dup): {}", apart.join(", ")) };
+    let apart = if wish.apart.is_empty() { String::new() } else { format!("Checked as possible duplicates and judged different work (--not-dup): {}", wish.apart.join(", ")) };
     let notes = [apart, notes].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n");
     let notes = if notes.is_empty() { notes } else { format!("\n## Notes\n{notes}\n") };
-    let (title, now, at) = (trim(title), seconds_iso(task.call.now_ms), stamp(task.call.now_ms));
+    let (title, now, at) = (trim(title), seconds_iso(call.now_ms), stamp(call.now_ms));
     let (description, criteria, plan) = (or(description, "<!-- what and why — fill in via Edit -->"), or(criteria, "- [ ]"), or(plan, "1."));
     std::fs::create_dir_all(&folder).map_err(|why| file_error(&why, "mkdir", &folder))?;
     let text = format!(

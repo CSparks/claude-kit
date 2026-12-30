@@ -65,7 +65,7 @@ fn utf16_prefix(text: &str, units: usize) -> &str {
 }
 
 /// The text after the closing fence; the whole text when the block is missing or empty.
-fn body_of<'a>(text: &'a str, block: &str) -> &'a str {
+pub fn body_of<'a>(text: &'a str, block: &str) -> &'a str {
     if block.is_empty() {
         return text;
     }

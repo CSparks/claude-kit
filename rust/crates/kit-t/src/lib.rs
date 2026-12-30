@@ -10,7 +10,9 @@ mod create;
 mod criteria;
 mod edit;
 mod files;
+pub mod filing;
 mod item_file;
+pub mod lapsed;
 mod link;
 mod new;
 mod pattern;
@@ -20,6 +22,12 @@ mod usage;
 mod verbs;
 mod write_item;
 
-pub use answer::run;
+pub use answer::{refused, run, turn, unserved_line};
 use answer::{key_of, thrown, Done, Task};
+pub use cap_text::slug;
 use kit_store::command::Stop;
+
+/// The kinds of item a project knows, from its settings.
+pub fn classifications(ai: &str) -> Vec<String> {
+    config::read(ai).classifications
+}

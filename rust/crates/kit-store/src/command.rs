@@ -18,6 +18,8 @@ pub struct Call {
     pub env: Env,
     pub kit_root: String,
     pub now_ms: i64,
+    /// Prints what stands before the command has ended; none where the whole answer is sent at once.
+    pub early: Option<fn(&Answer)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -59,6 +61,17 @@ pub fn file_error(why: &io::Error, act: &str, path: &str) -> String {
 }
 
 impl Call {
+    pub fn new(args: Vec<String>, cwd: String, env: Env, kit_root: String, now_ms: i64) -> Call {
+        Call { args, cwd, env, kit_root, now_ms, early: None }
+    }
+
+    /// Prints `out` now where that can be done, so a caller cut off later still has it; `out` keeps what is left to print.
+    pub fn tell(&self, out: &mut Answer) {
+        if let Some(print) = self.early {
+            print(&std::mem::take(out));
+        }
+    }
+
     /// A path of the command line, from the caller's folder.
     pub fn resolve(&self, path: &str) -> String {
         jspath::resolve(Style::native(), &self.cwd, &[path])

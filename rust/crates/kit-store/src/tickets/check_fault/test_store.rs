@@ -15,9 +15,14 @@ fn under_test_runner(env: &Env) -> bool {
     env.non_empty(MARK).is_some() || cargo_test()
 }
 
-/// True, and said on stderr, when this filing comes from a test run that names no store.
+/// Whether this is a test run that names no store for its filings.
+pub fn is_storeless_test(env: &Env) -> bool {
+    under_test_runner(env) && NAMES.iter().all(|name| env.non_empty(name).is_none())
+}
+
+/// [`is_storeless_test`], said on stderr.
 pub(super) fn refused(env: &Env) -> bool {
-    let refused = under_test_runner(env) && NAMES.iter().all(|name| env.non_empty(name).is_none());
+    let refused = is_storeless_test(env);
     if refused {
         eprintln!("check fault: nothing filed, this test run names no throwaway store. Set {} or {} to a fixture.", NAMES[0], NAMES[1]);
     }

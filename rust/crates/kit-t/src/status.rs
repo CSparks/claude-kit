@@ -149,29 +149,48 @@ pub fn status(task: &mut Task) -> Done {
     if state == "doing" {
         show_trail(task, &id)?;
     }
+    let Set { from, kind, is_archived, is_fix_unnamed } = set(task, &id, &state).map_err(thrown)?;
+    task.refresh();
+    task.say(format!("status: {id} {from} → {state}{}", if is_archived { " (archived)" } else { "" }));
+    if is_fix_unnamed {
+        task.warn(format!("  ⚠ set fixed_commit on this {kind}: t status {id} done --fixed-commit <sha> (or t link {id} fixed_commit <sha>) — regression tracking needs the fixing commit"));
+    }
+    Ok(())
+}
+
+pub struct Set {
+    from: String,
+    kind: String,
+    is_archived: bool,
+    /// The item is a bug, it is done now, and no commit is named that fixed it.
+    is_fix_unnamed: bool,
+}
+
+/// Puts the ticket in the state and its file where that belongs. The board and the database are the caller's to bring level.
+pub fn set(task: &Task, id: &str, state: &str) -> Result<Set, String> {
     let config = config::read(&task.ai());
-    let mut item = find(&task.root, &id).map_err(thrown)?;
-    let Move { from, remaining } = checked(task, &config, &item, &id, &state).map_err(thrown)?;
+    let mut item = find(&task.root, id)?;
+    let Move { from, remaining } = checked(task, &config, &item, id, state)?;
     let (now, lapsed) = (task.call.now_ms, task.flags.is_given("lapsed"));
     let is_reopened = from == DONE && state != DONE;
     let is_archived = state == DONE && !item.archived && item.store == "tickets";
     let destination = if is_archived {
-        Some(config.archive_folder(&task.ai()).map_err(thrown)?)
+        Some(config.archive_folder(&task.ai())?)
     } else {
         (is_reopened && item.archived).then(|| jspath::join(Style::native(), &[&task.ai(), "tickets"]))
     };
     let kind = item.field("type");
-    let is_fix_unnamed = state == DONE && (kind == "bug" || kind == "regression") && item.field("fixed_commit").is_empty();
+    let fixed = task.flags.text("fixedCommit");
+    let is_fix_unnamed = state == DONE && (kind == "bug" || kind == "regression") && item.field("fixed_commit").is_empty() && fixed.is_none();
 
-    item.fm = set_field(&set_field(&item.fm, "status", &state), "updated", &seconds_iso(now));
+    item.fm = set_field(&set_field(&item.fm, "status", state), "updated", &seconds_iso(now));
     if lapsed {
         item.fm = with_label(&item.fm, LAPSE_LABEL, true);
     }
     if is_reopened {
         item.fm = with_label(&item.fm, LAPSE_LABEL, false);
     }
-    let fixed = task.flags.text("fixedCommit").map(str::to_string);
-    if let Some(sha) = &fixed {
+    if let Some(sha) = fixed {
         item.fm = set_field(&item.fm, "fixed_commit", sha);
     }
     let mark = if lapsed { format!(" — {}", lapse_note()) } else if task.flags.is_given("human") { format!(" {HUMAN_MARK}") } else { String::new() };
@@ -181,15 +200,9 @@ pub fn status(task: &mut Task) -> Done {
     for line in lines {
         item.rest = append_under_section(&item.rest, "History", &format!("- [{at}] {line}"));
     }
-    item.save().map_err(thrown)?;
-
+    item.save()?;
     if let Some(folder) = destination {
-        moved(&item, &folder).map_err(thrown)?;
+        moved(&item, &folder)?;
     }
-    task.refresh();
-    task.say(format!("status: {id} {from} → {state}{}", if is_archived { " (archived)" } else { "" }));
-    if is_fix_unnamed && fixed.is_none() {
-        task.warn(format!("  ⚠ set fixed_commit on this {kind}: t status {id} done --fixed-commit <sha> (or t link {id} fixed_commit <sha>) — regression tracking needs the fixing commit"));
-    }
-    Ok(())
+    Ok(Set { from, kind, is_archived, is_fix_unnamed })
 }

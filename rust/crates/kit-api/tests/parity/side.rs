@@ -13,7 +13,7 @@ const SCRIPTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../scripts");
 
 /// Times differ between the two runs; what they stand in does not.
 static TIME: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\d{4}-\d{2}-\d{2}([T ]\d{2}[:-]\d{2}([:-]\d{2}([.-]\d{3})?Z?)?)?").expect("a pattern"));
+    LazyLock::new(|| Regex::new(r"\d{4}-\d{2}-\d{2}(-\d{4}\b|[T ]\d{2}[:-]\d{2}([:-]\d{2}([.-]\d{3})?Z?)?)?").expect("a pattern"));
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Said {
@@ -44,7 +44,12 @@ impl Side {
         let side = Side { root: home.join("project"), machine: home.join("machine") };
         copy(store, &side.root);
         fs::create_dir_all(side.machine.join("temp")).expect("folder");
-        let registry = serde_json::json!({ "user": "ann", "projects": { "project": side.root } });
+        let mut projects = serde_json::json!({ "project": side.root });
+        let other = side.root.join("other");
+        if other.exists() {
+            projects["other-game"] = serde_json::json!(other);
+        }
+        let registry = serde_json::json!({ "user": "ann", "projects": projects });
         fs::write(side.machine.join("registry.json"), registry.to_string()).expect("registry");
         side
     }
@@ -61,10 +66,11 @@ impl Side {
             command.env_remove(name);
         }
         let own = |name: &str| self.machine.join(name);
+        let other = self.root.join("other");
         command
             .current_dir(&self.root)
             .env("CLAUDECODE", "1")
-            .env("CLAUDE_KIT_BUG_STORE", "off")
+            .env("CLAUDE_KIT_BUG_STORE", if other.exists() { &other } else { &self.root })
             .env("CLAUDE_KIT_REGISTRY", own("registry.json"))
             .env("CLAUDE_KIT_DB", own("cache/items.db"))
             .env("CLAUDE_KIT_CACHE_DIR", own("cache"))

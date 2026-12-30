@@ -5,7 +5,6 @@ use kit_base::jstext::trim;
 use kit_store::js::iso_string;
 use kit_store::questions::uat_day::{record_elsewhere, record_handoff, uat_log, uat_root, ELSEWHERE_USAGE, RECORD_USAGE};
 use kit_store::t_session::{edit_session, write_session, Edit, WriteOptions};
-use kit_store::tickets::md_body::stamp;
 
 use crate::args::Flags;
 use crate::item_file::{find, find_with_front};
@@ -140,10 +139,7 @@ fn comment(task: &mut Task) -> Done {
     if author.is_empty() {
         return Err(thrown("t comment: --author <who> is required"));
     }
-    let mut item = find_with_front(&task.root, &id).map_err(thrown)?;
-    let added = comments::add(&item.rest, &author, &text, &stamp(task.call.now_ms));
-    item.rest = added.body;
-    item.save().map_err(thrown)?;
+    let added = comments::post(&task.root, &id, &author, &text, task.call.now_ms).map_err(thrown)?;
     task.refresh();
     let called: Vec<String> = added.mentions.iter().map(|name| format!("@{name}")).collect();
     let called = if called.is_empty() { String::new() } else { format!(" — mentions {}", called.join(" ")) };

@@ -89,6 +89,28 @@ impl Task<'_> {
     }
 }
 
+impl<'a> Task<'a> {
+    /// One that no command line of `t` asked for.
+    pub fn inner(call: &'a Call, registry: Registry, root: &str, flags: Flags) -> Task<'a> {
+        Task { call, registry, flags, rest: Vec::new(), root: root.to_string(), out: Answer::default() }
+    }
+
+    pub fn into_answer(self) -> Answer {
+        self.out
+    }
+}
+
+/// The refusal of a command started in a folder where the kit is off.
+pub fn refused(command: &str, call: &Call, registry: &Registry) -> Option<Answer> {
+    let excluded = excluded_roots(&json!({ "excluded": Value::Array(registry.excluded.clone()) }));
+    refusal(command, &call.cwd, &excluded).map(|said| Answer { code: MISUSED, stderr: said, ..Answer::default() })
+}
+
+/// The line, once in a while, on a session whose checks do not run; "" otherwise.
+pub fn unserved_line(call: &Call) -> String {
+    unserved::notice(&call.env).map_or_else(String::new, |notice| format!("{notice}\n"))
+}
+
 /// The project key of an id, "" when it is none.
 fn id_key(token: &str) -> &str {
     pattern!(r"^([A-Za-z][A-Za-z0-9]*)-[A-Za-z]?\d+").captures(token).and_then(|found| found.get(1)).map_or("", |key| key.as_str())
@@ -109,7 +131,7 @@ fn store_for_id(root: String, id: &str, call: &Call, registry: &Registry, regist
 }
 
 /// One writer at a time in each store, among the calls of this process.
-fn turn(root: &str) -> Arc<Mutex<()>> {
+pub fn turn(root: &str) -> Arc<Mutex<()>> {
     static TURNS: LazyLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = LazyLock::new(Mutex::default);
     let mut turns = TURNS.lock().unwrap_or_else(PoisonError::into_inner);
     Arc::clone(turns.entry(jspath::slashed(root).to_lowercase()).or_default())
@@ -125,9 +147,8 @@ fn ended(mut out: Answer, stop: Stop) -> Option<Answer> {
 pub fn run(call: &Call) -> Option<Answer> {
     let registry_file = registry_path(&call.env);
     let registry = read_registry(&registry_file);
-    let excluded = excluded_roots(&json!({ "excluded": Value::Array(registry.excluded.clone()) }));
-    if let Some(refused) = refusal("t", &call.cwd, &excluded) {
-        return Some(Answer { code: MISUSED, stderr: refused, ..Answer::default() });
+    if let Some(refused) = refused("t", call, &registry) {
+        return Some(refused);
     }
     let mut out = Answer::default();
     let (flags, words) = match args::parse(&call.args) {
@@ -144,9 +165,7 @@ pub fn run(call: &Call) -> Option<Answer> {
     if verbs::is_handed_over(&verb, &rest, &flags) {
         return None;
     }
-    if let Some(notice) = unserved::notice(&call.env) {
-        out.stderr = format!("{notice}\n");
-    }
+    out.stderr = unserved_line(call);
     let root = match flags.text("root") {
         Some(root) => call.resolve(root),
         None => {
