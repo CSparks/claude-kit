@@ -20,7 +20,6 @@ pub mod ahead;
 pub mod claude;
 pub mod client;
 pub mod codex;
-pub mod current;
 pub mod door;
 pub mod event;
 pub mod excess;
@@ -35,8 +34,6 @@ pub mod loaded;
 pub mod meter;
 pub mod once;
 pub mod pause;
-#[cfg(windows)]
-mod processes;
 pub mod proof;
 pub mod published_wiring;
 pub mod resident;

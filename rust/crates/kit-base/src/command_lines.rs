@@ -1,0 +1,82 @@
+//! The command lines of the running processes. On Windows they are read from the system itself, and no program is started.
+
+#[cfg(windows)]
+use crate::process_table::rows;
+
+/// The command line of process `pid`, `None` when it is gone or closed to this user.
+#[cfg(windows)]
+pub fn of(pid: u32) -> Option<String> {
+    use std::mem::size_of;
+
+    use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation};
+    use windows_sys::Win32::Foundation::UNICODE_STRING;
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    use crate::process_table::windows::Owned;
+
+    /// The longest command line and the header before it.
+    const LINE_BYTES: usize = u16::MAX as usize + 1 + size_of::<UNICODE_STRING>();
+    // Eight bytes at a time: the header at the start of the buffer holds a pointer.
+    let mut held = vec![0u64; LINE_BYTES.div_ceil(size_of::<u64>())];
+    let size = u32::try_from(held.len() * size_of::<u64>()).ok()?;
+    // SAFETY: plain numbers; the handle is checked.
+    let process = Owned::new(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) })?;
+    // SAFETY: the call writes at most the size it is given.
+    let status = unsafe { NtQueryInformationProcess(process.0, ProcessCommandLineInformation, held.as_mut_ptr().cast(), size, std::ptr::null_mut()) };
+    if status < 0 {
+        return None;
+    }
+    // SAFETY: on success the buffer starts with a header whose text lies in the same buffer.
+    unsafe {
+        let text = &*held.as_ptr().cast::<UNICODE_STRING>();
+        (!text.Buffer.is_null()).then(|| String::from_utf16_lossy(std::slice::from_raw_parts(text.Buffer, usize::from(text.Length) / size_of::<u16>())))
+    }
+}
+
+/// The command line of every process this user may read, `None` when the processes cannot be listed.
+#[cfg(windows)]
+pub fn every() -> Option<Vec<String>> {
+    Some(rows()?.into_iter().filter_map(|row| of(row.pid)).collect())
+}
+
+#[cfg(not(windows))]
+pub fn every() -> Option<Vec<String>> {
+    let listed = std::process::Command::new("ps").args(["-eo", "args="]).output().ok()?;
+    listed.status.success().then(|| String::from_utf8_lossy(&listed.stdout).lines().map(str::to_string).collect())
+}
+
+/// One entry per running program file `name`, `None` for a line that cannot be read; `None` when the processes cannot be
+/// listed.
+#[cfg(windows)]
+pub fn of_program(name: &str) -> Option<Vec<Option<String>>> {
+    Some(rows()?.into_iter().filter(|row| row.name.eq_ignore_ascii_case(name)).map(|row| of(row.pid)).collect())
+}
+
+/// Whether process `pid` runs and its command line has the word `argument`: its number may be another program's by now.
+#[cfg(windows)]
+pub fn runs_with(pid: u32, argument: &str) -> bool {
+    of(pid).is_some_and(|line| line.split_whitespace().any(|word| word == argument))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn this_program_is_among_the_command_lines() {
+        let own = std::env::current_exe().unwrap().file_stem().unwrap().to_string_lossy().to_lowercase();
+        assert!(every().unwrap().iter().any(|line| line.to_lowercase().contains(&own)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_is_found_by_its_file_name_and_its_words() {
+        let own = std::env::current_exe().unwrap();
+        let name = own.file_name().unwrap().to_string_lossy().to_uppercase();
+        let lines = of_program(&name).unwrap();
+        assert!(lines.iter().flatten().any(|line| line.to_uppercase().contains(name.trim_end_matches(".EXE"))), "{lines:?}");
+        assert_eq!(of_program("no such program.exe"), Some(Vec::new()));
+        assert!(!runs_with(std::process::id(), "a word no test is started with"));
+        assert_eq!(of(u32::MAX - 3), None);
+    }
+}

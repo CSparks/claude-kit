@@ -97,7 +97,7 @@ pub fn newer_runtime(root: &str) -> Option<String> {
 #[cfg(windows)]
 fn sees_claude(_cwd: &str, _env: &Env) -> bool {
     let session = |line: &Option<String>| line.as_ref().is_none_or(|line| !line.contains(NATIVE_HOST));
-    crate::processes::command_lines_of("claude.exe").is_none_or(|lines| lines.iter().any(session))
+    kit_base::command_lines::of_program("claude.exe").is_none_or(|lines| lines.iter().any(session))
 }
 
 #[cfg(unix)]

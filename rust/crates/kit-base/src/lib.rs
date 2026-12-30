@@ -7,6 +7,7 @@
 
 pub mod change_time;
 pub mod clock;
+pub mod command_lines;
 pub mod detached;
 pub mod env;
 pub mod jsjson;
@@ -33,6 +34,7 @@ pub mod paths;
 pub mod private_dir;
 pub mod process_info;
 pub mod process_table;
+pub mod published_link;
 pub mod quiet_work;
 pub mod repo_fs;
 pub mod runner;

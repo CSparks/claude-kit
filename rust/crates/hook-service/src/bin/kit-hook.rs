@@ -18,11 +18,11 @@ use std::process::ExitCode;
 use hook_core::Event;
 use hook_service::claude::{self, Part, Printed};
 use hook_service::codex;
-use hook_service::current::point_at;
 use hook_service::door;
 use hook_service::lease::Place;
 use hook_service::loaded::{self, Timing, LOADED};
 use kit_base::detached::pass_on_nothing;
+use kit_base::published_link::point_at;
 use kit_base::Env;
 
 const EDITIONS: [&str; 2] = ["Desktop", "Core"];

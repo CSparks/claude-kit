@@ -26,7 +26,7 @@ fn takes_calls(port: u16) -> bool {
 /// Whether the process of the door `lease` lives. Its port tells nothing: a service holds that open too.
 #[cfg(windows)]
 pub fn runs(lease: &Lease) -> bool {
-    crate::processes::runs_with(lease.pid, DOOR)
+    kit_base::command_lines::runs_with(lease.pid, DOOR)
 }
 
 #[cfg(unix)]

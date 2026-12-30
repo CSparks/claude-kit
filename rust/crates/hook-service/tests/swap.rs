@@ -9,10 +9,10 @@ use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use hook_service::current::point_at;
 use hook_service::http::{self, TOKEN_HEADER};
 use hook_service::lease::Lease;
 use hook_service::proof::{self, NONCE_HEADER};
+use kit_base::published_link::point_at;
 use machine::{ask, link, Machine, PROGRAM, UNLABELLED, WAIT};
 use serde_json::{json, Value};
 

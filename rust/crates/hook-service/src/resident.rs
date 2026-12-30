@@ -8,11 +8,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use hook_core::Runner;
+use kit_base::published_link::repair;
 use kit_base::{jspath, Clock, Env};
 use kit_store::hook_limits::EDIT_LIMIT_MS;
 
 use crate::ahead::Ahead;
-use crate::current::repair;
 use crate::event::Host;
 use crate::hooks::ported;
 use crate::lease::{Lease, Place, Starting};

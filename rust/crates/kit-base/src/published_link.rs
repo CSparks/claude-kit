@@ -1,17 +1,22 @@
-//! `<runtime>/current`, the link to the published copy every program of the kit is run from. It moves in one step: whoever
-//! goes through it meanwhile is in the one copy or the other, and never finds nothing.
+//! The folder links of the published kit. `<runtime>/current` leads to the published copy every program of the kit is run from
+//! and moves in one step: whoever goes through it meanwhile is in the one copy or the other, and never finds nothing.
 
 use std::fs;
 use std::io;
 
-use kit_base::jspath::{self, Style};
-use kit_base::runtime_path::is_sealed_copy_name;
+use crate::jspath::{self, Style};
+use crate::runtime_path::is_sealed_copy_name;
 
-const CURRENT: &str = "current";
+pub const CURRENT: &str = "current";
 
 fn beside(copy: &str, name: &str) -> String {
     let style = Style::native();
     jspath::join(style, &[&jspath::dirname(style, copy), name])
+}
+
+/// Makes the folder link `link`, which is not there yet, lead to the absolute path `to`.
+pub fn make(link: &str, to: &str) -> io::Result<()> {
+    link::make(link, &jspath::resolve(Style::native(), to, &[]))
 }
 
 /// Makes the `current` beside the published `copy` lead to it.
@@ -28,7 +33,7 @@ pub fn point_at(copy: &str) -> io::Result<()> {
     link::make(&fresh, &copy).and_then(|()| fs::rename(&fresh, &current)).inspect_err(|_| link::remove(&fresh))
 }
 
-/// Puts `current` back when it is gone or leads nowhere, to the copy this service serves.
+/// Puts `current` back when it is gone or leads nowhere, to the published copy `root`.
 pub fn repair(root: &str) {
     let is_copy = is_sealed_copy_name(jspath::basename(Style::native(), root));
     if is_copy && fs::metadata(beside(root, CURRENT)).is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
@@ -103,7 +108,7 @@ mod link {
 
     pub fn make(link: &str, to: &str) -> io::Result<()> {
         fs::create_dir(link)?;
-        lead(link, to)
+        lead(link, to).inspect_err(|_| remove(link))
     }
 
     pub fn remove(link: &str) {
@@ -112,58 +117,5 @@ mod link {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use hook_core::testing::TempDir;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::thread;
-
-    #[test]
-    fn whoever_reads_through_the_link_while_it_moves_always_finds_a_copy() {
-        const MOVES: usize = 300;
-        let dir = TempDir::new("current");
-        let copies = ["aaa1111", "bbb2222"].map(|name| {
-            dir.write(&format!("run time/{name}/bin/program"), name);
-            dir.path(&format!("run time/{name}"))
-        });
-        point_at(&copies[0]).unwrap();
-        let through = dir.path("run time/current/bin/program");
-        let is_over = AtomicBool::new(false);
-        let read = thread::scope(|scope| {
-            let reader = scope.spawn(|| {
-                let mut seen = [0usize; 2];
-                while !is_over.load(Ordering::Relaxed) {
-                    let text = fs::read_to_string(&through).unwrap_or_else(|error| format!("{error}"));
-                    seen[["aaa1111", "bbb2222"].iter().position(|name| *name == text).unwrap_or_else(|| panic!("{text}"))] += 1;
-                }
-                seen
-            });
-            let moved = (0..MOVES).try_for_each(|turn| point_at(&copies[turn % copies.len()]));
-            is_over.store(true, Ordering::Relaxed);
-            moved.unwrap();
-            reader.join().unwrap()
-        });
-        assert!(read.iter().all(|seen| *seen > 0), "{read:?}");
-        assert_eq!(jspath::realpath(&dir.path("run time/current")), jspath::realpath(&copies[1]));
-        assert_eq!(fs::read_dir(dir.path("run time")).unwrap().count(), 3, "nothing is left beside it");
-    }
-
-    #[test]
-    fn a_link_that_is_gone_or_leads_nowhere_is_put_back_by_a_published_copy_alone() {
-        let dir = TempDir::new("repair");
-        for name in ["aaa1111", "bbb2222", "claude-kit"] {
-            dir.write(&format!("{name}/file"), name);
-        }
-        let leads_to = || fs::read_to_string(dir.path("current/file")).unwrap_or_default();
-        repair(&dir.path("claude-kit"));
-        assert_eq!(leads_to(), "", "a checkout is no published copy");
-        repair(&dir.path("aaa1111"));
-        assert_eq!(leads_to(), "aaa1111");
-        repair(&dir.path("bbb2222"));
-        assert_eq!(leads_to(), "aaa1111", "a good link is left alone");
-        fs::remove_dir_all(dir.path("aaa1111")).unwrap();
-        repair(&dir.path("bbb2222"));
-        assert_eq!(leads_to(), "bbb2222");
-        assert!(point_at(&dir.path("claude-kit")).is_err() && point_at(&dir.path("ccc3333")).is_err());
-    }
-}
+#[path = "published_link_tests.rs"]
+mod tests;
