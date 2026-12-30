@@ -1,7 +1,7 @@
 //! The per-crate "does not compile" marker of a shared checkout (hooks/lib/broken-crates.mjs). A finished cargo check
 //! that failed in a crate's file marks that crate; a later check that passes over it clears it. The marker names the
 //! first error, who edited the crate since it last compiled and since when it has not. Machine-local state beside the
-//! build slots; every path fails open. The `builds` listing stays JavaScript: no hook prints it.
+//! build slots; every path fails open.
 
 mod attribute;
 mod foreign;
@@ -24,7 +24,7 @@ use crate::pattern::{lazy, lazy_around, slashed};
 
 pub use attribute::{mark_broken, Failure};
 pub use foreign::judged;
-pub use messages::{blocked_text, culprit_text, left_broken_note, LeftBroken};
+pub use messages::{blocked_text, broken_lines, culprit_text, left_broken_note, LeftBroken};
 
 const DIR_NAME: &str = "broken-crates";
 const EXPIRES_MS: i64 = 2 * 60 * 60 * 1000;

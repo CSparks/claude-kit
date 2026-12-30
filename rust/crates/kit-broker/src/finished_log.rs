@@ -1,4 +1,4 @@
-//! The finished-jobs log (the reader half of scripts/broker/finished-log.mjs).
+//! The finished-jobs log (scripts/broker/finished-log.mjs), one line for each job that ended.
 
 use std::sync::LazyLock;
 
@@ -48,6 +48,25 @@ fn parse(line: &str) -> Option<Finished> {
     })
 }
 
+impl Finished {
+    /// The log's line of it, line end included.
+    pub fn line(&self) -> String {
+        let or_none = |name: &Option<String>| name.clone().unwrap_or_else(|| NONE.to_string());
+        let landed = self.landed.as_ref().map_or_else(String::new, |sha| format!(" landed={sha}"));
+        let raised = self.limit_s.zip(self.why.as_ref()).map_or_else(String::new, |(limit, why)| format!(" limit={limit} why={why}"));
+        format!("{} {} {} agent={} ticket={}{landed}{raised}\n", self.ts, self.job, self.verdict, or_none(&self.agent), or_none(&self.ticket))
+    }
+}
+
+/// Adds one line, in one write, so that jobs which end together each leave their own. The line is a signal: a failure to
+/// write it is no failure of the job.
+pub fn record_finished(broker_dir: &str, finished: &Finished) {
+    let file = jspath::join(Style::native(), &[broker_dir, FINISHED_LOG]);
+    let _ = std::fs::create_dir_all(broker_dir)
+        .and_then(|()| std::fs::OpenOptions::new().append(true).create(true).open(file))
+        .and_then(|mut log| std::io::Write::write_all(&mut log, finished.line().as_bytes()));
+}
+
 /// The log's tail, oldest first; no log is no entries.
 pub fn read_finished(broker_dir: &str) -> Vec<Finished> {
     let file = jspath::join(Style::native(), &[broker_dir, FINISHED_LOG]);
@@ -75,5 +94,8 @@ mod tests {
         assert_eq!(found[1].landed.as_deref(), Some("abc"));
         assert_eq!((found[1].limit_s, found[1].why.as_deref()), (Some(900.0), Some("a long build")));
         assert!(read_finished(&dir.path("none")).is_empty());
+        let written = dir.path("made/broker");
+        found.iter().for_each(|finished| record_finished(&written, finished));
+        assert_eq!(read_finished(&written), found);
     }
 }

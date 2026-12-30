@@ -5,10 +5,24 @@ use std::process::{Command, Output};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_kit");
 const BIN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../bin");
+
 /// A launcher, words it refuses, and how: the refusal names a word as it was typed, so it shows what the program got.
-const LAUNCHED: [(&str, [&str; 3], &str, i32); 2] = [
-    ("t", ["note", "x", "--two words"], "t: unknown flag --two words", 2),
-    ("cap", ["--project", "two words", "x"], "cap: refused, nothing was written: --project \"two words\" matches no registered project. Known: (registry empty)", 1),
+struct Launched {
+    name: &'static str,
+    words: &'static [&'static str],
+    refusal: &'static str,
+    code: i32,
+}
+
+const LAUNCHED: [Launched; 3] = [
+    Launched { name: "t", words: &["note", "x", "--two words"], refusal: "t: unknown flag --two words", code: 2 },
+    Launched {
+        name: "cap",
+        words: &["--project", "two words", "x"],
+        refusal: "cap: refused, nothing was written: --project \"two words\" matches no registered project. Known: (registry empty)",
+        code: 1,
+    },
+    Launched { name: "builds", words: &["--wait", "x", "--writer", "two words"], refusal: "builds --wait: \"two words\" is not a known writer", code: 2 },
 ];
 
 /// A published copy that holds the program and a store of its own to refuse words in.
@@ -19,17 +33,21 @@ impl Published {
         let home = std::env::temp_dir().join(format!("kit launch {name} {}", std::process::id()));
         let bin = home.join("current/bin");
         std::fs::create_dir_all(&bin).expect("folder");
-        std::fs::create_dir_all(home.join("current/rust/crates/kit-cap")).expect("folder");
+        for held in ["kit-cap", "kit-builds"] {
+            std::fs::create_dir_all(home.join("current/rust/crates").join(held)).expect("folder");
+        }
         std::fs::copy(PROGRAM, bin.join(Path::new(PROGRAM).file_name().expect("a name"))).expect("copied");
         std::fs::write(home.join("registry.json"), "{}").expect("registry");
         Published(home)
     }
 
-    fn check(&self, mut command: Command, words: [&str; 3], refusal: &str, code: i32) {
-        command.args(words).current_dir(&self.0).env("CLAUDE_KIT_RUNTIME", &self.0).env("CLAUDE_KIT_REGISTRY", self.0.join("registry.json"));
-        command.env_remove("CLAUDE_KIT_LIVE").env_remove("CLAUDE_CODE_SESSION_ID");
+    fn check(&self, mut command: Command, launched: &Launched) {
+        command.args(launched.words).current_dir(&self.0).env("CLAUDE_KIT_RUNTIME", &self.0).env("CLAUDE_KIT_REGISTRY", self.0.join("registry.json"));
+        // An agent's shell, where a wait checks the writer it is given.
+        command.env_remove("CLAUDE_KIT_LIVE").env_remove("CLAUDE_CODE_SESSION_ID").env("CLAUDECODE", "1");
         let Output { stderr, status, .. } = command.output().expect("started");
-        assert_eq!((String::from_utf8_lossy(&stderr).trim_end(), status.code()), (refusal, Some(code)));
+        let said = String::from_utf8_lossy(&stderr);
+        assert!(said.starts_with(launched.refusal) && status.code() == Some(launched.code), "{}: {status} {said}", launched.name);
     }
 }
 
@@ -42,10 +60,10 @@ impl Drop for Published {
 #[test]
 fn the_shell_launchers_start_the_program() {
     let published = Published::new("sh");
-    for (name, words, refusal, code) in LAUNCHED {
+    for launched in &LAUNCHED {
         let mut command = Command::new("sh");
-        command.arg(format!("{BIN}/{name}"));
-        published.check(command, words, refusal, code);
+        command.arg(format!("{BIN}/{}", launched.name));
+        published.check(command, launched);
     }
 }
 
@@ -53,7 +71,7 @@ fn the_shell_launchers_start_the_program() {
 #[test]
 fn the_cmd_launchers_start_the_program() {
     let published = Published::new("cmd");
-    for (name, words, refusal, code) in LAUNCHED {
-        published.check(Command::new(Path::new(BIN).join(format!("{name}.cmd"))), words, refusal, code);
+    for launched in &LAUNCHED {
+        published.check(Command::new(Path::new(BIN).join(format!("{}.cmd", launched.name))), launched);
     }
 }

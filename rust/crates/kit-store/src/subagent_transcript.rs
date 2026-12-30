@@ -181,6 +181,12 @@ pub fn in_session(row: &Value, session_id: &str, dirs: &ClaudeDirs) -> bool {
         && subagent_files(id, dirs).iter().any(|path| file_key(&jspath::slashed(path)).strip_suffix(&folder).is_some_and(|above| above.ends_with('/')))
 }
 
+/// Whether any project holds the session's transcript or folder.
+pub fn has_session(session_id: &str, dirs: &ClaudeDirs) -> bool {
+    let held = |project: &String| ["", ".jsonl"].iter().any(|end| fs::exists(join(&[project, &format!("{session_id}{end}")])).unwrap_or(false));
+    is_id(session_id) && dirs_in(&join(&[&dirs.home, "projects"])).iter().any(held)
+}
+
 /// Every written transcript of the agent.
 pub fn transcript_paths(row: &Value, dirs: &ClaudeDirs) -> Vec<String> {
     let mut paths = agent_id(row).map_or_else(Vec::new, |id| subagent_files(id, dirs));
@@ -377,6 +383,7 @@ mod tests {
         let env = Env::from_pairs([("CLAUDE_HOME", home.to_string_lossy().as_ref())]).for_event();
         let held = |session: &str, id: &str| in_session(&serde_json::json!({ "id": id }), session, &claude_home(&env));
         assert!(held("s-1", "a1"));
+        assert!(["s-1", "s-2", ".."].map(|id| has_session(id, &claude_home(&env))) == [true, false, false]);
         assert!(!held("s-2", "a1") && !held("1", "a1") && !held("s-1", "a2") && !held("", "a1"));
         fs::remove_dir_all(&home).expect("removed");
     }

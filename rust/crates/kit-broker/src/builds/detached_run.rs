@@ -1,5 +1,5 @@
-//! Finding a detached run's record (`locateRun` of scripts/broker/detached-run.mjs, all a hook reaches). Starting,
-//! waiting for and describing a run is the `builds` command and stays JavaScript.
+//! Finding a detached run's record (`locateRun` of scripts/broker/detached-run.mjs). The crate `kit-builds` starts, waits for
+//! and describes a run.
 
 use kit_base::jspath::{self, Style};
 use kit_base::Env;
@@ -37,7 +37,7 @@ fn submodule_dir(cwd: &str, root: &str, sub: &str) -> Option<String> {
 
 /// The checkouts a run started from `cwd`'s tree may have recorded in: its own root, the superprojects above it and the
 /// submodules of each.
-fn run_roots(cwd: &str, env: &Env) -> Vec<String> {
+pub fn run_roots(cwd: &str, env: &Env) -> Vec<String> {
     let own = said(cwd, &["rev-parse", "--show-toplevel"], env).unwrap_or_else(|| cwd.to_string());
     let mut roots = vec![own.clone()];
     let mut up = said(&own, &["rev-parse", "--show-superproject-working-tree"], env).unwrap_or_default();

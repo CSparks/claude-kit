@@ -10,9 +10,10 @@ path = "src/main.rs"
 
 [dependencies]
 kit-base.workspace = true
+kit-builds = { path = "../kit-builds" }
 kit-cap = { path = "../kit-cap" }
 kit-store.workspace = true
-kit-t ={ path = "../kit-t" }
+kit-t = { path = "../kit-t" }
 
 [dev-dependencies]
 kit-shell.workspace = true

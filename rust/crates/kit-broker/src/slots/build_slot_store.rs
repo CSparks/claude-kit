@@ -64,7 +64,7 @@ pub const HALF_WRITTEN_MS: f64 = 10_000.0;
 pub const UNREADABLE: &str = "unreadable";
 
 /// Whether an unreadable record file is young enough to be left alone.
-pub(crate) fn still_being_written(path: &str, now_ms: i64) -> bool {
+pub fn still_being_written(path: &str, now_ms: i64) -> bool {
     std::fs::metadata(path).is_ok_and(|meta| (now_ms as f64 - mtime_ms(&meta)).abs() < HALF_WRITTEN_MS)
 }
 

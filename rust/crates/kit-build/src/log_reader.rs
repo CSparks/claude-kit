@@ -97,25 +97,27 @@ fn report(asked: &Asked, dir: &str, entries: &Entries, since_ms: i64) -> String 
     said.join("\n")
 }
 
-pub fn main(args: &[String], env: &Env) -> i32 {
+/// The text of the call, or what it says on standard error and the code it ends with.
+pub fn answer(args: &[String], env: &Env) -> Result<String, (i32, String)> {
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("{USAGE}");
-        return 0;
+        return Ok(USAGE.to_string());
     }
-    let Some(asked) = asked(args) else {
-        eprintln!("{USAGE}");
-        return EXIT_REFUSED;
-    };
+    let asked = asked(args).ok_or_else(|| (EXIT_REFUSED, USAGE.to_string()))?;
     let since_ms = now_ms().saturating_sub(asked.since_ms);
     let read = log_dir(env).and_then(|dir| Entries::read(&dir, since_ms).map(|entries| (entries, dir.clone())).map_err(|error| format!("{dir}: {error}")));
-    match read {
-        Ok((entries, dir)) => {
-            println!("{}", report(&asked, &dir, &entries, since_ms));
+    let (entries, dir) = read.map_err(|error| (EXIT_NOT_READ, format!("the build log cannot be read: {error}")))?;
+    Ok(report(&asked, &dir, &entries, since_ms))
+}
+
+pub fn main(args: &[String], env: &Env) -> i32 {
+    match answer(args, env) {
+        Ok(text) => {
+            println!("{text}");
             0
         }
-        Err(error) => {
-            eprintln!("the build log cannot be read: {error}");
-            EXIT_NOT_READ
+        Err((code, said)) => {
+            eprintln!("{said}");
+            code
         }
     }
 }

@@ -1611,6 +1611,7 @@ name = "kit-api"
 version = "0.1.0"
 dependencies = [
  "kit-base",
+ "kit-builds",
  "kit-cap",
  "kit-shell",
  "kit-store",
@@ -1672,6 +1673,20 @@ dependencies = [
  "regex",
  "serde_json",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "kit-builds"
+version = "0.1.0"
+dependencies = [
+ "hook-file-rules",
+ "kit-base",
+ "kit-broker",
+ "kit-build",
+ "kit-shell",
+ "kit-store",
+ "regex",
+ "serde_json",
 ]
 
 [[package]]

@@ -40,6 +40,15 @@ fn error_of(m: &Marker) -> &str {
     if m.error.is_empty() { "an error" } else { &m.error }
 }
 
+/// The section of the `builds` readout.
+pub fn broken_lines(markers: &[Marker], now_ms: i64) -> Vec<String> {
+    if markers.is_empty() {
+        return vec!["broken crates: none".to_string()];
+    }
+    let line = |m: &Marker| format!("  {}  {} min  {}  {}", slashed(&m.crate_dir), minutes_ago(&m.since, now_ms), who(m), m.error).trim_end().to_string();
+    std::iter::once("broken crates:".to_string()).chain(markers.iter().map(line)).collect()
+}
+
 /// What a writer whose check failed on another's crate sees.
 pub fn blocked_text(markers: &[Marker], now_ms: i64) -> String {
     let lines: Vec<String> = markers

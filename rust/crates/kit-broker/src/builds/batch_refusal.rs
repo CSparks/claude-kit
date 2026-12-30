@@ -1,6 +1,6 @@
 //! An edit batch lands whole or not at all (scripts/broker/batch-refusal.mjs). The write guard's first refusal of a
 //! writer leaves a short marker on the held scope; its later edits inside that scope are refused until the marker
-//! lapses, the writer's wait returns free (which the build command ends, in JavaScript), or the batch's first refused
+//! lapses, the writer's wait returns free (`close_batch_refusals`), or the batch's first refused
 //! edit is sent again, which starts the batch over (KIT-T2466).
 
 use std::fs;
@@ -88,7 +88,16 @@ pub fn batch_starts_over(writer: &str, edit: &str, now_ms: i64, env: &Env) -> Re
     if writer.is_empty() || edit.is_empty() || !of_writer(writer, now_ms, env)?.iter().any(|record| record["edit"].as_str() == Some(edit)) {
         return Ok(false);
     }
-    let dir = dir(env);
+    close_batch_refusals(writer, env)?;
+    Ok(true)
+}
+
+/// Ends the markers of `writer`, whose wait found the files free.
+pub fn close_batch_refusals(writer: &str, env: &Env) -> Result<(), String> {
+    if writer.is_empty() {
+        return Ok(());
+    }
+    let dir = made_dir(dir(env))?;
     for entry in fs::read_dir(&dir).map_err(|e| format!("{dir}: {e}"))?.flatten() {
         let path = entry.path();
         let marker = fs::read(&path).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
@@ -99,7 +108,7 @@ pub fn batch_starts_over(writer: &str, edit: &str, now_ms: i64, env: &Env) -> Re
             }
         }
     }
-    Ok(true)
+    Ok(())
 }
 
 /// Records `writer`'s marker on `scope` and returns it; None without a writer or a scope. `edit` is the refused edit's
