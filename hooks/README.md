@@ -222,6 +222,11 @@ Portable Node enforcement hooks (from claude-kit) gate Write/Edit (code quality)
   lib/gate-strictness.mjs).
 - `.claude-tooling-ok` silences missing-tool warnings per project.
 
+## Pausing the checks (KIT-D248)
+Only the maintainer pauses the checks, by a prompt he types that opens with "Pause the checks for 30 minutes"; "Resume the
+checks" ends the pause early. It holds in every session, for 120 minutes at most (also when no length is named), and ends by
+itself or when the hook service restarts. No agent command starts one.
+
 ## Exclusions — `.claude-kit-ignore.yaml` + in-source markers (KIT-T051)
 Philosophy: **halts in anything but exclusions.** Every gate keeps its hard block by
 default — the ONLY non-halt path is an explicit, documented exclusion. No check is
