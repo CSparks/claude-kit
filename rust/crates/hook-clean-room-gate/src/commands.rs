@@ -2,6 +2,8 @@
 //! name a closed file.
 
 use hook_core::Call;
+use kit_base::jspath::slashed;
+use kit_base::percent::unescaped;
 use kit_shell::command_leads::command_leads;
 use kit_shell::shell_segments::{segments, shell_args, shell_of_tool};
 
@@ -12,6 +14,10 @@ const UNSWITCHABLE: &[&str] = &["fts", "similar"];
 const SWITCH: &str = "--clean-room";
 const SHELLS: &[&str] = &["bash", "sh", "powershell", "pwsh", "cmd"];
 const INLINE: &[&str] = &["-c", "-command", "/c", "-lc"];
+/// What an address of another machine starts with.
+const REMOTE: &[&str] = &["http://", "https://", "ssh://", "git://"];
+/// A query, a fragment, curl's own patterns and a shell variable.
+const UNTOLD_IN_ADDRESS: [char; 7] = ['?', '#', '[', ']', '{', '}', '$'];
 
 /// Lower-case basename of a command word, without the extension a launcher adds.
 fn tool(word: &str) -> String {
@@ -70,12 +76,39 @@ fn searches(command: &str, shell: &str) -> Option<String> {
     })
 }
 
-/// Whether a word is, or names, a closed file. With a `..` in it a URL or a `rev:path` may name a file here as well
-/// (`http://../a.h` opens `a.h`), so it is judged as a path.
+/// `word` without `lead`, in any case.
+fn without<'a>(word: &'a str, lead: &str) -> Option<&'a str> {
+    word.get(..lead.len()).filter(|start| start.eq_ignore_ascii_case(lead)).map(|_| &word[lead.len()..])
+}
+
+/// The path of a `file:` address, `rest` being what follows the scheme. None where it names another machine, or may stand
+/// for another path than the one written.
+fn file_of_address(rest: &str) -> Option<String> {
+    let rest = slashed(rest);
+    if rest.contains(UNTOLD_IN_ADDRESS) {
+        return None;
+    }
+    let path = match rest.strip_prefix("//") {
+        Some(named) => {
+            let (host, path) = named.split_at(named.find('/')?);
+            (host.is_empty() || host.eq_ignore_ascii_case("localhost")).then_some(path)?
+        }
+        None => &rest,
+    };
+    let path = unescaped(path)?;
+    let from_drive = path.strip_prefix('/').filter(|below| matches!(below.as_bytes(), [drive, b':', ..] if drive.is_ascii_alphabetic()));
+    Some(from_drive.unwrap_or(&path).to_string())
+}
+
+/// Whether a word is, or names, a closed file. Only an address of another machine is no path, and with a `..` in it that
+/// and a `rev:path` may name a file here as well (`http://../a.h` opens `a.h`).
 fn names_closed(word: &str, holds: &dyn Fn(&str) -> bool) -> bool {
     let climbs = word.split(['/', '\\']).any(|part| part == "..");
-    if word.contains("://") && !climbs {
+    if !climbs && REMOTE.iter().any(|scheme| without(word, scheme).is_some()) {
         return false;
+    }
+    if let Some(rest) = without(word, "file:").filter(|rest| rest.starts_with(['/', '\\', '%'])) {
+        return file_of_address(rest).is_none_or(|path| holds(&path));
     }
     // A colon after a drive letter is part of the path.
     let Some((rev, path)) = word.split_once(':').filter(|(before, _)| before.len() > 1) else { return holds(word) };

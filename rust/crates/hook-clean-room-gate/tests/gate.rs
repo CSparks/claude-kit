@@ -118,6 +118,33 @@ fn another_spelling_of_a_closed_file_is_closed_too() {
 }
 
 #[test]
+fn an_address_of_a_file_is_judged_as_its_path() {
+    let project = Project::tagged();
+    let root = project.temp.path("repo").replace('\\', "/");
+    let below = root.trim_start_matches('/');
+    for command in [
+        format!("curl file:///{below}/vendor/closed/voice.cpp"),
+        format!("curl FILE://localhost/{below}/vendor/closed/voice.cpp"),
+        format!("curl file:/{below}/vendor/closed/voice.cpp"),
+        format!("curl --url=file:///{below}/%76endor/closed%2Fvoice.cpp"),
+        format!("curl file:///{below}/src/open.cpp%"),
+        format!("curl file:///{below}/{{vendor}}/closed/voice.cpp"),
+        "curl file://other/share/open.cpp".to_string(),
+        "curl file://$PWD/vendor/closed/voice.cpp".to_string(),
+        "curl ftp://example.org/a/b".to_string(),
+    ] {
+        assert!(project.shell(&command), "{command}");
+    }
+    for command in [format!("curl file:///{below}/src/open.cpp"), "curl https://example.org/vendor/closed/voice.cpp".into(), "git clone ssh://git@example.org/a/b".into(), "echo file: x".into()] {
+        assert!(!project.shell(&command), "{command}");
+    }
+    if let Some((drive, path)) = root.split_once(":/").filter(|_| cfg!(windows)) {
+        let far = format!("cat {drive}://{path}/vendor/closed/voice.cpp");
+        assert!(project.shell(&far) && !project.shell(&format!("cat {drive}://{path}/src/open.cpp")), "{far}");
+    }
+}
+
+#[test]
 fn a_wrapped_search_is_held_to_the_switch_too() {
     let project = Project::tagged();
     for command in ["timeout 30 q code voice", "builds --run \"q code voice\" --out target/x", "nice -n 5 /k/bin/q sym voice", "kit q code voice", "/k/bin/kit-q.exe code voice", "kit builds --run \"kit q code voice\""] {

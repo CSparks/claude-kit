@@ -33,6 +33,7 @@ pub mod local_files;
 pub mod local_path;
 pub mod msys_path;
 pub mod paths;
+pub mod percent;
 pub mod private_dir;
 pub mod process_info;
 pub mod process_table;

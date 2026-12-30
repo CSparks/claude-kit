@@ -216,26 +216,6 @@ pub fn trunk_map(root: &str) -> Vec<String> {
         .collect()
 }
 
-/// `decodeURIComponent`, the text itself when it cannot be decoded.
-fn decoded(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] != b'%' {
-            out.push(bytes[i]);
-            i += 1;
-            continue;
-        }
-        let pair = bytes.get(i + 1..i + 3).filter(|p| p.iter().all(u8::is_ascii_hexdigit));
-        let value = pair.and_then(|p| std::str::from_utf8(p).ok()).and_then(|p| u8::from_str_radix(p, 16).ok());
-        let Some(value) = value else { return text.to_string() };
-        out.push(value);
-        i += 3;
-    }
-    String::from_utf8(out).unwrap_or_else(|_| text.to_string())
-}
-
 /// The repo-relative paths a markdown file links to: inline and reference links, a leading `/` meaning the repo root,
 /// and a link to a folder also naming that folder's header doc.
 pub fn doc_link_targets(from_rel: &str, text: &str) -> Vec<String> {
@@ -249,7 +229,7 @@ pub fn doc_link_targets(from_rel: &str, text: &str) -> Vec<String> {
         if external.is_match(link) {
             continue;
         }
-        let path = decoded(link);
+        let path = kit_base::percent::unescaped(link).unwrap_or_else(|| link.to_string());
         let joined = match path.strip_prefix('/') {
             Some(from_root) => from_root.to_string(),
             None => join_rel(parent_of(from_rel), &path),
