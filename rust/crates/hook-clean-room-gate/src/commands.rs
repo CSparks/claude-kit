@@ -91,12 +91,17 @@ fn names_closed(word: &str, holds: &dyn Fn(&str) -> bool) -> bool {
     holds(path) || if is_rev_path { holds(rev) } else { holds(word) }
 }
 
-/// What a word of the line names and may not: a closed file, a `rev:path` read included, and where the project has a list
-/// any `file:` address, which each program reads by rules of its own.
+/// Whether `word` is a `file:` address, which each program reads by rules of its own. Without a list it must lead somewhere
+/// by a slash or hide letters behind `%`: what it names plainly is judged as a path, and `echo file: x` names nothing.
+fn is_file_address(word: &str, has_list: bool) -> bool {
+    begins(word, FILE_ADDRESS) && (has_list || word[FILE_ADDRESS.len()..].starts_with(['/', '\\']) || word.contains('%'))
+}
+
+/// What a word of the line names and may not: a closed file, a `rev:path` read included, and an address of a file.
 fn closed_word(command: &str, has_list: bool, holds: &dyn Fn(&str) -> bool) -> Option<String> {
     let mut words = command.split(|c: char| c.is_whitespace() || "'\"`;|&()<>=".contains(c)).filter(|word| !word.is_empty() && !word.starts_with('-'));
     words.find_map(|word| {
-        if has_list && begins(word, FILE_ADDRESS) {
+        if is_file_address(word, has_list) {
             return Some(format!("the command names {word}, an address of a file: write its plain path instead"));
         }
         names_closed(word, holds).then(|| format!("the command names {word}, which closed_paths lists"))

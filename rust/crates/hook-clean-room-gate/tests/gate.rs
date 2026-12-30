@@ -118,7 +118,7 @@ fn another_spelling_of_a_closed_file_is_closed_too() {
 }
 
 #[test]
-fn an_address_of_a_file_is_refused_unread_where_the_project_has_a_list() {
+fn an_address_of_a_file_is_refused_unread() {
     let project = Project::tagged();
     let root = project.temp.path("repo").replace('\\', "/");
     let below = root.trim_start_matches('/');
@@ -138,7 +138,21 @@ fn an_address_of_a_file_is_refused_unread_where_the_project_has_a_list() {
         assert!(!project.shell(command), "{command}");
     }
     project.temp.write("repo/.ai/config.yml", "ids:\n  key: \"T\"\n");
-    assert!(!project.shell("echo file: x") && project.shell(&format!("curl file:///{below}/src/open.cpp")), "without a list no word is refused for its form");
+    // Every file is closed there, so an address that may name one is refused too.
+    for command in [
+        format!("curl file:///{below}/src/open.cpp"),
+        format!("curl file:/{below}/src/%6Fpen.cpp"),
+        format!("curl --url=FILE:///{below}/%73rc/open.cpp"),
+        format!("curl file:{}/src/open.cpp", root.replacen(':', "%3A", 1)),
+        "curl file:src/%6Fpen.cpp".to_string(),
+        "curl file:src/open.cpp".to_string(),
+        r"curl 'file:\src\%6Fpen.cpp'".to_string(),
+    ] {
+        assert!(project.shell(&command), "without a list: {command}");
+    }
+    for command in ["echo file: x", "echo file:none"] {
+        assert!(!project.shell(command), "without a list: {command}");
+    }
     project.temp.write("repo/.ai/config.yml", "closed_paths:\n  - vendor/closed\n");
     if let Some((drive, path)) = root.split_once(":/").filter(|_| cfg!(windows)) {
         let far = format!("cat {drive}://{path}/vendor/closed/voice.cpp");
