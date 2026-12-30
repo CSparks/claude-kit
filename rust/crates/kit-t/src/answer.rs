@@ -155,7 +155,7 @@ fn ended(mut out: Answer, stop: Stop) -> Option<Answer> {
     Some(Answer { code, ..out })
 }
 
-/// The answer to one `t` command line, or `None` when `scripts/t.mjs` has to answer it. `None` leaves nothing written.
+/// The answer to one `t` command line. Every line has one; `None` is there for the commands that share this form.
 pub fn run(call: &Call) -> Option<Answer> {
     let registry_file = registry_path(&call.env);
     let registry = read_registry(&registry_file);

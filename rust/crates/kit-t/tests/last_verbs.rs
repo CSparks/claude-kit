@@ -8,6 +8,7 @@ use std::process::Command;
 use std::sync::LazyLock;
 
 use kit_base::clock::Clock;
+use kit_base::paths::git_root;
 use kit_base::Env;
 use kit_store::command::{Answer, Call};
 use kit_store::store_writes::{stamp_of, verbs_left, Stamp};
@@ -319,4 +320,17 @@ fn a_receipt_lists_the_same_commits() {
     pair.agree(&["receipt", "--since", "1s"]);
     pair.agree(&["receipt", "--since", "yesterday"]);
     pair.agree_in("bare", &["receipt"]);
+
+    // The landing alert listed commits in this turn, or longer ago than the window.
+    let list = |at_s: i64| {
+        pair.each(|side| {
+            let state = serde_json::json!({ "listed": ["x", "y"], "turnStartMs": (now - 59) * 1000, "at": at_s * 1000 });
+            TurnStore::of(&side.env()).write(&git_root(&side.at("here"), &side.env()), &state, "land");
+        });
+    };
+    list(now);
+    let turn = pair.agree(&["receipt"]).stdout;
+    assert!(turn.contains("landing-alert's last listing") && turn.contains("2 commit(s) listed") && turn.contains("a gate"), "{turn}");
+    list(now - 2 * 60 * 60);
+    assert!(pair.agree(&["receipt"]).stdout.contains("in the last 60 minutes"));
 }
