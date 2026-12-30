@@ -70,7 +70,7 @@ hook-orient/src/notices/alerts.rs 2
 hook-orient/src/notices/composed.rs 1
 hook-orient/src/notices/devices.rs 1
 hook-orphan-reaper/src/lib.rs 1
-hook-reply-rules/src/asked_page.rs 6
+hook-reply-rules/src/asked_page.rs 7
 hook-reply-rules/src/asked_store.rs 6
 hook-reply-rules/src/question_audits.rs 3
 hook-reply-rules/src/stop_rules_config.rs 1
@@ -78,7 +78,7 @@ hook-riders/src/asset_handback.rs 2
 hook-riders/src/gates_off_notice.rs 11
 hook-riders/src/web_ui.rs 3
 hook-riders/src/web_ui_ensure.rs 10
-hook-service/ 62
+hook-service/ 64
 hook-session-rules/src/handback.rs 2
 hook-session-rules/src/rule_block.rs 1
 hook-session-rules/src/framework_drift/safe_git.rs 1

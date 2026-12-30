@@ -11,7 +11,6 @@ use hook_core::Runner;
 use kit_base::published_link::repair;
 use kit_base::{jspath, Clock, Env};
 use kit_store::hook_limits::EDIT_LIMIT_MS;
-use kit_web::resident::Resident as Page;
 
 use crate::ahead::Ahead;
 use crate::event::Host;
@@ -19,6 +18,7 @@ use crate::hooks::ported;
 use crate::lease::{Lease, Place, Starting};
 use crate::lifetime::{claude_runs, newer_runtime, Facts, Step, Timing, Watch};
 use crate::meter::Meter;
+use crate::page_port::PagePort as Page;
 use crate::pause::Pauses;
 use crate::proof;
 use crate::self_check;

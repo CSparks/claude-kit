@@ -38,6 +38,8 @@ use server::Counted;
 
 /// The port the page has when none is named.
 pub const PORT: u16 = 4319;
+/// What a server of the kit's page calls itself at `/api/resident`, this one and its JavaScript form.
+pub const SERVICE: &str = "claude-kit-web";
 /// Where the page also stands while the development server of its JavaScript form shows it.
 const PAGE_ORIGINS: [&str; 2] = ["http://localhost:5173", "http://127.0.0.1:5173"];
 

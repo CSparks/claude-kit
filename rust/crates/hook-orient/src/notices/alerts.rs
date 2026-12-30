@@ -2,6 +2,7 @@
 //! the tests a publish still owes (scripts/publish-followup.mjs).
 
 use hook_core::Call;
+use hook_reply_rules::asked_page::PageWait;
 use kit_base::jspath::{self, Style};
 use kit_base::runtime_path::runtime_root;
 use kit_broker::lock::pid_alive;
@@ -28,7 +29,12 @@ pub fn data_sync(call: &Call) -> Option<String> {
     pending_alert(call, "CLAUDE_KIT_DATA_SYNC_HOME", "data-sync").map(|line| format!("!! {line}"))
 }
 
-fn names(files: &[&str]) -> String {
+/// Another program has the port of the kit's web page.
+pub fn page_wait(call: &Call) -> Option<String> {
+    PageWait::read(&call.env).filter(|wait| pid_alive(wait.by.into())).map(|wait| format!("!! {}", wait.line()))
+}
+
+fn names(files:&[&str]) -> String {
     let shown = files.iter().take(NAMES_SHOWN).copied().collect::<Vec<_>>().join(", ");
     if files.len() > NAMES_SHOWN {
         format!("{shown}, ... ({} in all)", files.len())

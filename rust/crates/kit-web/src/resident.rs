@@ -41,11 +41,16 @@ impl Resident {
         })
     }
 
-    /// Takes the port when it has none and the port is free.
-    pub fn look(&mut self) {
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// Takes the port when it has none and the port is free. True when it has the port.
+    pub fn look(&mut self) -> bool {
         if self.web.is_none() {
             self.web = self.start().ok();
         }
+        self.web.is_some()
     }
 
     fn start(&self) -> std::io::Result<Arc<Web>> {

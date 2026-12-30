@@ -42,6 +42,18 @@ fn the_alerts_on_disk_are_shown() {
 }
 
 #[test]
+fn a_program_that_keeps_the_page_from_its_port_is_named_while_the_service_waits() {
+    let fixture = Fixture::new("lines-page-port");
+    let call = fixture.call().env("CLAUDE_HOME", &fixture.dir.path("home/.claude")).build();
+    let note = |by: u32| json!({ "port": 4319, "program": "other.exe", "pid": 7, "why": "it is left alone", "by": by }).to_string();
+    fixture.dir.write("home/.claude/claude-kit-web/page-wait.json", &note(std::process::id()));
+    let line = "!! the kit's web page waits for port 4319, held by other.exe (process 7): it is left alone";
+    assert_eq!(notices::alerts::page_wait(&call).as_deref(), Some(line));
+    fixture.dir.write("home/.claude/claude-kit-web/page-wait.json", &note(u32::MAX - 3));
+    assert_eq!(notices::alerts::page_wait(&call), None, "the service that waited is gone");
+}
+
+#[test]
 fn the_main_thread_model_and_the_open_proposals_are_said() {
     let fixture = Fixture::new("lines-models");
     let table = "dispatch:\n  refresh_days: 9999\n  jobs:\n    coordination:\n      family: sonnet\n    plan:\n      family: opus\n      fallback: fable\n    implement:\n      family: opus\n";

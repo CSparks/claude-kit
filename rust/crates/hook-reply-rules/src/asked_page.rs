@@ -13,6 +13,7 @@ use kit_base::served_mark::claude_home;
 use kit_base::Env;
 use kit_store::kit_checkout::is_kit_checkout;
 pub use kit_store::registry::kit_repo;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 const DEFAULT_PORT: u64 = 4319;
@@ -46,6 +47,33 @@ pub fn web_dir(env: &Env) -> PathBuf {
 /// Names the process that has the page's port.
 pub fn server_lease(env: &Env) -> PathBuf {
     web_dir(env).join("server.json")
+}
+
+/// Names the program that keeps the page from its port, while one does ([`PageWait`]).
+pub fn wait_file(env: &Env) -> PathBuf {
+    web_dir(env).join("page-wait.json")
+}
+
+/// Another program has the port of the published page.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageWait {
+    pub port: u16,
+    /// The program that has it, and its process.
+    pub program: String,
+    pub pid: u32,
+    pub why: String,
+    /// The service that waits. The note of one that is gone says nothing.
+    pub by: u32,
+}
+
+impl PageWait {
+    pub fn read(env: &Env) -> Option<PageWait> {
+        serde_json::from_slice(&fs::read(wait_file(env)).ok()?).ok()
+    }
+
+    pub fn line(&self) -> String {
+        format!("the kit's web page waits for port {}, held by {} (process {}): {}", self.port, self.program, self.pid, self.why)
+    }
 }
 
 /// The built page of a kit folder, which the hook service of that copy serves; none in a checkout.

@@ -9,9 +9,8 @@ use serde_json::json;
 use crate::projects::{self, Project};
 use crate::reply::{Fault, Reply};
 use crate::request::Request;
-use crate::{detail, files, mentions, questions, tickets, waiting, writes, Web};
+use crate::{detail, files, mentions, questions, tickets, waiting, writes, Web, SERVICE};
 
-const SERVICE: &str = "claude-kit-web";
 /// Written with the first whole read of the stores.
 const FILLED: &str = "SELECT value FROM meta WHERE key = 'hydrated_at'";
 /// The addresses whose answers come from the database.

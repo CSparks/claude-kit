@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 hook-core = { path = "../hook-core" }
+hook-reply-rules = { path = "../hook-reply-rules" }
 kit-background-facts = { path = "../kit-background-facts" }
 kit-base.workspace = true
 kit-builds = { path = "../kit-builds" }
@@ -117,6 +118,11 @@ windows-sys = { version = "0.61", features = [
 [[bin]]
 name = "every-address-listener"
 path = "tests/every_address/program.rs"
+
+# Its program is also the old server of the page.
+[[test]]
+name = "page_port"
+harness = false
 
 # Its program is also the one that never ends.
 [[test]]

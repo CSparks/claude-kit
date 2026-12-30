@@ -33,6 +33,13 @@ pub fn of(pid: u32) -> Option<String> {
     }
 }
 
+#[cfg(not(windows))]
+pub fn of(pid: u32) -> Option<String> {
+    let listed = crate::start::hidden("ps").args(["-o", "args=", "-p", &pid.to_string()]).output().ok()?;
+    let line = String::from_utf8_lossy(&listed.stdout).trim().to_string();
+    (listed.status.success() && !line.is_empty()).then_some(line)
+}
+
 /// The command line of every process this user may read, `None` when the processes cannot be listed.
 #[cfg(windows)]
 pub fn every() -> Option<Vec<String>> {

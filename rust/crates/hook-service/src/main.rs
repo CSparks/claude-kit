@@ -1,13 +1,16 @@
 use std::process::ExitCode;
 
 use hook_service::lease::Place;
-use hook_service::{door, once, resident, start, times};
+use hook_service::{door, once, page_port, resident, start, times};
 use kit_base::Env;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let env = Env::from_process();
     if args.iter().any(|arg| arg == "--times") {
+        if let Some(line) = page_port::waiting(&env) {
+            println!("{line}\n");
+        }
         print!("{}", times::printed(&Place::of(&env).times()));
         return ExitCode::SUCCESS;
     }

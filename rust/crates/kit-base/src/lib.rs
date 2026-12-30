@@ -35,6 +35,7 @@ pub mod msys_path;
 pub mod paths;
 pub mod percent;
 pub mod private_dir;
+pub mod process_end;
 pub mod process_info;
 pub mod process_table;
 pub mod published_link;

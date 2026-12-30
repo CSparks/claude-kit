@@ -8,7 +8,7 @@
 //! hook-service --root <kit folder> --restart  put a fresh one in the place of the running one, with no gap, and name it
 //! hook-service --root <kit folder> --answer   answer the one event on standard input, without a service
 //! hook-service --root <kit folder> --door     run as the door of Claude Code's `http` hook lines ([`door`])
-//! hook-service --times                        print what every hook cost and how often it ran
+//! hook-service --times                        print what the web page waits for, what every hook cost and how often it ran
 //! ```
 //!
 //! `POST /event/<name>` takes `{ payload, env, cwd }` and gives `{ status, stdout, stderr }`, what the event's hook lines
@@ -31,6 +31,7 @@ pub mod lifetime;
 pub mod loaded;
 pub mod meter;
 pub mod once;
+pub mod page_port;
 pub mod pause;
 pub mod resident;
 pub mod said;

@@ -1125,6 +1125,7 @@ dependencies = [
  "kit-base",
  "kit-store",
  "regex",
+ "serde",
  "serde_json",
  "sha1",
 ]
@@ -1284,6 +1285,7 @@ dependencies = [
  "hook-receipt-note",
  "hook-red-test-dispatch",
  "hook-registry-guard",
+ "hook-reply-rules",
  "hook-request-gate",
  "hook-resume-check",
  "hook-review-lapse",

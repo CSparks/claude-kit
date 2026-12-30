@@ -112,6 +112,7 @@ pub fn warnings(ctx: &mut Ctx) {
     }
     ctx.out.extend(alerts::data_sync(ctx.call));
     ctx.out.extend(alerts::publish_follow_up(ctx.call));
+    ctx.out.extend(alerts::page_wait(ctx.call));
     ctx.out.extend(models::lines(ctx.call, &root));
     ctx.out.extend(devices::lines(ctx.call, &root));
     store_lists::kit_bugs(ctx);
