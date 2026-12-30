@@ -34,7 +34,7 @@ fn kit(dir: &TempDir) -> TestCall {
         ("repo/.git/refs/heads/.keep", ""),
         ("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n"),
         ("repo/.ai/notes/KIT-N001.md", "---\nid: KIT-N001\n---\n"),
-        ("repo/scripts/runtime-publish.mjs", ""),
+        ("repo/rust/published-programs.json", "{}"),
         ("abcdef0/.ai/config.yml", "ids:\n  key: \"KIT\"\n"),
         ("home/.claude/keep", ""),
         (&format!("{DEAD_COPY}/a.txt"), ""),

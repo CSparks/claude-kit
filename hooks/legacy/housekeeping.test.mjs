@@ -175,8 +175,8 @@ try {
     {
       const DEAD_PID = 2147483646;
       const kitRepo = project('required');
-      mkdirSync(join(kitRepo, 'scripts'), { recursive: true });
-      writeFileSync(join(kitRepo, 'scripts', 'runtime-publish.mjs'), '');
+      mkdirSync(join(kitRepo, 'rust'), { recursive: true });
+      writeFileSync(join(kitRepo, 'rust', 'published-programs.json'), '{}');
       const deadCopy = join(dirname(kitRepo), `.kit-verify-abc1234-${DEAD_PID}`);
       mkdirSync(deadCopy, { recursive: true });
       const sweepEnv = { ...home, CLAUDE_KIT_TURN_STATE: tmpDir('kit-turn-') };

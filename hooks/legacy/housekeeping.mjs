@@ -112,7 +112,7 @@ function agentDriftLine(root) {
 
 // KIT-T826 — `.kit-verify-<sha>-<pid>` copies a killed publish left beside the claude-kit repo; only that repo holds them.
 function sweptPublishCopies(root) {
-  if (!existsSync(join(root, 'scripts', 'runtime-publish.mjs'))) return [];
+  if (!existsSync(join(root, 'rust', 'published-programs.json'))) return [];
   try {
     return sweepScratch(dirname(root));
   } catch {

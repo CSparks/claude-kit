@@ -31,6 +31,8 @@ const STUCK: Kind = Kind { name: "stuck-hooks", stale_after_ms: 60_000, limit_ms
 const STORAGE: Kind = Kind { name: "build-storage", stale_after_ms: 60_000, limit_ms: 30_000 };
 /// Asks git once per commit of the kit.
 const MODELS: Kind = Kind { name: "model-reassessment", stale_after_ms: 60_000, limit_ms: 30_000 };
+/// The list a publish reads, which the kit repo alone holds.
+const PUBLISHED_PROGRAMS: &str = "rust/published-programs.json";
 const PROJECT_TAIL: usize = 20;
 const INBOX_STALE_DAYS: i64 = 2;
 const REVIEW_LIST_MAX: usize = 6;
@@ -103,7 +105,7 @@ fn closure(call: &Call, root: &str, facts: &Facts, reminders: &mut Vec<String>) 
     reminders.extend(facts.tell(&DOCS, [call.payload.session_id(), root], &call.env, now, lines::doc_review));
     reminders.extend(lines::agent_drift(call, root));
     // Dead publish copies lie beside the kit repo alone.
-    if Path::new(root).join("scripts").join("runtime-publish.mjs").exists() {
+    if Path::new(root).join(PUBLISHED_PROGRAMS).exists() {
         reminders.extend(facts.tell(&SWEEP, [call.payload.session_id(), root], &call.env, now, sweep));
     }
     let due = scan_reminders(root, now).due;
