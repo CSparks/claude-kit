@@ -137,7 +137,29 @@ fn an_address_of_a_file_is_refused_unread() {
     for command in ["curl https://example.org/vendor/closed/voice.cpp", "git clone ssh://git@example.org/a/b", "echo profile: x", "grep -c file src/open.cpp"] {
         assert!(!project.shell(command), "{command}");
     }
+    let hidden = [
+        "curl '{file:///C%7C/dev/x/vendor/closed/voice.cpp}'",
+        "curl 'fil{e}:///C%7C/dev/x/vendor/closed/voice.cpp'",
+        "curl '[f-f]ile:///C%7C/dev/x/vendor/closed/voice.cpp'",
+        "curl '[f-f]ile:/C%7C/dev/x/vendor/closed/voice.cpp'",
+        "curl 'fil{e:/C%7C/dev/x/vendor/closed/voice.cpp}'",
+        "curl '{http://example.org/a,FILE:///C%7C/dev/x/vendor/closed/voice.cpp}'",
+        "curl 'x,file:C%7C/dev/x'",
+        "curl fil\"\"e:///C%7C/dev/x/vendor/closed/voice.cpp",
+        "curl gopher://example.org/a",
+    ];
+    let plain = ["curl https://example.org/a?b=c://d", "docker run -v ${PWD}:/app x", "git show HEAD@{1}:src/none.cpp", "echo [file: x]", "echo profile:/a"];
+    let judged = |list: &str| {
+        for command in hidden {
+            assert!(project.shell(command), "{list} list: {command}");
+        }
+        for command in plain {
+            assert!(!project.shell(command), "{list} list: {command}");
+        }
+    };
+    judged("with a");
     project.temp.write("repo/.ai/config.yml", "ids:\n  key: \"T\"\n");
+    judged("without a");
     // Every file is closed there, so an address that may name one is refused too.
     for command in [
         format!("curl file:///{below}/src/open.cpp"),

@@ -12,8 +12,9 @@
 //! last line says where `current` then leads: `LIVE` when that is what was asked for, else `NOT LIVE`.
 //! `rust/faulty-copies.json` of the checkout names the copies `--back` refuses.
 //!
-//! The runtime folder holds one sealed copy per `<sha>` (the tree of the commit and its programs in `bin/`), the link
-//! `current`, `previous` (the sha `current` left), `cache` (linked into each copy as `.cache`), `cargo-target` (the build
+//! The runtime folder holds one sealed copy per `<sha>` (the tree of the commit, its programs in `bin/` and the sizes of
+//! those in `program-sizes.json`), the link `current`, `previous` (the sha `current` left, for the moment of a move with the
+//! one left before it on a second line), `cache` (linked into each copy as `.cache`), `cargo-target` (the build
 //! folder of the programs) and, while one publish runs, `publish.lock`. scripts/runtime-publish.mjs keeps the same folder in
 //! the same form, and the two keep each other out.
 

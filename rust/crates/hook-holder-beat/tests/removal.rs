@@ -66,6 +66,7 @@ fn a_public_item_used_in_another_file_is_refused_with_every_place() {
 #[test]
 fn an_enum_variant_or_another_crates_item_of_the_same_name_is_no_use() {
     let game = Crate::new();
+    game.temp.write("repo/Cargo.toml", "[package]\nname = \"game\"\n[dependencies]\nother-crate = \"1\"\n");
     game.temp.write("repo/src/door.rs", "use other_crate::RADIUS;\npub fn open() -> f32 {\n    RADIUS\n}\n");
     game.temp.write("repo/src/kind.rs", "pub enum Size {\n    RADIUS,\n    LIMIT,\n}\npub fn size() -> Size {\n    Size::RADIUS\n}\n");
     assert_eq!(game.edit("pub const RADIUS: f32 = 1.0;\n", ""), None);
@@ -224,7 +225,7 @@ fn a_path_into_another_crate_is_no_use_and_one_into_this_crate_is() {
 
     game.temp.write("repo/src/ball.rs", BALL);
     let door = |text: &str| game.temp.write("repo/src/door.rs", text);
-    for other in ["use kit_base::ball;\npub fn open() -> u32 {\n    ball::roll()\n}\n", "use kit_base::{ball as dice, x};\npub fn open() -> u32 {\n    dice::roll() + kit_base::roll()\n}\n", "pub fn open() {\n    std::ball::roll()\n}\n"] {
+    for other in ["use kit_base::ball;\npub fn open() -> u32 {\n    ball::roll()\n}\n", "use kit_base::{ball as dice, x};\npub fn open() -> u32 {\n    dice::roll() + kit_base::roll()\n}\n", "pub fn open() {\n    std::ball::roll()\n}\n", "use kit_base::ball::{self, Gate};\npub fn open() {\n    ball::roll()\n}\n", "use kit_base::ball::{Gate, roll};\npub fn open() {\n    roll()\n}\n", "use kit_base::ball;\nuse ball::roll;\npub fn open() {\n    roll()\n}\n"] {
         door(other);
         assert_eq!(game.edit("pub fn roll()", "pub fn spin()"), None, "{other}");
     }
@@ -233,6 +234,13 @@ fn a_path_into_another_crate_is_no_use_and_one_into_this_crate_is() {
         "pub fn open() {\n    super::ball::roll()\n}\n",
         "pub fn open() {\n    game::ball::roll()\n}\n",
         "use kit_base::x;\nmod kit_base;\npub fn open() { kit_base::roll() }\n",
+        // A module of this crate that is named like one it depends on.
+        "use crate::kit_base::{self, Gate};\npub fn open() { kit_base::roll() }\n",
+        "use crate::{door, kit_base::{Gate, self}};\npub fn open() { kit_base::roll() }\n",
+        // By this crate's own name, as its tests and its program take it.
+        "use game::ball::roll;\n#[test]\nfn rolls() {\n    roll();\n}\n",
+        "mod ball;\nuse ball::roll;\nfn main() {\n    roll()\n}\n",
+        "mod std;\nuse std::roll;\nfn main() {\n    roll()\n}\n",
     ];
     for text in own {
         door(text);

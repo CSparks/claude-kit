@@ -28,6 +28,7 @@ use crate::payload::Payload;
 
 const TEST_TIME: Duration = Duration::from_secs(60);
 const TIMED_RUNS: usize = 5;
+const LONGEST_WORK: Duration = Duration::from_secs(2);
 /// 2026-01-02T03:04:05.678Z
 pub const TEST_NOW_MS: i64 = 1_767_323_045_678;
 
@@ -120,12 +121,17 @@ impl TestCall {
     }
 
     /// Runs the check once and gives its answer with the paths it asked the disk for ([`kit_base::local_path::walks`]). It may
-    /// start no program. For a check whose time says more of the machine and of an unoptimized build than of its work.
+    /// start no program. For a check whose time says more of the machine and of an unoptimized build than of its work: only a
+    /// time no machine explains fails it, since computing and a read past the counter are seen in nothing else.
     pub fn work(self, check: &dyn Check) -> (Verdict, u32) {
         let mut call = self.0;
         call.env = call.env.for_event();
         let before = walks();
+        let started = Instant::now();
         let verdict = check.run(&call);
+        let took = started.elapsed();
+        println!("{} took {:.0} ms", check.name(), took.as_secs_f64() * 1e3);
+        assert!(took < LONGEST_WORK, "{} took {:.1} s", check.name(), took.as_secs_f64());
         let starts = call.env.starts() + call.env.shared_starts();
         assert_eq!(starts, 0, "{} started a program", check.name());
         (verdict, walks() - before)

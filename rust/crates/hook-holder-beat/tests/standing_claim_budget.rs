@@ -83,17 +83,28 @@ fn another_writers_uncommitted_change_is_asked_about_once_while_it_stands() {
     edit(&temp, &repo, &file, 6);
 }
 
-/// The paths asked for the first edit of a message that writes `files` new files.
+/// The paths asked for the first edit of a message that writes `files` new files, in a tree of many writers and behind
+/// nearly as much text as is read of a transcript, so slow work done again for each file reaches the limit of
+/// [`TestCall::work`].
 fn walks_of_message(files: u32) -> u32 {
+    const WRITERS: u32 = 20;
+    const SAID_BYTES: usize = 400 * 1024;
     let (temp, repo, _) = written("holder-beat-long-message", AGENT);
-    let lines: String = (0..files)
+    let tree = git_root_of_file(&temp.path("repo/a.rs"), &Env::from_process());
+    let holders = Holders { dir: temp.path("holders") };
+    for n in 0..WRITERS {
+        let (session, rel) = (format!("other{n}"), format!("other{n}.rs"));
+        holders.claim_file(&Claim { tree: &tree, session: &session, agent: "", label: "writer", rel: &rel, head: "", now_ms: TEST_NOW_MS });
+    }
+    let said = json!({ "type": "assistant", "message": { "id": "m1", "content": [{ "type": "text", "text": "word ".repeat(SAID_BYTES / "word ".len()) }] } });
+    let calls: String = (0..files)
         .map(|n| {
             let call = if n == 0 { "first".to_string() } else { format!("call{n}") };
             let input = json!({ "file_path": temp.path(&format!("repo/f{n}.rs")) });
             json!({ "type": "assistant", "message": { "id": "m1", "content": [{ "type": "tool_use", "id": call, "name": "Write", "input": input }] } }).to_string() + "\n"
         })
         .collect();
-    let transcript = temp.write("agent-me.jsonl", &lines);
+    let transcript = temp.write("agent-me.jsonl", &format!("{said}\n{calls}"));
     let (answer, walks) = edit_call(&temp, &repo, &temp.path("repo/f0.rs"), &transcript).work(CHECK);
     assert_eq!(answer.unwrap().refusal, None);
     walks

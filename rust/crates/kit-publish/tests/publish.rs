@@ -78,6 +78,24 @@ fn a_step_back_returns_to_the_copy_that_was_left_and_the_next_comes_forward() {
     assert!(has_no_rest(&place));
 }
 
+/// The record is written before `current` moves; a machine that dies between the two leaves these.
+#[test]
+fn a_move_that_was_recorded_and_never_happened_loses_no_way_back() {
+    let place = Place::new("publish-cut-off");
+    let (first, second) = (place.published(), place.published());
+    place.dir.write("runtime/previous", &format!("{second}\n"));
+    let answer = place.back();
+    assert_eq!(answer.stderr, format!("runtime-publish: no earlier published copy to go back to (none recorded); `current` is unchanged\nNOT LIVE: `current` leads to {second}\n"));
+
+    place.dir.write("runtime/previous", &format!("{second}\n{first}\n"));
+    let answer = place.back();
+    assert_eq!((answer.code, place.current(), place.previous()), (0, first.clone(), format!("{second}\n")), "{answer:?}");
+
+    place.dir.write("runtime/previous", &format!("{first}\n{second}\n"));
+    let third = place.published();
+    assert_eq!((place.current(), place.previous()), (third, format!("{first}\n")));
+}
+
 /// A Rust workspace of one small program, and the list of the programs a copy has to hold.
 fn with_program(place: &Place, list: &Value) {
     place.write("rust/Cargo.toml", "[workspace]\nresolver = \"2\"\nmembers = [\"tiny\"]\n");
@@ -98,9 +116,17 @@ fn a_copy_holds_the_programs_its_own_commit_names_or_is_not_published() {
     assert_eq!((answer.code, place.current()), (0, whole.clone()), "{}", answer.stderr);
     assert_eq!(names(&place.dir.path("runtime/current/bin")), [format!("tiny{EXE}")]);
 
-    fs::remove_file(place.dir.path(&format!("runtime/{whole}/{program}"))).unwrap();
-    assert_eq!(place.publish(&[]).code, 0);
-    assert!(fs::exists(place.dir.path(&format!("runtime/{whole}/{program}"))).unwrap(), "a copy that lost a program gets it back");
+    let held = place.dir.path(&format!("runtime/{whole}/{program}"));
+    let built = fs::read(&held).unwrap();
+    // What a scanner, a power cut and a copy that was cut off leave.
+    let harms: [&dyn Fn() -> std::io::Result<()>; 3] = [&|| fs::remove_file(&held), &|| fs::write(&held, ""), &|| fs::write(&held, &built[..built.len() / 2])];
+    for (at, harm) in harms.iter().enumerate() {
+        harm().unwrap();
+        assert_eq!(place.publish(&[]).code, 0);
+        let ran = std::process::Command::new(&held).status();
+        assert!(ran.is_ok_and(|ran| ran.success()), "a copy that lost a program gets it back: {at}");
+    }
+    assert_eq!(names(&place.dir.path("runtime/current/bin")), [format!("tiny{EXE}")]);
 
     with_program(&place, &json!({ "tiny": ["tiny", "beta"] }));
     let short = place.commit();

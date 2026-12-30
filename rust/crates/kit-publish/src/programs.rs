@@ -1,13 +1,15 @@
 //! The programs a published copy holds in its `bin/`. The tree that is published names them itself, so an uncommitted edit
 //! decides nothing.
 
+use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::io;
 
 use kit_base::Env;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::children::shown;
+use crate::export::persist;
 use crate::places::{exists, join};
 
 /// The program names by the Cargo package that builds them.
@@ -16,6 +18,8 @@ const LIST: &str = "rust/published-programs.json";
 const OWN_LIST: &str = include_str!("../../../published-programs.json");
 const WORKSPACE: &str = "rust/Cargo.toml";
 const BIN: &str = "bin";
+/// In a published copy, the size each program was put there with.
+const SIZES: &str = "program-sizes.json";
 const EXE: &str = std::env::consts::EXE_SUFFIX;
 
 pub struct Programs {
@@ -41,9 +45,12 @@ impl Programs {
         Ok(programs)
     }
 
-    /// Those that `tree` does not hold.
+    /// Those that `tree` does not hold whole: gone, empty, or of another size than the one that was put there.
     pub fn missing(&self, tree: &str) -> Vec<&str> {
-        self.files.iter().map(String::as_str).filter(|file| !exists(&join(&[tree, BIN, file]))).collect()
+        // A tree sealed before the sizes were kept has none.
+        let sizes: BTreeMap<String, u64> = fs::read(join(&[tree, SIZES])).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
+        let is_whole = |file: &str| size_of(tree, file).is_some_and(|size| size > 0 && sizes.get(file).is_none_or(|put| *put == size));
+        self.files.iter().map(String::as_str).filter(|file| !is_whole(file)).collect()
     }
 
     /// Builds them in release from `tree` with `target_dir` as the build folder, and puts them in the `bin/` of `tree`. Cargo
@@ -65,16 +72,30 @@ impl Programs {
         }
     }
 
-    /// Copies those of `files` that `from` holds into the `bin/` of `tree`.
+    /// Copies those of `files` that `from` holds into the `bin/` of `tree`, and records the size of each program there.
     pub fn put<'a>(&self, from: &str, tree: &str, files: impl Iterator<Item = &'a str>) -> Result<(), String> {
         let bin = join(&[tree, BIN]);
         fs::create_dir_all(&bin).map_err(|why| format!("{bin} cannot be made: {why}"))?;
         for file in files {
             let source = join(&[from, file]);
-            if Path::new(&source).exists() {
-                fs::copy(&source, join(&[&bin, file])).map_err(|why| format!("{source} cannot be copied into {bin}: {why}"))?;
+            if exists(&source) {
+                place(&bin, file, |fresh| fs::copy(&source, fresh).map(drop)).map_err(|why| format!("{source} cannot be copied into {bin}: {why}"))?;
             }
         }
-        Ok(())
+        let sizes: BTreeMap<&str, u64> = self.files.iter().filter_map(|file| Some((file.as_str(), size_of(tree, file)?))).collect();
+        place(tree, SIZES, |fresh| fs::write(fresh, format!("{}\n", json!(sizes)))).map_err(|why| format!("the sizes of the programs in {bin} cannot be recorded: {why}"))
     }
+}
+
+fn size_of(tree: &str, file: &str) -> Option<u64> {
+    fs::metadata(join(&[tree, BIN, file])).ok().map(|found| found.len())
+}
+
+/// Puts what `make` writes at `folder/file`: under another name until it is whole and on the disk itself, so neither a run
+/// that is cut off nor a power cut leaves a part of it under its own.
+fn place(folder: &str, file: &str, make: impl Fn(&str) -> io::Result<()>) -> io::Result<()> {
+    let fresh = join(&[folder, &format!(".{file}.new")]);
+    make(&fresh)?;
+    fs::OpenOptions::new().write(true).open(&fresh)?.sync_all()?;
+    persist(|| fs::rename(&fresh, join(&[folder, file])))
 }

@@ -91,10 +91,37 @@ fn names_closed(word: &str, holds: &dyn Fn(&str) -> bool) -> bool {
     holds(path) || if is_rev_path { holds(rev) } else { holds(word) }
 }
 
-/// Whether `word` is a `file:` address, which each program reads by rules of its own. Without a list it must lead somewhere
-/// by a slash or hide letters behind `%`: what it names plainly is judged as a path, and `echo file: x` names nothing.
+/// Whether what stands behind a scheme leads somewhere by a slash or hides letters behind `%`.
+fn leads_or_hides(rest: &str) -> bool {
+    rest.starts_with(['/', '\\']) || rest.contains('%')
+}
+
+/// Whether `word` is a `file:` address, which each program reads by rules of its own. Without a list it must lead somewhere:
+/// what it names plainly is judged as a path, and `echo file: x` names nothing.
 fn is_file_address(word: &str, has_list: bool) -> bool {
-    begins(word, FILE_ADDRESS) && (has_list || word[FILE_ADDRESS.len()..].starts_with(['/', '\\']) || word.contains('%'))
+    begins(word, FILE_ADDRESS) && (has_list || leads_or_hides(&word[FILE_ADDRESS.len()..]))
+}
+
+/// `C://dev/a.h`, a path of a drive that is judged as one.
+fn is_drive_path(word: &str) -> bool {
+    let rest = word.split_once("://").filter(|(drive, _)| drive.len() == 1 && drive.starts_with(|c: char| c.is_ascii_alphabetic()));
+    rest.is_some_and(|(_, rest)| !rest.starts_with('/') && !rest.contains([':', '%']))
+}
+
+/// Whether `word` may be an address of a file that does not begin with its scheme, as a program that expands patterns of its
+/// own reads one: curl opens `{file:///a.h}`, `fil{e}:///a.h` and `[f-f]ile:/a.h`.
+fn may_hide_an_address(word: &str) -> bool {
+    if REMOTE.iter().any(|scheme| begins(word, scheme)) || is_drive_path(word) {
+        return false;
+    }
+    let lower = word.to_ascii_lowercase();
+    let after_a_sign = |(at, _): (usize, &str)| {
+        let (before, rest) = (&lower[..at], &lower[at + FILE_ADDRESS.len()..]);
+        before.ends_with(|c: char| !c.is_alphabetic()) && !rest.is_empty()
+    };
+    // `${HOME}:/a` is a variable and no pattern.
+    let is_patterned = |scheme: &str| scheme.char_indices().any(|(at, sign)| matches!(sign, '{' | '[') && !scheme[..at].ends_with('$'));
+    lower.contains("://") || lower.match_indices(FILE_ADDRESS).any(after_a_sign) || lower.split_once(':').is_some_and(|(scheme, rest)| is_patterned(scheme) && leads_or_hides(rest))
 }
 
 /// What a word of the line names and may not: a closed file, a `rev:path` read included, and an address of a file.
@@ -103,6 +130,9 @@ fn closed_word(command: &str, has_list: bool, holds: &dyn Fn(&str) -> bool) -> O
     words.find_map(|word| {
         if is_file_address(word, has_list) {
             return Some(format!("the command names {word}, an address of a file: write its plain path instead"));
+        }
+        if may_hide_an_address(word) {
+            return Some(format!("the command names {word}, which may be an address of a file: write a file as its plain path, and another machine's address from its first letter on ({})", REMOTE.join(", ")));
         }
         names_closed(word, holds).then(|| format!("the command names {word}, which closed_paths lists"))
     })

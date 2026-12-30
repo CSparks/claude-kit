@@ -6,7 +6,7 @@ use std::time::UNIX_EPOCH;
 
 use kit_base::guarded_delete::is_plain_folder;
 use kit_base::jspath::{self, Style};
-use kit_base::published_link::CURRENT;
+use kit_base::published_link::{current_sha, CURRENT};
 use kit_base::runtime_path::is_sealed_copy_name;
 
 const PREVIOUS: &str = "previous";
@@ -42,13 +42,17 @@ pub fn current(runtime: &str) -> String {
     join(&[runtime, CURRENT])
 }
 
-/// The sha `current` left at its last move, "" when none is recorded.
+/// The sha `current` left at its last move, "" when none is recorded. A record that names where `current` still leads is of a
+/// move that never happened, and the copy left before that one stands behind it.
 pub fn previous(runtime: &str) -> String {
-    fs::read_to_string(join(&[runtime, PREVIOUS])).map_or_else(|_| String::new(), |sha| sha.trim().to_string())
+    let record = fs::read_to_string(join(&[runtime, PREVIOUS])).unwrap_or_default();
+    let leads = current_sha(runtime);
+    record.split_whitespace().find(|sha| **sha != leads).unwrap_or_default().to_string()
 }
 
-/// Records `sha` as the copy `current` left; "" records that there is none.
-pub fn record_previous(runtime: &str, sha: &str) -> std::io::Result<()> {
+/// Records the copies `current` left, the last one first; "" is none.
+pub fn record_previous(runtime: &str, left: &[&str]) -> std::io::Result<()> {
     let file = join(&[runtime, PREVIOUS]);
-    if sha.is_empty() { fs::remove_file(file) } else { kit_base::whole_write::write(file, format!("{sha}\n")) }
+    let record: String = left.iter().filter(|sha| !sha.is_empty()).map(|sha| format!("{sha}\n")).collect();
+    if record.is_empty() { fs::remove_file(file) } else { kit_base::whole_write::write(file, record) }
 }

@@ -42,12 +42,20 @@ impl Foreign {
     /// Whether a path of `text` that begins with `first` leads into another crate: `first` is one, or a `use` takes it from
     /// one. A module of that name declared or imported there comes before it.
     fn leads_out(&self, text: &str, first: &str) -> bool {
-        let own = format!(r"\bmod\s+{first}\b|\buse\s+(?:crate|self|super)\b[^;]*\b{first}\s*[,;}}]");
+        // The name itself is taken at the end of a path, or by a `self` in the group behind it.
+        let named = format!(r"\b{first}\s*(?:[,;}}]|::\s*\{{[^{{}};]*\bself\b)");
+        let own = format!(r"\bmod\s+{first}\b|\buse\s+(?:crate|self|super)\b[^;]*{named}");
         if Regex::new(&own).is_ok_and(|own| own.is_match(text)) {
             return false;
         }
-        let taken = Regex::new(&format!(r"\buse\s+(?:::)?(\w+)::[^;]*\b{first}\s*[,;}}]"));
+        let taken = Regex::new(&format!(r"\buse\s+(?:::)?(\w+)::[^;]*{named}"));
         self.0.contains(first) || taken.is_ok_and(|taken| taken.captures_iter(text).any(|found| self.0.contains(&found[1])))
+    }
+
+    /// Whether a `use` of `text` takes `name` from another crate: every mention there is then that crate's.
+    pub(crate) fn gives(&self, text: &str, name: &str) -> bool {
+        let imported = Regex::new(&format!(r"(?m)^[ \t]*(?:pub(?:\([^)\n]*\))?[ \t]+)?use[ \t]+(?:::)?(\w+)::[^;]*\b{name}\b"));
+        imported.is_ok_and(|imported| imported.captures_iter(text).any(|found| self.leads_out(text, &found[1])))
     }
 
     /// `text` with `name` written over at the end of every path that leads into another crate, each line where it was.

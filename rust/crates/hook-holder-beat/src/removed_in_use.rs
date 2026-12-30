@@ -53,12 +53,6 @@ fn missing_from(text: &str, mut items: Vec<Item>) -> Vec<Item> {
     items
 }
 
-/// Whether a `use` takes `name` from outside this crate: every mention in that file is then the other crate's.
-fn from_elsewhere(text: &str, name: &str) -> bool {
-    let imported = Regex::new(&format!(r"(?m)^[ \t]*(?:pub(?:\([^)\n]*\))?[ \t]+)?use[ \t]+(?::{{2}})?(\w+)::[^;]*\b{name}\b"));
-    imported.is_ok_and(|pattern| pattern.captures_iter(text).any(|found| !["crate", "self", "super"].contains(&&found[1])))
-}
-
 /// Whether `text` defines a function or method `name`, at any depth.
 fn defines_fn(text: &str, name: &str) -> bool {
     text.contains(name) && Regex::new(&format!(r"\bfn[ \t]+{name}\b")).is_ok_and(|pattern| pattern.is_match(text))
@@ -209,7 +203,7 @@ pub(crate) fn refusal(file: &LocalPath, input: &Map<String, Value>, later: impl 
         let redefined = item.function && std::iter::once(&next).chain(others.iter().map(|(_, text)| text)).any(|text| defines_fn(text, &item.name));
         let own = uses(&next, &item, redefined, &foreign).into_iter().map(|line| format!("  {}: {}:{line} (as this edit leaves it)", item.name, relative(&file)));
         places.extend(own);
-        for (path, text) in others.iter().filter(|(_, text)| item.public && text.contains(&item.name) && !from_elsewhere(text, &item.name)) {
+        for (path, text) in others.iter().filter(|(_, text)| item.public && text.contains(&item.name) && !foreign.gives(text, &item.name)) {
             places.extend(uses(text, &item, redefined, &foreign).into_iter().map(|line| format!("  {}: {}:{line}", item.name, relative(path))));
         }
     }
