@@ -204,6 +204,10 @@ fn a_brief_is_refused_with_the_tag_its_scores_give_and_registers_no_writer() {
     let wrong = place.draft("agent", "wrong.json", &brief("automation"));
     assert_eq!((wrong.code, refusing(&wrong)), (REFUSED, vec!["dispatch-guard"]), "{}", wrong.stdout);
     assert!(wrong.stdout.contains("The tag in this brief says automation") && wrong.stdout.contains("  dispatch-difficulty: [difficulty: medium; "), "{}", wrong.stdout);
+    // With no session on the machine a stand-in dates the call, and is gone afterwards.
+    let unnamed = place.ask("agent", &["--draft", "wrong.json"]);
+    assert_eq!((unnamed.code, &unnamed.stdout), (wrong.code, &wrong.stdout));
+    assert_eq!(std::fs::read_dir(place.temp.path("state/dry-transcripts")).expect("the stand-in had a folder").count(), 0);
     let right = place.draft("agent", "right.json", &brief("medium"));
     assert!(!right.stdout.contains("dispatch-difficulty:"), "{}", right.stdout);
     assert!(!std::path::Path::new(&place.temp.path("holders")).exists(), "a dry run registered a writer");
