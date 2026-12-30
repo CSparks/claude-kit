@@ -1,6 +1,7 @@
 //! The work-item database, read from the store files by [`fill`]. Hooks query it; they never list a store folder. The
 //! files stay the source.
 
+mod allowed;
 pub mod fill;
 mod front;
 pub mod parse;

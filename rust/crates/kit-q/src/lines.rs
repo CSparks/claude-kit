@@ -108,7 +108,10 @@ impl Reader<'_> {
     }
 
     fn rows(&mut self, file: &str) -> Vec<Row> {
-        let path = self.ctx.resolve(file);
+        let path = match self.ctx.local(".", file) {
+            Ok(path) => path,
+            Err(why) => return vec![Row::note(format!("q lines: {why}"))],
+        };
         if self.asked.clean_room {
             let roots = [code_root(self.ctx, &self.ctx.cwd, None), code_root(self.ctx, &dirname(&path), None)];
             let refusal = Room::open(self.ctx, &roots.each_ref().map(String::as_str)).map_or_else(Some, |room| room.refuse(std::slice::from_ref(&path)));

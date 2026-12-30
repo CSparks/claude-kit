@@ -9,7 +9,7 @@ use kit_base::Env;
 use rusqlite::types::Value;
 use rusqlite::{params_from_iter, Connection, OpenFlags};
 
-use super::{db_path, pending, Unavailable};
+use super::{allowed, db_path, pending, Unavailable};
 
 /// An idle connection is closed after this long. Agents at work ask again sooner.
 pub const RELEASE_AFTER_MS: u64 = 5_000;
@@ -80,8 +80,9 @@ fn close_when_idle() {
 }
 
 fn open(path: &str) -> rusqlite::Result<Connection> {
-    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    let mut connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
     connection.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))?;
+    connection.authorizer(Some(allowed::judge))?;
     Ok(connection)
 }
 

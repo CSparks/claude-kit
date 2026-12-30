@@ -1,6 +1,7 @@
 //! What one call knows of its surroundings.
 
 use kit_base::jspath::{self, Style};
+use kit_base::local_path::is_local;
 use kit_base::Env;
 use kit_store::frameworks::frameworks::frameworks_for;
 use kit_store::registry::{read_registry, registry_path, Registry};
@@ -58,6 +59,13 @@ impl Ctx {
 
     pub fn resolve(&self, path: &str) -> String {
         jspath::resolve(Style::native(), &self.cwd, &[path])
+    }
+
+    /// The full path of `path`, a name the command line gives, from the folder `base`. The error says why it is not opened:
+    /// a file call on a path that is not on a local drive can reach another machine.
+    pub fn local(&self, base: &str, path: &str) -> Result<String, String> {
+        let full = self.resolve_in(base, path);
+        if is_local(&full, Style::native()) { Ok(full) } else { Err(format!("'{path}' is not on a local drive, and q opens nothing else")) }
     }
 
     /// The framework submodules `root` declares, checked out or not.

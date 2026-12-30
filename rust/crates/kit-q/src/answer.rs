@@ -69,6 +69,9 @@ impl Call<'_> {
             let hint = gap_hints::hint(self.verb, unknown).ok_or(Stop::HandOver)?;
             return Ok(vec![Row::note(format!("q {} does not take {unknown}. {hint}", self.verb))]);
         }
+        for given in flags.paths.iter().chain(&flags.dir) {
+            self.ctx.local(".", given).map_err(Stop::Message)?;
+        }
         if let Some(rev) = flags.rev.clone() {
             return self.at_revision(&text, &flags, &rev);
         }

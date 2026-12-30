@@ -16,6 +16,7 @@ mod skeleton;
 
 use hook_core::outcome::REFUSED;
 use kit_base::jspath::{self, Style};
+use kit_base::local_path::is_local;
 use kit_base::{Clock, Env};
 use kit_store::command::{file_error, Answer, FAILED};
 
@@ -109,6 +110,10 @@ fn judge_drafts(dry: &Dry, gate: &str, args: &[String]) -> Answer {
     let (files, transcript) = drafts(args);
     if files.is_empty() {
         return failed(format!("q gates {gate} {DRAFT}: give the draft file, e.g. {usage}"));
+    }
+    let is_far = |file: &&str| !file.is_empty() && !is_local(&jspath::resolve(Style::native(), &dry.cwd, &[file]), Style::native());
+    if let Some(file) = files.iter().copied().chain([transcript]).find(is_far) {
+        return failed(format!("q gates {gate} {DRAFT}: '{file}' is not on a local drive, and no other file is opened"));
     }
     // A check that cannot run there reads as a pass.
     if !std::path::Path::new(&dry.dir).is_dir() {

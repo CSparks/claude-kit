@@ -75,7 +75,7 @@ pub fn resolve(ctx: &Ctx, flags: &Flags, root: &str, source: &Source) -> Result<
     if let Some(repo) = &flags.repo {
         if project::is_known(ctx, repo) {
             named = Some(repo.clone());
-        } else if exists(&ctx.resolve(repo)) {
+        } else if exists(&ctx.local(".", repo).map_err(Stop::Message)?) {
             dir = Some(repo.clone());
         } else {
             return Err(Lost::Note(Row::note(format!("q --repo {repo}: neither a registered project nor an existing directory"))));

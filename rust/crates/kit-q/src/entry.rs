@@ -4,8 +4,6 @@
 use std::rc::Rc;
 
 use kit_base::excluded_trees::{excluded_roots, refusal};
-use kit_base::jspath::Style;
-use kit_base::local_path::is_local;
 use kit_service_link::front::Front;
 use kit_store::command::{self, FAILED, MISUSED};
 use kit_store::unbounded::resolve_store_root;
@@ -129,9 +127,12 @@ pub fn run(call: &command::Call) -> Option<command::Answer> {
         return Some(said(MISUSED, refused));
     }
     let mut line = read(&call.args);
-    line.root = line.root.map(|root| if is_absolute(&root) { root } else { ctx.resolve(&root) });
-    if let Some(root) = line.root.as_ref().filter(|root| !is_local(root, Style::native())) {
-        return Some(said(FAILED, format!("q: --root takes a folder on a local drive; got '{root}'\n")));
+    if let Some(root) = &line.root {
+        match ctx.local(".", root) {
+            Ok(full) if !is_absolute(root) => line.root = Some(full),
+            Ok(_) => {}
+            Err(why) => return Some(said(FAILED, format!("q: --root {why}\n"))),
+        }
     }
     let printed = |stdout: String| command::Answer { stdout, ..command::Answer::default() };
     let mut answer = match answer(&ctx, &line, call.now_ms) {
@@ -190,12 +191,38 @@ mod tests {
         dir.write("registry.json", "{}\n");
         let env = Env::from_pairs([("CLAUDE_KIT_REGISTRY", dir.path("registry.json").as_str()), ("CLAUDE_HOME", &dir.path("home")), ("CLAUDE_KIT_DB", &dir.path("kit.db"))]);
         let ask = |words: &[&str]| run(&command::Call::new(words.iter().map(|word| (*word).to_string()).collect(), dir.path("."), env.clone(), KIT.to_string(), 0)).unwrap();
-        for words in [["open", "--root", "//host/share"], ["drift", "--root", "//host/share"], ["verify", "--root", "//host/share"], ["topics", "--root", "//host/share"]] {
-            let told = ask(&words);
-            assert!(told.code == FAILED && told.stderr.ends_with("q: --root takes a folder on a local drive; got '//host/share'\n"), "{told:?}");
+        for far in ["//host/share/a.rs", r"\\host\share\a.rs", r"\\?\UNC\host\share\a.rs"] {
+            for words in [
+                &["open", "--root", far][..],
+                &["drift", "--root", far],
+                &["verify", "--root", far],
+                &["code", "x", "--root", far],
+                &["code", "x", "--dir", far],
+                &["sym", "x", "--dir", far],
+                &["file", "x", "--dir", far],
+                &["code", "x", "--repo", far],
+                &["code", "x", "--path", far],
+                &["code", "x", "--path", "src", "--path", far],
+                &["code", "x", "--dir", ".", "--path", far],
+                &["code", "x", "--clean-room", "--path", far],
+                &["code", "x", "--clean-room", "--rev", "HEAD", "--path", far],
+                &["lines", far],
+                &["lines", far, "--rev", "HEAD"],
+                &["lines", far, "--clean-room"],
+                &["gates", "reply", "--draft", far],
+                &["gates", "question", "--draft", far],
+                &["gates", "agent", "--draft", far],
+                &["gates", "reply", "--draft", "a.txt", "--transcript", far],
+            ] {
+                let told = ask(words);
+                let said = told.stderr.clone() + &told.stdout;
+                assert!(said.contains("is not on a local drive"), "{words:?}: {told:?}");
+            }
         }
-        let told = ask(&["sql", "PRAGMA temp_store_directory = '//host/share'"]);
-        assert!(told.code == FAILED && told.stderr.contains("only read-only SQL"), "{told:?}");
+        for sql in ["PRAGMA temp_store_directory = '//host/share'", "EXPLAIN QUERY PLAN PRAGMA temp_store_directory = '//host/share'", "SELECT 1; ATTACH '//host/share' AS far"] {
+            let told = ask(&["sql", sql]);
+            assert!(told.code == FAILED && told.stdout.is_empty(), "{sql}: {told:?}");
+        }
     }
 
     #[test]

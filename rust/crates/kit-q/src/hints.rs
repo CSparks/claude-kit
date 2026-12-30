@@ -70,7 +70,7 @@ pub fn unchecked_frameworks(ctx: &Ctx, root: &str) -> Option<Row> {
 
 /// `--path a b` searched for the text `b` although it names a path here.
 pub fn stray_path(ctx: &Ctx, flags: &Flags, root: &str) -> Option<Row> {
-    let word = flags.path_next.as_ref().filter(|word| !word.is_empty() && exists(&ctx.resolve_in(root, word)))?;
+    let word = flags.path_next.as_ref().filter(|word| !word.is_empty() && ctx.local(root, word).is_ok_and(|place| exists(&place)))?;
     let last = flags.paths.last()?;
     Some(Row::note(format!(
         "q: '{word}' follows --path {last} and was searched for as text; it also names a path here. To search several paths repeat the flag: \
