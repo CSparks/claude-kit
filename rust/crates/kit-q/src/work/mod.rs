@@ -61,6 +61,8 @@ const VERBS: &[(&str, &[&str])] = &[
 const SCOPED: [&str; 9] = ["open", "inbox", "confirmations", "orphans", "rundown", "recent", "regressions", "supersedes", "verify"];
 
 static READS: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)^\s*(select|with|pragma|explain)\b"));
+/// The settings of the database that name a folder, which it then opens.
+static NAMES_A_FOLDER: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)^\s*(explain\s+)?pragma\b[\s\S]*store_directory"));
 static SIMILAR_OPTION: LazyLock<Regex> = LazyLock::new(|| regex(r"^\s*--(store|scopes)\s+(\S+)\s*"));
 
 /// One call, asked from the project at `root`.
@@ -100,7 +102,7 @@ pub struct How<'a> {
 
 fn sql(asked: &Asked) -> Result<Value, Stop> {
     let statement = asked.args.join(" ");
-    if !READS.is_match(&statement) {
+    if !READS.is_match(&statement) || NAMES_A_FOLDER.is_match(&statement) {
         return Err(Stop::message("only read-only SQL (SELECT/WITH/PRAGMA/EXPLAIN) — the cache is never written back."));
     }
     asked.select(&statement, &[]).map(|rows| Value::Array(rows.into_iter().map(Value::Object).collect()))

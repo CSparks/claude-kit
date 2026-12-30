@@ -4,6 +4,8 @@
 use std::rc::Rc;
 
 use kit_base::excluded_trees::{excluded_roots, refusal};
+use kit_base::jspath::Style;
+use kit_base::local_path::is_local;
 use kit_service_link::front::Front;
 use kit_store::command::{self, FAILED, MISUSED};
 use kit_store::unbounded::resolve_store_root;
@@ -128,6 +130,9 @@ pub fn run(call: &command::Call) -> Option<command::Answer> {
     }
     let mut line = read(&call.args);
     line.root = line.root.map(|root| if is_absolute(&root) { root } else { ctx.resolve(&root) });
+    if let Some(root) = line.root.as_ref().filter(|root| !is_local(root, Style::native())) {
+        return Some(said(FAILED, format!("q: --root takes a folder on a local drive; got '{root}'\n")));
+    }
     let printed = |stdout: String| command::Answer { stdout, ..command::Answer::default() };
     let mut answer = match answer(&ctx, &line, call.now_ms) {
         Ok(Answer::Rows(rows)) => printed(row::printed(&rows, line.json)),
@@ -177,6 +182,20 @@ mod tests {
         assert!(whole.code == 0 && whole.stdout.contains("The till"), "{whole:?}");
         assert_eq!(ask(dir.path("."), "shop"), whole);
         assert!(!ask(dir.path("home"), "shop").stdout.contains("The till"));
+    }
+
+    #[test]
+    fn a_folder_on_another_machine_is_never_opened() {
+        let dir = TempDir::new("q-far");
+        dir.write("registry.json", "{}\n");
+        let env = Env::from_pairs([("CLAUDE_KIT_REGISTRY", dir.path("registry.json").as_str()), ("CLAUDE_HOME", &dir.path("home")), ("CLAUDE_KIT_DB", &dir.path("kit.db"))]);
+        let ask = |words: &[&str]| run(&command::Call::new(words.iter().map(|word| (*word).to_string()).collect(), dir.path("."), env.clone(), KIT.to_string(), 0)).unwrap();
+        for words in [["open", "--root", "//host/share"], ["drift", "--root", "//host/share"], ["verify", "--root", "//host/share"], ["topics", "--root", "//host/share"]] {
+            let told = ask(&words);
+            assert!(told.code == FAILED && told.stderr.ends_with("q: --root takes a folder on a local drive; got '//host/share'\n"), "{told:?}");
+        }
+        let told = ask(&["sql", "PRAGMA temp_store_directory = '//host/share'"]);
+        assert!(told.code == FAILED && told.stderr.contains("only read-only SQL"), "{told:?}");
     }
 
     #[test]

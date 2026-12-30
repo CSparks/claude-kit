@@ -3,7 +3,9 @@
 
 use std::sync::LazyLock;
 
+use kit_base::jspath::Style;
 use kit_base::jstext::cmp_utf16;
+use kit_base::local_path::is_local;
 use kit_store::governs::{covers, norm};
 use kit_store::js::regex;
 use regex::Regex;
@@ -48,7 +50,10 @@ pub fn governing(asked: &Asked) -> Value {
 }
 
 pub fn drift(asked: &Asked) -> Value {
-    let is_there = |path: &str| exists(&join(&[asked.root, path]));
+    let is_there = |path: &str| {
+        let full = join(&[asked.root, path]);
+        is_local(&full, Style::native()) && exists(&full)
+    };
     let keeps_retired = RETIRED_FOLDERS.iter().any(|folder| is_there(folder));
     let items = items(asked.root);
     let row = |item: &Scanned| {
