@@ -43,16 +43,18 @@ pub fn place_of(dir: &str) -> Result<Place, Outside> {
     }
 }
 
-/// What stands before a git command at `top`, and the environment it runs in: no search goes above `highest`, and what the
+/// What stands before a git command at `top`, and the environment it runs in: no search goes above `top`, and what the
 /// session points git at does not count.
-pub fn ready<'a>(top: &'a str, highest: &str, env: &Env) -> Result<(Vec<&'a str>, Env), Outside> {
-    let above = jspath::dirname(Style::native(), highest);
+pub fn at_top<'a>(top: &'a str, env: &Env) -> Result<(Vec<&'a str>, Env), Outside> {
+    let above = jspath::dirname(Style::native(), top);
     // The list of such folders has no way to write one that holds its separator.
     if above.contains(LIST_SEPARATOR) {
         return Err(Outside::Refused);
     }
     let mut env = env.git_by_folder();
     env.set("GIT_CEILING_DIRECTORIES", &above);
+    // It outranks the repository's own `core.worktree`; with no `GIT_DIR` beside it git still finds the repository itself.
+    env.set("GIT_WORK_TREE", top);
     Ok(([&SETTINGS[..], &["-C", top]].concat(), env))
 }
 
@@ -61,7 +63,7 @@ pub fn ready<'a>(top: &'a str, highest: &str, env: &Env) -> Result<(Vec<&'a str>
 /// that ran and failed.
 pub fn run(dir: &str, args: &[&str], input: Option<&[u8]>, limit_ms: Option<u64>, env: &Env, extra: &[(&str, &str)]) -> Result<Ran, Outside> {
     let top = place_of(dir)?.top;
-    let (before, mut env) = ready(&top, &top, env)?;
+    let (before, mut env) = at_top(&top, env)?;
     extra.iter().for_each(|(name, value)| env.set(name, value));
     Ok(run_program(&Program { program: "git", args: &[&before, args].concat(), cwd: &top, env: &env, stdin: input, limit_ms }))
 }

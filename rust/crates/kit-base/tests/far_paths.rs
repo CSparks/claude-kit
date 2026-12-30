@@ -102,6 +102,55 @@ fn a_git_dir_that_is_a_file_is_followed_to_a_local_repository() {
     assert_eq!(env.starts(), 1);
 }
 
+/// A repository's settings can name a share as its work tree: in its own file, in the one of a work tree, through an include.
+#[test]
+fn a_work_tree_on_another_machine_is_never_used() {
+    let scratch = Scratch::new();
+    let far = format!("[core]\n\tworktree = {FAR}\n");
+    let settings = scratch.write("extra.cfg", &far).replace('\\', "/");
+    let kinds = ["config", "config.worktree", "include"];
+    for kind in kinds {
+        let repo = scratch.folder(kind);
+        init_repo(&repo);
+        scratch.folder(&format!("{kind}/below/.git"));
+        scratch.write(&format!("{kind}/new.txt"), "x");
+        match kind {
+            "config" => drop(git(&repo, &["config", "core.worktree", FAR])),
+            "config.worktree" => {
+                git(&repo, &["config", "extensions.worktreeConfig", "true"]);
+                scratch.write("config.worktree/.git/config.worktree", &far);
+            }
+            _ => drop(git(&repo, &["config", "include.path", &settings])),
+        }
+        println!("{kind}: git alone says {:?}", git(&repo, &["rev-parse", "--show-toplevel"]));
+    }
+    assert_eq!(git(&scratch.at("config"), &["rev-parse", "--show-toplevel"]), FAR, "git alone goes there");
+    let env = Env::from_process();
+    let start = Instant::now();
+    for kind in kinds {
+        let repo = scratch.at(kind);
+        let top = repo.replace('\\', "/");
+        let answer = |args: &[&str]| {
+            let ran = repo_git::run(&repo, args, None, None, &env, &[]).expect("a repo");
+            assert!(ran.succeeded(), "{kind} {args:?}: {}", String::from_utf8_lossy(&ran.stderr));
+            String::from_utf8_lossy(&ran.stdout).trim().to_string()
+        };
+        assert_eq!(answer(&["rev-parse", "--show-toplevel"]), top, "{kind}");
+        assert_eq!(answer(&["status", "--porcelain"]), "?? new.txt", "{kind}");
+        assert_eq!(paths::git_root(&scratch.at(&format!("{kind}/below")), &env), top, "{kind}");
+        let mut pointed = env.clone();
+        pointed.set("GIT_DIR", &format!("{repo}/.git"));
+        assert_eq!(paths::git_root(&repo, &pointed), top, "{kind}");
+        assert_eq!(paths::superproject_of(&scratch.at(&format!("{kind}/below")), &env), "", "{kind}");
+        // The owner is still asked for.
+        pointed = env.clone();
+        pointed.set("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1");
+        let ran = repo_git::run(&repo, &["status"], None, None, &pointed, &[]).expect("it is started");
+        assert!(!ran.succeeded() && String::from_utf8_lossy(&ran.stderr).contains("dubious ownership"), "{kind}");
+    }
+    println!("{:?} for the gits of three repos", start.elapsed());
+}
+
 /// Another user's repository can name programs in its settings, so git refuses it, which is not to say there is none. The
 /// folders' names hold what git says where there is none.
 #[test]
@@ -143,6 +192,18 @@ fn the_repo_around_a_submodule_is_found_some_folders_up() {
     let env = Env::from_process();
     assert_eq!(paths::superproject_of(&submodule, &env), git(&submodule, &["rev-parse", "--show-superproject-working-tree"]));
     assert_eq!(paths::superproject_of(&submodule, &env), git(&outer, &["rev-parse", "--show-toplevel"]));
+
+    // A submodule names its own folder as its work tree.
+    assert_ne!(git(&submodule, &["config", "core.worktree"]), "");
+    scratch.write("outer/libs/deep/inner/new.txt", "x");
+    for args in [&["rev-parse", "--show-toplevel"] as &[&str], &["status", "--porcelain"], &["log", "--format=%s"]] {
+        let ran = repo_git::run(&submodule, args, None, None, &env, &[]).expect("a repo");
+        assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), git(&submodule, args), "{args:?}");
+        assert!(!ran.stdout.is_empty(), "{args:?}");
+    }
+    let plain = scratch.folder("outer/plain");
+    init_repo(&plain);
+    assert_eq!(paths::superproject_of(&plain, &env), "", "a repo its outer one does not list");
 }
 
 #[test]

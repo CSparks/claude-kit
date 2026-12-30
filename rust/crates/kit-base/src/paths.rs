@@ -9,9 +9,11 @@ use crate::jstext;
 use crate::local_files::{exists, is_dir, read};
 use crate::local_path::LocalPath;
 use crate::repo_fs::{leads_away, repo_top, GIT_ENV};
-use crate::repo_git::{place_of, ready, Outside};
+use crate::repo_git::{at_top, place_of, Outside};
 
 const TOP: [&str; 2] = ["rev-parse", "--show-toplevel"];
+/// How `ls-files --stage` starts the line of a submodule.
+const SUBMODULE_MODE: &str = "160000 ";
 
 /// Why git told nothing.
 enum Untold {
@@ -21,9 +23,11 @@ enum Untold {
 }
 
 /// `env` with what `GIT_DIR` and its companions name for a git started in `dir` as full paths; `None` when one leads off the
-/// local drives. With `/`: beside a file named with `\` git does not find the folder the file names.
+/// local drives. With `/`: beside a file named with `\` git does not find the folder the file names. The work tree is `dir`
+/// where none is named, as git has it, whatever the repository's own `core.worktree` says.
 fn with_judged_places(dir: &str, env: &Env) -> Option<Env> {
     let mut judged = env.clone();
+    judged.set("GIT_WORK_TREE", &jspath::slashed(dir));
     for name in ["GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE"] {
         if let Some(value) = env.non_empty(name) {
             let place = LocalPath::of(value, dir).filter(|place| !leads_away(place.as_str()))?;
@@ -33,19 +37,19 @@ fn with_judged_places(dir: &str, env: &Env) -> Option<Env> {
     Some(judged)
 }
 
-/// The trimmed answer of git about the folder `dir`: on the repository `GIT_DIR` names, else on the one that holds it, looked
-/// for no higher than `highest`, its top when that is empty. It is not asked where that would lead it to another machine.
-fn told(args: &[&str], dir: &str, highest: &str, env: &Env) -> Result<String, Untold> {
+/// The top git tells of the folder `dir`: of the repository `GIT_DIR` names, else of the one that holds it. It is not asked
+/// where that would lead it to another machine.
+fn told_top(dir: &str, env: &Env) -> Result<String, Untold> {
     let failed = |why: &str| Untold::Failed(format!("{dir} {why}"));
     let real = jspath::realpath(dir).ok_or_else(|| failed("is no folder of a local drive"))?;
     let answer = if env.non_empty("GIT_DIR").is_some() {
         let away = "would be asked about by a GIT_DIR, GIT_COMMON_DIR or GIT_WORK_TREE off the local drives";
-        git_try(args, &real, &with_judged_places(&real, env).ok_or_else(|| failed(away))?)
+        git_try(&TOP, &real, &with_judged_places(&real, env).ok_or_else(|| failed(away))?)
     } else {
         let refused = |why: Outside| if why == Outside::NoRepo { Untold::NoRepo } else { failed("is in no work tree of a local drive that git accepts") };
         let top = place_of(&real).map_err(refused)?.top;
-        let (before, env) = ready(&top, if highest.is_empty() { &top } else { highest }, env).map_err(refused)?;
-        git_try(&[&before, args].concat(), &top, &env)
+        let (before, env) = at_top(&top, env).map_err(refused)?;
+        git_try(&[&before[..], &TOP].concat(), &top, &env)
     };
     if answer.ok { Ok(jstext::trim(&answer.out).to_string()) } else { Err(Untold::Failed(answer.out)) }
 }
@@ -73,16 +77,24 @@ fn ancestors(dir: &str) -> impl Iterator<Item = String> {
 
 /// The work tree holding `cwd`, "" when none. Git is asked only where the folders cannot say.
 pub fn git_root(cwd: &str, env: &Env) -> String {
-    let find = |env: &Env| repo_top(cwd, env).unwrap_or_else(|| told(&TOP, cwd, "", env).unwrap_or_default());
+    let find = |env: &Env| repo_top(cwd, env).unwrap_or_else(|| told_top(cwd, env).unwrap_or_default());
     // A caller that points git elsewhere asks another question than the event's.
     if GIT_ENV.iter().any(|name| env.non_empty(name).is_some()) { find(env) } else { env.once("git_root", cwd, find) }
 }
 
-/// The superproject of the repo at `root`, "" when none.
+/// The superproject of the repo at `root`, "" when none: the repository around it whose index lists it as a submodule. Git's
+/// own question for it starts a second git, which goes where the outer repository's settings say.
 pub fn superproject_of(root: &str, env: &Env) -> String {
-    // Git looks for this one by itself, upward from the folder above.
-    let Ok(outer) = place_of(&dirname(root)) else { return String::new() };
-    told(&["rev-parse", "--show-superproject-working-tree"], root, &outer.top, env).unwrap_or_default()
+    let find = || {
+        let real = jspath::realpath(root)?;
+        let outer = place_of(&dirname(&real)).ok()?;
+        let name = jspath::basename(Style::native(), &real);
+        let rel = if outer.below.is_empty() { name.to_string() } else { format!("{}/{name}", outer.below) };
+        let (before, env) = at_top(&outer.top, env).ok()?;
+        let listed = git_try(&[&before[..], &["--literal-pathspecs", "ls-files", "--stage", "-z", "--", &rel]].concat(), &outer.top, &env);
+        (listed.ok && listed.out.starts_with(SUBMODULE_MODE)).then_some(outer.top)
+    };
+    find().unwrap_or_default()
 }
 
 /// The nearest ancestor of `file` that is an existing directory.
@@ -105,7 +117,7 @@ pub fn git_root_of_file_checked(file: &str, env: &Env) -> Result<String, String>
     if let Some(top) = repo_top(&dir, env).filter(|top| !top.is_empty()) {
         return Ok(top);
     }
-    match told(&TOP, &dir, "", env) {
+    match told_top(&dir, env) {
         Ok(top) => Ok(top),
         Err(Untold::NoRepo) => Ok(String::new()),
         Err(Untold::Failed(why)) => {
