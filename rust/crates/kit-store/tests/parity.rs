@@ -50,6 +50,8 @@ fn fixture_store(root: &str) {
     put(&join(&[root, ".ai", "reminders", "REM-2-b.md"]), "---\nlast_done: 2026-01-01\nevery_days: 7d\ntitle: \"Two\"\n---\n");
     put(&join(&[root, ".ai", "reminders", "REM-1-a.md"]), "---\nid: REM-1\nlast_done: 2020-01-01\n---\n");
     put(&join(&[root, ".ai", "reminders", "off.md"]), "---\nid: REM-3\nenabled: no\nlast_done: 2020-01-01\n---\n");
+    put(&join(&[root, ".ai", "reminders", "REM-4-later.md"]), "---\nid: REM-4\nlast_done: 2020-01-02\nsnooze_until: 9999-01-01\n---\n");
+    put(&join(&[root, ".ai", "reminders", "REM-5-again.md"]), "---\nid: REM-5\nlast_done: 2020-01-02\nsnooze_until: 2020-02-01\n---\n");
 }
 
 struct Side {
@@ -150,9 +152,10 @@ fn share_one_agrees_with_the_javascript() {
     same("topics", topics.iter().map(|t| json!(session_identity::normalize_topic(t))).collect());
     same("block", json!(session_identity::identity_block("t", "s")));
     let lines = |key: &str| wip[key].as_array().unwrap().iter().map(|l| l.as_str().unwrap().to_string()).collect();
-    same("wip", json!(git_state::format_wip("repo", 1, 1, &git_state::Wip { clean: false, dirty: lines("dirty"), unpushed: lines("unpushed") })));
+    same("wip", json!(git_state::format_wip("repo", 1, 1, &git_state::Wip { clean: false, dirty: lines("dirty"), unpushed: lines("unpushed"), unread: None })));
     let due = reminders::scan_reminders(&rust.root, kit_base::Clock::system().now_ms);
-    let due_json: Vec<Value> = due.due.iter().map(|d| json!({ "id": d.id, "title": d.title, "overdueDays": d.overdue_days, "file": d.file })).collect();
+    assert_eq!(due.due.iter().map(|due| due.id.as_str()).collect::<Vec<_>>(), ["REM-1", "REM-5", "REM-2"], "neither the muted nor the snoozed one");
+    let due_json:Vec<Value> = due.due.iter().map(|d| json!({ "id": d.id, "title": d.title, "overdueDays": d.overdue_days, "file": d.file })).collect();
     same("reminders", json!({ "due": due_json, "total": due.total }));
 
     let store = TurnStore { dir: rust.turns.clone(), uid: None, dry_run: false };
