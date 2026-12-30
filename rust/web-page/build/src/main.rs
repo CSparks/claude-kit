@@ -34,7 +34,7 @@ fn build(out: &Path) -> Result<(), Box<dyn Error>> {
     let look = page.join("../../ui");
     fs::create_dir_all(out)?;
     Bindgen::new().input_path(compiled(&page)?).web(true)?.typescript(false).out_name("page").generate(out)?;
-    styles::write(&look.join("src"), &look.join("node_modules/@fontsource-variable"), out)?;
+    styles::write(&look.join("src"), &page.join("fonts"), out)?;
     fs::copy(look.join("public/favicon.svg"), out.join("favicon.svg"))?;
     fs::copy(page.join("index.html"), out.join("index.html"))?;
     Ok(())

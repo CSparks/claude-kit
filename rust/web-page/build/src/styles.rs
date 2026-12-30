@@ -46,13 +46,14 @@ fn read(path: &Path) -> io::Result<String> {
     fs::read_to_string(path).map_err(|why| io::Error::new(why.kind(), format!("{}: {why}", path.display())))
 }
 
-/// Copies the files a font's style sheet names, and gives the sheet with their new places.
+/// Copies the files a font's style sheet names and the licence they are given under, and gives the sheet with their new places.
 fn font(from: &Path, name: &str, out: &Path) -> io::Result<String> {
     let folder = from.join(name);
     let sheet = read(&folder.join("index.css"))?;
     for file in sheet.split(FONT_FILE).skip(1).filter_map(|rest| rest.split(')').next()) {
         fs::copy(folder.join("files").join(file), out.join("fonts").join(file))?;
     }
+    fs::copy(folder.join("LICENSE"), out.join("fonts").join(format!("{name}-LICENSE.txt")))?;
     Ok(sheet.replace(FONT_FILE, "url(/fonts/"))
 }
 
