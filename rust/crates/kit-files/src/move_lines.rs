@@ -93,6 +93,18 @@ fn check_lengths(files: &[Written]) -> Result<(), String> {
     if over.is_empty() { Ok(()) } else { Err(over.join("\n  ")) }
 }
 
+/// Refuses when a file is no longer what the move was worked out from: another writer saved it meanwhile.
+fn check_unchanged(files: &[Written]) -> Result<(), String> {
+    let is_same = |file: &&Written| match &file.before {
+        Some(before) => read(file.path).is_ok_and(|now| now == *before),
+        None => !on_disk::holds_a_file(file.path),
+    };
+    match files.iter().find(|file| !is_same(file)) {
+        Some(file) => Err(format!("{} was saved by another writer meanwhile: run it again", file.path)),
+        None => Ok(()),
+    }
+}
+
 /// Reads every file back: each holds what was meant for it, and the lines of the source are all there.
 fn prove(before: &[Line], source: &Written, dests: &[Written], moved: &[Line]) -> Result<(), String> {
     let left = read(source.path)?;
@@ -141,6 +153,7 @@ fn run_typed(call: &Call, typed: &Typed) -> Result<String, String> {
     let is_source_clean = is_clean(left);
     let (credited, by_hand): (Vec<&Written>, Vec<&Written>) = files.iter().partition(|file| is_source_clean && is_clean(file));
 
+    check_unchanged(&files).map_err(refuse)?;
     let written = files.iter().try_for_each(|file| on_disk::write(file.path, &file.after)).map_err(|why| why.to_string());
     if let Err(why) = written.and_then(|()| prove(&old.lines, left, dests, &moved)) {
         let stuck: Vec<String> = files.iter().filter_map(|file| Some(format!("{} ({})", file.path, file.put_back().err()?))).collect();
@@ -161,4 +174,28 @@ fn run_typed(call: &Call, typed: &Typed) -> Result<String, String> {
 pub fn run(call: &Call) -> Option<Answer> {
     let done = typed(call).and_then(|typed| run_typed(call, &typed));
     Some(done.map_or_else(|why| refused(FAILED, format!("move-lines: {why}\n")), said))
+}
+
+#[cfg(test)]
+mod tests {
+    use hook_core::testing::TempDir;
+
+    use super::*;
+
+    #[test]
+    fn a_file_saved_since_it_was_read_stops_the_move() {
+        let dir = TempDir::new("move-unchanged");
+        dir.write("source.rs", "a\n");
+        let (source, new) = (dir.path("source.rs"), dir.path("new.rs"));
+        let files = [
+            Written { path: &new, before: None, after: b"a\n".to_vec() },
+            Written { path: &source, before: Some(b"a\n".to_vec()), after: Vec::new() },
+        ];
+        assert_eq!(check_unchanged(&files), Ok(()));
+        dir.write("new.rs", "another writer's\n");
+        assert!(check_unchanged(&files).is_err_and(|why| why.contains("new.rs was saved")));
+        assert!(check_unchanged(&files[1..]).is_ok());
+        dir.write("source.rs", "another writer's\n");
+        assert!(check_unchanged(&files[1..]).is_err_and(|why| why.contains("source.rs was saved")));
+    }
 }

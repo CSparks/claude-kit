@@ -1,5 +1,5 @@
 # The shared reader itself, and the few system calls it and the kit's own state files rest on.
-kit-base/ 56
+kit-base/ 58
 
 # The path is a file tool's own, judged by the runner before any check runs (hook_core::far_path), or a folder above it.
 hook-broken-crate-notice/src/derives.rs 1
@@ -252,7 +252,7 @@ hook-file-rules/src/python_stdin.rs 1
 kit-build/ 50
 kit-builds/ 43
 kit-cap/ 2
-kit-files/ 4
+kit-files/ 3
 kit-gates/ 5
 kit-graph/ 2
 kit-publish/ 34

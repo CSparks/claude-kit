@@ -5,6 +5,7 @@ use std::{fs, io};
 
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::LocalPath;
+use kit_base::whole_write;
 
 fn local(path: &str) -> io::Result<LocalPath> {
     LocalPath::full(path).ok_or_else(|| io::Error::new(io::ErrorKind::PermissionDenied, format!("{path} is no file of a local drive")))
@@ -45,14 +46,14 @@ pub fn holds_a_file(path: &str) -> bool {
     local(path).and_then(|path| path.symlink_metadata()).is_ok_and(|found| !found.is_dir())
 }
 
-/// Writes in place, so the file keeps its permissions; the folders above it are made.
+/// A stop on the way leaves the file as it was; the folders above it are made.
 pub fn write(path: &str, bytes: &[u8]) -> io::Result<()> {
     let path = local(path)?;
     if !path.stays_local() {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{path} leads off the local drives")));
     }
     fs::create_dir_all(jspath::dirname(Style::native(), path.as_str()))?;
-    fs::write(path.as_str(), bytes)
+    whole_write::write(path.as_str(), bytes)
 }
 
 /// A file that is not there is as good as removed.

@@ -28,10 +28,11 @@ import { joinLines, planMoves, sortedDiff, splitLines } from './move-lines/plan.
 const DIFF_SHOWN = 10;
 
 function destPlan(dest, movedLines, sourceEol, append) {
-  if (!existsSync(dest)) return { dest, before: [], text: joinLines(movedLines, sourceEol, true), created: true };
+  if (!existsSync(dest)) return { dest, before: [], text: joinLines(movedLines, sourceEol, true), was: '', created: true };
   if (!append) throw new Error(`${dest} exists: pass --append to add the lines at its end`);
-  const old = splitLines(readFileSync(dest, 'utf8'));
-  return { dest, before: old.lines, text: joinLines([...old.lines, ...movedLines], old.eol, true), created: false };
+  const was = readFileSync(dest, 'utf8');
+  const old = splitLines(was);
+  return { dest, before: old.lines, text: joinLines([...old.lines, ...movedLines], old.eol, true), was, created: false };
 }
 
 function lengthProblems(plans, source, sourceLines, keptCount) {
@@ -77,7 +78,10 @@ export function moveLines(argv, { out = process.stdout, err = process.stderr, cw
   const credited = !sourceClean ? [] : [...plans.filter((p) => p.created || isAccountedFor(p.dest, cwd)).map((p) => p.dest), source];
   const byHand = [...plans.map((p) => p.dest), source].filter((file) => !credited.includes(file));
 
-  const originals = plans.map((p) => ({ dest: p.dest, existed: !p.created, text: p.created ? '' : readFileSync(p.dest, 'utf8') }));
+  const originals = plans.map((p) => ({ dest: p.dest, existed: !p.created, text: p.was }));
+  const saved = originals.find((o) => (o.existed ? !existsSync(o.dest) || readFileSync(o.dest, 'utf8') !== o.text : existsSync(o.dest)))?.dest
+    ?? (readFileSync(source, 'utf8') === sourceText ? null : source);
+  if (saved) { err.write(`move-lines: refused, nothing written: ${saved} was saved by another writer meanwhile: run it again\n`); return 1; }
   const restore = () => {
     for (const o of originals) { if (o.existed) writeFileSync(o.dest, o.text); else rmSync(o.dest, { force: true }); }
     writeFileSync(source, sourceText);

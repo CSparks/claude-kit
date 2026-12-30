@@ -17,7 +17,7 @@ pub fn write(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> 
     let path = path.as_ref();
     let name = path.file_name().ok_or_else(|| io::Error::other("the path names no file"))?.to_string_lossy();
     let beside = path.with_file_name(format!(".{name}.{}-{}.tmp", std::process::id(), WRITTEN.fetch_add(1, Ordering::Relaxed)));
-    fs::write(&beside, bytes)?;
+    fs::write(&beside, bytes).and_then(|()| keep_permissions(path, &beside)).inspect_err(|_| drop(fs::remove_file(&beside)))?;
     let mut placed = fs::rename(&beside, path);
     for _ in 1..TRIES {
         if placed.is_ok() {
@@ -29,10 +29,36 @@ pub fn write(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> 
     placed.inspect_err(|_| drop(fs::remove_file(&beside)))
 }
 
+/// A script stays one that can be run. A new file has none to keep.
+#[cfg(unix)]
+fn keep_permissions(path: &Path, beside: &Path) -> io::Result<()> {
+    match fs::metadata(path) {
+        Ok(found) => fs::set_permissions(beside, found.permissions()),
+        Err(_) => Ok(()),
+    }
+}
+
+#[cfg(not(unix))]
+fn keep_permissions(_path: &Path, _beside: &Path) -> io::Result<()> {
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[cfg(unix)]
+    #[test]
+    fn a_script_stays_one_that_can_be_run() {
+        use std::os::unix::fs::PermissionsExt;
+        let file = std::env::temp_dir().join(format!("whole-write-mode-{}", std::process::id()));
+        fs::write(&file, "one").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+        super::write(&file, "two").unwrap();
+        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o755);
+        fs::remove_file(&file).unwrap();
+    }
 
     #[test]
     fn a_reader_never_sees_the_file_emptied_and_nothing_is_left_beside_it() {
