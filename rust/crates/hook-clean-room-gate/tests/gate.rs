@@ -87,7 +87,7 @@ fn closed_files_are_not_read_by_any_tool() {
     assert!(project.refuses("Grep", json!({ "pattern": "x", "path": project.temp.path("repo/vendor/closed/voice.cpp") }), "a1"));
     assert!(project.refuses("Grep", json!({ "pattern": "x" }), "a1"));
     assert!(!project.refuses("Grep", json!({ "pattern": "x", "path": project.temp.path("repo/src/open.cpp") }), "a1"));
-    for command in ["cat vendor/closed/voice.cpp", "sed -n 1,9p src/dsp/one.h", "git show HEAD:vendor/closed/voice.cpp", "cd vendor/closed && cat voice.cpp", "cat ven\"dor\"/closed/voice.cpp", r"cat ven\dor/clo'se'd/voice.cpp"] {
+    for command in ["cat vendor/closed/voice.cpp", "sed -n 1,9p src/dsp/one.h", "git show HEAD:vendor/closed/voice.cpp", "cd vendor/closed && cat voice.cpp", "cat ven\"dor\"/closed/voice.cpp", r"cat ven\dor/clo'se'd/voice.cpp", "cat ven`dor/closed/voice.cpp", "cat ven^dor/closed/voice.cpp", "cat ven\\\ndor/closed/voice.cpp", "cat $'vendor'/closed/voice.cpp", r"cat $'ven\x64or/closed/voice.cpp'", "echo a # it's\ncat ven\"dor\"/closed/voice.cpp # '"] {
         assert!(project.shell(command), "{command}");
     }
     for command in ["cat src/open.cpp", "sed s:a:b: src/open.cpp", "echo x // a comment", "cat src/none.cpp"] {
@@ -163,13 +163,23 @@ fn an_address_of_a_file_is_refused_unread() {
         r"curl $'fi\x6ce:/C%7C/dev/x/vendor/closed/voice.cpp'",
         r"curl $'\146ile:/C%7C/dev/x/vendor/closed/voice.cpp'",
         "curl fi\"l{e:\"}/dev/x/vendor/closed/voice.cpp",
+        "curl 'fi[L-a]e:/dev/x'",
+        r"curl 'fil{e\},x}:/dev/x'",
+        "echo a # it's\ncurl fi\"l\"e:/dev/x # '",
+        "cat <<E\nit's\nE\ncurl fi\"l\"e:/dev/x\necho '",
+        "f=file: ; curl $f/dev/x",
+        "f=file ; curl $f:/dev/x",
+        "echo it's",
     ];
     let plain = [
-        r#"curl -d '{"a":"b/c","profile":"/opt/a"}' https://example.org/a"#,
-        r#"echo '{"file":"none"}'"#,
+        "git commit -m \"The gate can't stick: a/b holds [KIT-T1], see https://example.org/a\"",
+        "curl -H 'Accept: x' -o target/a 'https://example.org/{a,b}/[1-3]'",
+        r"q code 'fn [a-z]+::new\(' --regex --clean-room",
+        r"q code '^\s*use [a-z_]+::[A-Z]' --regex --path src --clean-room",
+        "curl localhost:8080/a",
         r"sed 's/a\.b\/c: d/e/' src/none.cpp",
-        "git log --format='%h %an: %s' {a,b}:c/d",
-        "echo '[x-z]:/a' \"it's 50%: file\"","curl https://example.org/a?b=c://d", "docker run -v ${PWD}:/app x", "git show HEAD@{1}:src/none.cpp", "echo [file: x]", "echo profile:/a"];
+        "git log --format='%h %an: %s'",
+        "echo \"it's 50%: file\"","curl https://example.org/a?b=c://d", "docker run -v ${PWD}:/app x", "git show HEAD@{1}:src/none.cpp", "echo [file: x]", "echo profile:/a"];
     let judged = |list: &str| {
         for command in hidden {
             assert!(project.shell(command), "{list} list: {command}");
@@ -235,6 +245,22 @@ fn a_long_command_is_judged_within_the_budget() {
     });
     let answer = TestCall::new(payload).cwd(&project.temp.path("repo")).assert_within(CHECK, CHECK.budget()).expect("judged");
     assert!(!answer.is_refusal());
+}
+
+/// A check runs inside the hook service, where a stack that runs over takes every check down with it.
+#[test]
+fn no_command_makes_the_gate_go_deep() {
+    const MANY: usize = 20_000;
+    let project = Project::tagged();
+    let judged = |command: String| {
+        let small_stack = std::thread::Builder::new().stack_size(1 << 20);
+        std::thread::scope(|scope| small_stack.spawn_scoped(scope, || project.shell(&command)).expect("a thread").join().expect("judged"))
+    };
+    assert!(judged(format!("curl {}file:/a", "{".repeat(MANY))));
+    assert!(judged(format!("curl {}file:/a", "[".repeat(MANY))));
+    assert!(judged(format!("{}true", "bash -c ".repeat(MANY))));
+    assert!(!judged(format!("echo {}", "{".repeat(MANY))));
+    assert!(!judged("bash -c \"sh -c 'cargo check'\"".to_string()));
 }
 
 #[test]

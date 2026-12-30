@@ -255,10 +255,10 @@ kit-cap/ 2
 kit-files/ 3
 kit-gates/ 5
 kit-graph/ 2
-kit-publish/ 34
+kit-publish/ 38
 kit-q/ 11
 kit-records/ 2
-kit-t/ 12
+kit-t/ 14
 kit-web/ 1
 
 # Fixtures of tests in scratch folders.

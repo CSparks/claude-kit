@@ -5,10 +5,11 @@
 //! No ignore marker and no exclusion lifts a refusal: the agent it binds would be the one writing them. Every other
 //! agent and the main thread pass.
 
+mod addresses;
 mod brief;
-mod built_words;
 mod closed;
 mod commands;
+mod readings;
 
 use hook_core::{Answer, Call, Check, Verdict};
 use kit_base::jspath::{self, Style};
