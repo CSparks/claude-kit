@@ -1,0 +1,23 @@
+[
+  {
+    "line": "restore-tree old a",
+    "code": 0,
+    "stdout": "restore-tree: a at 671a297465: 3 written, 3 removed, 1 left (untracked, in no commit)\nleft alone:\n  a/brand-new.rs\n  return them with: restore-tree --back a\n",
+    "stderr": "",
+    "files": "00c07d8ba22927fb258b6c6f7bf7722625ede549"
+  },
+  {
+    "line": "restore-tree --back a",
+    "code": 0,
+    "stdout": "restore-tree: a back at HEAD: 4 written, 2 removed, 1 left (untracked, in no commit)\nleft alone:\n  a/brand-new.rs\n",
+    "stderr": "",
+    "files": "c16f38c8619100cb12a62c72c283e980fffb4593"
+  },
+  {
+    "line": "restore-tree --back a",
+    "code": 1,
+    "stdout": "",
+    "stderr": "restore-tree: refused, nothing changed: no commit holds the bytes of 1 file(s), so the restore would destroy them:\n  a/brand-new.rs  (uncommitted changes would be deleted)\n  Commit them (or move them out of a), then run it again.\n",
+    "files": "dcf87bce7a59b0a16b1316d9c475314a1a54cfec"
+  }
+]

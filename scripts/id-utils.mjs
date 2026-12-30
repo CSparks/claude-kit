@@ -43,7 +43,7 @@ const KNOWN_STORE_ORDER = ['tickets', 'decisions', 'notes', 'questions', 'inbox'
 // `reminders` is a user-defined NAG store on a FIXED, UNKEYED `REM-###` id (KIT-T090) — it is
 // NOT a `<KEY>-<TYPE><NUM>` work store, so the keyed-id machinery (scanStores → nextId / the
 // id-collision scan / the board / the cache) must never treat REM files as keyed items. The
-// reminders CLI (rem.mjs) scans `.ai/reminders/` directly; nothing keyed needs to see it.
+// reminders CLI (`rem`) scans `.ai/reminders/` directly; nothing keyed needs to see it.
 // Dot-directories (`.session-backups`, `.cache`) hold machine-local files, never items (KIT-T526).
 // `red-by-design` holds the named-debt test list the red-test gate reads (`t red-by-design`): entries cite ids, mint none.
 const NON_STORE_DIRS = new Set(['archive', 'resolved', 'reminders', 'red-by-design']);

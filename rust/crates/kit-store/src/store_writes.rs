@@ -5,6 +5,7 @@
 use std::io::Write;
 use std::time::UNIX_EPOCH;
 
+use kit_base::{whole_write, Env};
 use serde_json::{json, Value};
 
 use crate::tool_writes::hash_of;
@@ -53,6 +54,14 @@ pub fn record_store_write(turns: &TurnStore, path: &str, before: Stamp, now_ms: 
     if let Ok(mut held) = std::fs::File::options().append(true).create(true).open(file) {
         let _ = held.write_all(format!("{line}\n").as_bytes());
     }
+}
+
+/// Writes a file of the store as one of its verbs: whole, and recorded.
+pub fn write_as_verb(env: &Env, path: &str, text: &str, now_ms: i64) -> std::io::Result<()> {
+    let before = stamp_of(path);
+    whole_write::write(path, text)?;
+    record_store_write(&TurnStore::of(env), path, before, now_ms);
+    Ok(())
 }
 
 /// True when the verbs' records since `since_ms` lead from `before` through `listed`, and the file still holds what the

@@ -1,4 +1,6 @@
-//! Two equal repos, one for the JavaScript commands and one for the library.
+//! A repo the commands work in, and what they answered there when each was recorded.
+
+mod recorded;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -13,7 +15,9 @@ use kit_base::Env;
 use kit_store::command::{Answer, Call};
 use kit_store::tool_writes::{hash_of, record_tool_write, tool_write_proves};
 use kit_store::turn_state::TurnStore;
+use recorded::Recorded;
 use regex::Regex;
+use serde_json::json;
 
 type Run = fn(&Call) -> Option<Answer>;
 
@@ -41,42 +45,42 @@ pub fn link_folder(to: &str, at: &str) {
     std::os::unix::fs::symlink(to, at).expect("a link");
 }
 
-fn node(command: &str, args: &[String], cwd: &str, env: &Env) -> Answer {
-    let script = format!("{KIT}/scripts/{command}.mjs");
-    let done = Command::new("node").arg(script).args(args).current_dir(cwd).env_clear().envs(env.iter()).output().expect("node starts");
-    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
-    Answer { stdout: text(&done.stdout), stderr: text(&done.stderr), code: done.status.code().unwrap_or(-1) }
-}
-
-fn rust(command: &str, args: &[String], cwd: &str, env: &Env) -> Answer {
+fn answer(command: &str, args: Vec<String>, cwd: String, env: &Env) -> Answer {
     let (_, run) = COMMANDS.iter().find(|(known, _)| *known == command).expect("a known command");
-    run(&Call::new(args.to_vec(), cwd.to_string(), env.clone(), KIT.to_string(), Clock::system().now_ms)).expect("it answers every line")
+    run(&Call::new(args, cwd, env.clone(), KIT.to_string(), Clock::system().now_ms)).expect("it answers every line")
 }
 
-pub struct Side {
+pub struct Bench {
     dir: TempDir,
     env: Env,
-    answers: fn(&str, &[String], &str, &Env) -> Answer,
+    record: Option<Recorded>,
 }
 
-impl Side {
-    fn new(label: &str, answers: fn(&str, &[String], &str, &Env) -> Answer) -> Side {
+impl Bench {
+    /// A repo whose lines are checked against the record `label`.
+    pub fn new(label: &str) -> Bench {
+        let record = Recorded::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/recorded"), label);
+        Bench { record: Some(record), ..Bench::unrecorded(label) }
+    }
+
+    /// One for lines a test judges by itself, with [`Bench::say`].
+    pub fn unrecorded(label: &str) -> Bench {
         let dir = TempDir::new(label);
         fs::create_dir_all(dir.path("repo")).expect("the repo's folder");
         fs::create_dir_all(dir.path("outside")).expect("a folder beside the repo");
         let mut env = Env::from_process();
         env.set("CLAUDE_KIT_TURN_STATE", &dir.path("turns"));
-        let side = Side { dir, env, answers };
-        side.git(&["init", "-q", "-b", "main"]);
-        side.git(&["config", "core.autocrlf", "false"]);
-        side
+        let bench = Bench { dir, env, record: None };
+        bench.git(&["init", "-q", "-b", "main"]);
+        bench.git(&["config", "core.autocrlf", "false"]);
+        bench
     }
 
     pub fn path(&self, below: &str) -> String {
         self.dir.path(below)
     }
 
-    fn git(&self, args: &[&str]) -> String {
+    pub fn git(&self, args: &[&str]) -> String {
         let done = Command::new("git").args(args).envs(WHO_AND_WHEN).current_dir(self.path("repo")).output().expect("git starts");
         assert!(done.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&done.stderr));
         String::from_utf8_lossy(&done.stdout).into_owned()
@@ -90,7 +94,7 @@ impl Side {
     }
 
     /// Whether the file as it is now is on record as a tool's own save.
-    fn is_recorded(&self, file: &str) -> bool {
+    pub fn is_recorded(&self, file: &str) -> bool {
         let bytes = fs::read(self.path(&format!("repo/{file}"))).expect("the file");
         let root = realpath(&self.path("repo")).expect("the repo");
         tool_write_proves(&TurnStore::of(&self.env), &root, file, 0, &[hash_of(&bytes)], "", false)
@@ -104,11 +108,38 @@ impl Side {
         TIME.replace_all(&text, "<time>").into_owned()
     }
 
-    fn say(&self, command: &str, line: &[&str], cwd: &str) -> Answer {
+    fn say_in(&self, command: &str, line: &[&str], cwd: &str) -> Answer {
         let filled = |word: &str| word.replace("{dir}", self.path("").trim_end_matches(['/', '\\']));
-        let args: Vec<String> = line.iter().map(|word| filled(word)).collect();
-        let answer = (self.answers)(command, &args, &filled(cwd), &self.env);
+        let answer = answer(command, line.iter().map(|word| filled(word)).collect(), filled(cwd), &self.env);
         Answer { stdout: self.plain(&answer.stdout), stderr: self.plain(&answer.stderr), code: answer.code }
+    }
+
+    pub fn say(&self, command: &str, line: &[&str]) -> Answer {
+        self.say_in(command, line, "{dir}/repo")
+    }
+
+    /// The answer and the files after it are those on record.
+    pub fn agree(&self, command: &str, line: &[&str]) -> Answer {
+        self.agree_in(command, line, "{dir}/repo")
+    }
+
+    pub fn agree_in(&self, command: &str, line: &[&str], cwd: &str) -> Answer {
+        let answer = self.say_in(command, line, cwd);
+        let files = self.files().iter().map(|(name, text)| format!("{name}\n{text}\n")).collect::<String>().replace('\\', "/");
+        let record = self.record.as_ref().expect("a bench with a record");
+        record.check(json!({ "line": format!("{command} {}", line.join(" ")), "code": answer.code, "stdout": answer.stdout, "stderr": answer.stderr, "files": hash_of(files.as_bytes()) }));
+        answer
+    }
+
+    pub fn write(&self, files: &[(&str, &str)]) {
+        files.iter().for_each(|(path, text)| drop(self.dir.write(path, text)));
+    }
+
+    /// Writes files of the repo and commits them.
+    pub fn commit(&self, files: &[(&str, &str)]) {
+        files.iter().for_each(|(path, text)| drop(self.dir.write(&format!("repo/{path}"), text)));
+        self.git(&["add", "-A"]);
+        self.git(&["commit", "-q", "-m", "a commit"]);
     }
 
     fn files(&self) -> BTreeMap<String, String> {
@@ -134,56 +165,3 @@ impl Side {
     }
 }
 
-pub struct Sides([Side; 2]);
-
-impl Sides {
-    pub fn new(label: &str) -> Sides {
-        Sides([Side::new(label, node), Side::new(label, rust)])
-    }
-
-    pub fn each(&self, act: impl Fn(&Side)) {
-        self.0.iter().for_each(act);
-    }
-
-    pub fn repo(&self) -> String {
-        self.0[1].path("repo")
-    }
-
-    pub fn git(&self, args: &[&str]) {
-        self.each(|side| drop(side.git(args)));
-    }
-
-    pub fn write(&self, files: &[(&str, &str)]) {
-        self.each(|side| files.iter().for_each(|(path, text)| drop(side.dir.write(path, text))));
-    }
-
-    /// Writes files of the repo and commits them.
-    pub fn commit(&self, files: &[(&str, &str)]) {
-        self.each(|side| files.iter().for_each(|(path, text)| drop(side.dir.write(&format!("repo/{path}"), text))));
-        self.git(&["add", "-A"]);
-        self.git(&["commit", "-q", "-m", "a commit"]);
-    }
-
-    pub fn recorded(&self, file: &str) -> [bool; 2] {
-        [0, 1].map(|at| self.0[at].is_recorded(file))
-    }
-
-    /// The library alone.
-    pub fn say_new(&self, command: &str, line: &[&str]) -> Answer {
-        self.0[1].say(command, line, "{dir}/repo")
-    }
-
-    pub fn agree(&self, command: &str, line: &[&str]) -> Answer {
-        self.agree_in(command, line, "{dir}/repo")
-    }
-
-    pub fn agree_in(&self, command: &str, line: &[&str], cwd: &str) -> Answer {
-        let [old, new] = [0, 1].map(|at| self.0[at].say(command, line, cwd));
-        assert_eq!(new, old, "{command} {line:?}");
-        let [old, new_files] = [0, 1].map(|at| self.0[at].files());
-        let differs = |name: &&String| old.get(*name) != new_files.get(*name);
-        let differing: Vec<_> = old.keys().chain(new_files.keys()).filter(differs).map(|name| (name, old.get(name), new_files.get(name))).collect();
-        assert!(differing.is_empty(), "the files after {command} {line:?}, old and new: {differing:?}");
-        new
-    }
-}

@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { privateStateDir } from './turn-state.mjs';
 
 const FILE = 'store-writes.jsonl';
-const VERBS = ['scripts/t.mjs', 'scripts/cap.mjs', 'scripts/rem.mjs', 'scripts/index-tickets.mjs', 'hooks/commit-stamp.mjs', 'hooks/legacy/commit-stamp.mjs'];
+const VERBS = ['scripts/t.mjs', 'scripts/cap.mjs','scripts/index-tickets.mjs', 'hooks/commit-stamp.mjs', 'hooks/legacy/commit-stamp.mjs'];
 const KEPT_MS = 60 * 60 * 1000;
 const MAX_BYTES = 1 << 20;
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The bare-name shims in bin/ (q, t, cap, code-graph, builds, ...) run the published runtime's copy of their
-// script, never the checkout's, so a kit writer's half-finished edit never answers another session (KIT-T1633).
+// The bare-name shims in bin/ that still name a script (q, t, cap, code-graph, builds, ...) run the published runtime's copy of it,
+//never the checkout's, so a kit writer's half-finished edit never answers another session (KIT-T1633).
 // Each shim pair is copied into a stub kit whose sibling script prints "live" beside a stub runtime whose copy
 // prints "runtime"; both paths hold a space. Cases, through sh, cmd.exe and a bare name in PowerShell:
 //   runtime published           -> the runtime copy runs, arguments intact, exit code forwarded
@@ -91,10 +91,14 @@ if (spawnSync('sh', ['-c', 'exit 0']).status === 0) LAUNCHERS.push({ label: 'sh'
 if (IS_WIN) LAUNCHERS.push({ label: 'cmd.exe', launch: guarded(viaCmd) }, { label: 'PowerShell bare name', launch: guarded(viaPowerShell) });
 
 test('at least one launcher is runnable here', () => assert.ok(LAUNCHERS.length > 0));
-test('every shim in bin/ has a .cmd twin naming the same script', () => {
+test('every shim in bin/ has a .cmd twin naming the same script, or the same command of the kit program', () => {
   assert.ok(shims.length > 0, 'no shims found');
-  for (const { name, script, cmdScript } of shims) {
-    assert.ok(script, `${name}: no "script=<path>" line`);
+  for (const { name, sh, cmd, script, cmdScript } of shims) {
+    if (!script) {
+      // How these start: rust/crates/kit-api/tests/launchers.rs.
+      assert.ok(sh.includes(`exec "$program" ${name} "$@"`) && cmd.includes(`"%kit_program%" ${name} %*`) && !cmdScript, `${name}: neither a "script=<path>" line nor its command of the kit program`);
+      continue;
+    }
     assert.equal(cmdScript && cmdScript.replaceAll('\\', '/'), script, `${name}.cmd names another script`);
   }
 });

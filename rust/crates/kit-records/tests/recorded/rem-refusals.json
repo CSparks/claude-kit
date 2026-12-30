@@ -1,0 +1,254 @@
+[
+  {
+    "line": [
+      "add",
+      "one"
+    ],
+    "code": 0,
+    "stdout": "reminder REM-001 -> repo/reminders/REM-001-one.md (every 7d; first nag in 7d)\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-one.md",
+        "---\nid: REM-001\ntitle: one\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [],
+    "code": 1,
+    "stdout": "",
+    "stderr": "rem: usage: rem <add|list|done|snooze|disable|enable> ... [--project <name>]\n",
+    "files": [
+      [
+        "REM-001-one.md",
+        "---\nid: REM-001\ntitle: one\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "throw"
+    ],
+    "code": 1,
+    "stdout": "",
+    "stderr": "rem: unknown verb 'throw'. usage: rem <add|list|done|snooze|disable|enable> ... [--project <name>]\n",
+    "files": [
+      [
+        "REM-001-one.md",
+        "---\nid: REM-001\ntitle: one\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "--project",
+      "nowhere",
+      "list"
+    ],
+    "code": 1,
+    "stdout": "",
+    "stderr": "rem: --project \"nowhere\" matches no registered project. Known: other-project\n",
+    "files": [
+      [
+        "REM-001-one.md",
+        "---\nid: REM-001\ntitle: one\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "add"
+    ],
+    "code": 1,
+    "stdout": "",
+    "stderr": "rem: add: a non-empty \"<title>\" is required (rem add \"<title>\" --every <days>).\n",
+    "files": [
+      [
+        "REM-001-one.md",
+        "---\nid: REM-001\ntitle: one\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "add",
+      " "
+    ],
+    "code": 1,
+    "stdout": "",
+    "stderr": "rem: add: a non-empty \"<title>\" is required (rem add \"<title>\" --every <days>).\n",
+    "files": [
+      [
+        "REM-001-one.md",
+        "---\nid: REM-001\ntitle: one\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "add",
+      "x",
+      "--every",
+      "0"
+    ],
+    "code": 1,
+    "stdout": "",
+    "stderr": "rem: add: --every must be a positive integer (got \"0\").\n",
+    "files": [
+      [
+        "REM-001-one.md",
+        "---\nid: REM-001\ntitle: one\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "add",
+      "x",
+      "--every",
+      "often"
+    ],
+    "code": 1,
+    "stdout": "",
+    "stderr": "rem: add: --every must be a positive integer (got \"often\").\n",
+    "files": [
+      [
+        "REM-001-one.md",
+        "---\nid: REM-001\ntitle: one\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "done"
+    ],
+    "code": 1,
+    "stdout": "",
+    "stderr": "rem: done: a reminder id is required (rem done REM-001).\n",
+    "files": [
+      [
+        "REM-001-one.md",
+        "---\nid: REM-001\ntitle: one\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "done",
+      "REM-009"
+    ],
+    "code": 1,
+    "stdout": "",
+    "stderr": "rem: unknown reminder 'REM-009' — no file under .ai/reminders/ carries it (ids are minted by 'rem add', never guessed).\n",
+    "files": [
+      [
+        "REM-001-one.md",
+        "---\nid: REM-001\ntitle: one\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "snooze"
+    ],
+    "code": 1,
+    "stdout": "",
+    "stderr": "rem: snooze: a reminder id is required (rem snooze REM-001 3).\n",
+    "files": [
+      [
+        "REM-001-one.md",
+        "---\nid: REM-001\ntitle: one\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "snooze",
+      "REM-001"
+    ],
+    "code": 1,
+    "stdout": "",
+    "stderr": "rem: snooze: <days> must be a positive integer (got \"undefined\").\n",
+    "files": [
+      [
+        "REM-001-one.md",
+        "---\nid: REM-001\ntitle: one\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "snooze",
+      "REM-001",
+      "-2"
+    ],
+    "code": 1,
+    "stdout": "",
+    "stderr": "rem: snooze: <days> must be a positive integer (got \"-2\").\n",
+    "files": [
+      [
+        "REM-001-one.md",
+        "---\nid: REM-001\ntitle: one\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "enable"
+    ],
+    "code": 1,
+    "stdout": "",
+    "stderr": "rem: enable: a reminder id is required.\n",
+    "files": [
+      [
+        "REM-001-one.md",
+        "---\nid: REM-001\ntitle: one\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "disable",
+      "none"
+    ],
+    "code": 1,
+    "stdout": "",
+    "stderr": "rem: unknown reminder 'none' — no file under .ai/reminders/ carries it (ids are minted by 'rem add', never guessed).\n",
+    "files": [
+      [
+        "REM-001-one.md",
+        "---\nid: REM-001\ntitle: one\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "list"
+    ],
+    "code": 1,
+    "stdout": "",
+    "stderr": "rem: no .ai/ found above <dir>\\none — pass --project <name> or run init-project.mjs first.\n",
+    "files": [
+      [
+        "REM-001-one.md",
+        "---\nid: REM-001\ntitle: one\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "add",
+      "--help"
+    ],
+    "code": 0,
+    "stdout": "usage: rem <add|list|done|snooze|disable|enable> ... [--project <name>]\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-one.md",
+        "---\nid: REM-001\ntitle: one\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  }
+]

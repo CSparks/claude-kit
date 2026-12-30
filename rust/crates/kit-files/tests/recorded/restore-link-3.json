@@ -1,0 +1,9 @@
+[
+  {
+    "line": "restore-tree old a/sub",
+    "code": 1,
+    "stdout": "",
+    "stderr": "restore-tree: <dir>/repo/a/sub is a link: name the real directory\n",
+    "files": "03553616da8bed3fc485cd7bc73dad401080c85e"
+  }
+]

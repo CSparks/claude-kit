@@ -64,7 +64,6 @@ for (const [script, expect] of [
   ['cap.mjs', /^usage: cap /],
   ['t.mjs', /^usage: t /],
   ['q.mjs', /^usage: q\.mjs /],
-  ['rem.mjs', /^usage: rem /],
   ['code-graph.mjs', /^usage: code-graph /],
 ]) {
   for (const flag of ['--help', '-h']) {

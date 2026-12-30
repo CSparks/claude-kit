@@ -1,0 +1,9 @@
+[
+  {
+    "line": "restore-tree --back a",
+    "code": 1,
+    "stdout": "",
+    "stderr": "restore-tree: refused, nothing changed: no commit holds the bytes of 2 file(s), so the restore would destroy them:\n  a/old.rs  (a staged change no commit holds would be discarded)\n  a/shared.rs  (a staged change no commit holds would be discarded)\n  Commit them (or move them out of a), then run it again.\n",
+    "files": "0f04a6b161a06d4848bf8e9b120cdecc9c5393a8"
+  }
+]

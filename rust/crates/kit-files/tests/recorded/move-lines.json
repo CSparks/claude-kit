@@ -1,0 +1,107 @@
+[
+  {
+    "line": "move-lines big.cpp 3-5,8=sub/part.cpp 10=tail.cpp",
+    "code": 0,
+    "stdout": "move-lines: moved 5 lines verbatim\n  <dir>/repo/big.cpp: 10 -> 5 lines\n  <dir>/repo/sub/part.cpp: 0 -> 4 lines (created)\n  <dir>/repo/tail.cpp: 0 -> 1 lines (created)\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (10 lines)\n",
+    "stderr": "",
+    "files": "b745f50c3a7a7ee98f98f52b9243574c848b075f"
+  },
+  {
+    "line": "move-lines {dir}/repo/big.cpp 5,1-2=sub/deep/more.cpp",
+    "code": 0,
+    "stdout": "move-lines: moved 3 lines verbatim\n  <dir>/repo/big.cpp: 5 -> 2 lines\n  <dir>/repo/sub/deep/more.cpp: 0 -> 3 lines (created)\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (5 lines)\n",
+    "stderr": "",
+    "files": "57f5625db0d88e2ac3f7ea2201d59aa96b3c7f3e"
+  },
+  {
+    "line": "move-lines all.cpp 1-2=all-part.cpp",
+    "code": 0,
+    "stdout": "move-lines: moved 2 lines verbatim\n  <dir>/repo/all.cpp: 2 -> 0 lines\n  <dir>/repo/all-part.cpp: 0 -> 2 lines (created)\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (2 lines)\n  <dir>/repo/all.cpp is now empty and left in place: remove it through the normal, guarded route (q gates source)\n",
+    "stderr": "",
+    "files": "6a4c573fb0c3ec99a8f4de7b4e0fe3c2b8411882"
+  },
+  {
+    "line": "move-lines keep.cpp 1-2=tail.cpp",
+    "code": 1,
+    "stdout": "",
+    "stderr": "move-lines: refused, nothing written: <dir>/repo/tail.cpp exists: pass --append to add the lines at its end\n",
+    "files": "6a4c573fb0c3ec99a8f4de7b4e0fe3c2b8411882"
+  },
+  {
+    "line": "move-lines --append keep.cpp 1-2=tail.cpp",
+    "code": 0,
+    "stdout": "move-lines: moved 2 lines verbatim\n  <dir>/repo/keep.cpp: 6 -> 4 lines\n  <dir>/repo/tail.cpp: 1 -> 3 lines (appended)\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (6 lines)\n",
+    "stderr": "",
+    "files": "4c1fd4e62b52e3158c8e2d025677f671ec164497"
+  },
+  {
+    "line": "move-lines keep.cpp 2=crlf.cpp --append",
+    "code": 0,
+    "stdout": "move-lines: moved 1 lines verbatim\n  <dir>/repo/keep.cpp: 4 -> 3 lines\n  <dir>/repo/crlf.cpp: 4 -> 5 lines (appended)\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (4 lines)\n",
+    "stderr": "",
+    "files": "21a4d784c9e2d34b36ecc0768e401b05a2ab1026"
+  },
+  {
+    "line": "move-lines --dry-run keep.cpp 1-2=dry.cpp",
+    "code": 0,
+    "stdout": "move-lines (dry run, nothing written)\n  <dir>/repo/keep.cpp: 3 -> 1 lines\n  <dir>/repo/dry.cpp: 0 -> 2 lines (created)\n",
+    "stderr": "",
+    "files": "21a4d784c9e2d34b36ecc0768e401b05a2ab1026"
+  },
+  {
+    "line": "move-lines --dry-run keep.cpp 1=tail.cpp",
+    "code": 1,
+    "stdout": "",
+    "stderr": "move-lines: refused, nothing written: <dir>/repo/tail.cpp exists: pass --append to add the lines at its end\n",
+    "files": "21a4d784c9e2d34b36ecc0768e401b05a2ab1026"
+  },
+  {
+    "line": "move-lines crlf.cpp 2-3=crlf-out.cpp",
+    "code": 0,
+    "stdout": "move-lines: moved 2 lines verbatim\n  <dir>/repo/crlf.cpp: 5 -> 3 lines\n  <dir>/repo/crlf-out.cpp: 0 -> 2 lines (created)\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (5 lines)\n",
+    "stderr": "",
+    "files": "2090b4d2626b000fcf84ef1594f1f82e0ef59c08"
+  },
+  {
+    "line": "move-lines no-break.cpp 2=broken-out.cpp",
+    "code": 0,
+    "stdout": "move-lines: moved 1 lines verbatim\n  <dir>/repo/no-break.cpp: 3 -> 2 lines\n  <dir>/repo/broken-out.cpp: 0 -> 1 lines (created)\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (3 lines)\n",
+    "stderr": "",
+    "files": "ec7aa45d0bf414136eca3561e5760951f13249d6"
+  },
+  {
+    "line": "move-lines mixed.cpp 1,3-4=mixed-out.cpp",
+    "code": 0,
+    "stdout": "move-lines: moved 3 lines verbatim\n  <dir>/repo/mixed.cpp: 5 -> 2 lines\n  <dir>/repo/mixed-out.cpp: 0 -> 3 lines (created)\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (5 lines)\n",
+    "stderr": "",
+    "files": "cbd7c4b3a4916992bcd645d7c928f6dff5277e9a"
+  },
+  {
+    "line": "move-lines huge.cpp 1-650=huge-out.cpp",
+    "code": 1,
+    "stdout": "",
+    "stderr": "move-lines: refused, nothing written: <dir>/repo/huge-out.cpp would be 650 lines, over the hard limit: split it finer\n",
+    "files": "cbd7c4b3a4916992bcd645d7c928f6dff5277e9a"
+  },
+  {
+    "line": "move-lines huge.cpp 1-350=huge-a.cpp 351-700=huge-b.cpp",
+    "code": 0,
+    "stdout": "move-lines: moved 700 lines verbatim\n  <dir>/repo/huge.cpp: 700 -> 0 lines\n  <dir>/repo/huge-a.cpp: 0 -> 350 lines (created)\n  <dir>/repo/huge-b.cpp: 0 -> 350 lines (created)\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (700 lines)\n  <dir>/repo/huge.cpp is now empty and left in place: remove it through the normal, guarded route (q gates source)\n",
+    "stderr": "",
+    "files": "9801c1953f4517a9e9dc742d2344fa09c2e01e5f"
+  },
+  {
+    "line": "move-lines [odd] name.cpp 2=odd-out.cpp",
+    "code": 0,
+    "stdout": "move-lines: moved 1 lines verbatim\n  <dir>/repo/[odd] name.cpp: 3 -> 2 lines\n  <dir>/repo/odd-out.cpp: 0 -> 1 lines (created)\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (3 lines)\n",
+    "stderr": "",
+    "files": "cf5938b45c6248cff6d6defa50a269a1ce03576f"
+  },
+  {
+    "line": "move-lines ünï.cpp 1=ünï-out.cpp",
+    "code": 0,
+    "stdout": "move-lines: moved 1 lines verbatim\n  <dir>/repo/ünï.cpp: 2 -> 1 lines\n  <dir>/repo/ünï-out.cpp: 0 -> 1 lines (created)\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (2 lines)\n",
+    "stderr": "",
+    "files": "47fe4d3b1f7f33b5653b20fcf4048e9c18d948fc"
+  }
+]

@@ -63,7 +63,7 @@ const SETTERS: &[&str] = &[
 const PWSH_SETTERS: &[&str] = &["new-item", "new-variable", "ni", "nv", "set", "set-item", "set-variable", "si", "sv"];
 /// The kit's scripts that run no command their caller gives.
 const TRUSTED_SCRIPTS: &[&str] = &[
-    "scripts/broker/build-status.mjs", "scripts/cap.mjs", "scripts/gate-strictness.mjs", "scripts/q.mjs", "scripts/rem.mjs", "scripts/t.mjs",
+    "scripts/broker/build-status.mjs", "scripts/cap.mjs", "scripts/gate-strictness.mjs", "scripts/q.mjs", "scripts/t.mjs",
 ];
 /// Node's own options a trusted call may carry: none loads other code.
 const NODE_OPTIONS: &[&str] = &["--no-warnings", "--test", "--version", "-v"];

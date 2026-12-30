@@ -1,0 +1,179 @@
+[
+  {
+    "line": [
+      "list",
+      "--all"
+    ],
+    "code": 0,
+    "stdout": "  REM-001  [DUE 3d overdue]  every 7d  —  overdue\n  REM-002  [snoozed→<today+2>]  every 7d  —  REM-002\n  REM-006  [DUE 2d overdue]  every 7d  —  put off before\n  REM-003  [DUE today]  every 7d  —  by its file name\n  REM-007  [in 7d]  every 7d  —  later\n  REM-005  [no last_done]  every 7d  —  never done\n  REM-004  [disabled]  every 3d  —  muted\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-a.md",
+        "---\nid: REM-001\ntitle: \"overdue\"\nevery_days: 7\nlast_done: <today-10>\nenabled: true\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-002-b.md",
+        "---\nid: REM-002\nevery_days: 7\nlast_done: <today-10>\nsnooze_until: <today+2>\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-003-c.md",
+        "---\ntitle: by its file name\nlast_done: <today-7>\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-004-d.md",
+        "---\nid: REM-004\ntitle: muted\nevery_days: 3\nlast_done: <today-30>\nenabled: No\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-005-e.md",
+        "---\nid: REM-005\ntitle: never done\nevery_days: x\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-006-f.md",
+        "---\nid: REM-006\ntitle: put off before\nevery_days: 7\nlast_done: <today-9>\nsnooze_until: <today-1>\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-007-g.md",
+        "---\nid: REM-007\ntitle: later\nevery_days: 7\nlast_done: <today+0>\nsnooze_until: <today+2>\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "_TEMPLATE.md",
+        "---\nid: REM-000\ntitle: no reminder\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "done",
+      "REM-005"
+    ],
+    "code": 0,
+    "stdout": "REM-005 done — last_done = <today+0>.\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-a.md",
+        "---\nid: REM-001\ntitle: \"overdue\"\nevery_days: 7\nlast_done: <today-10>\nenabled: true\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-002-b.md",
+        "---\nid: REM-002\nevery_days: 7\nlast_done: <today-10>\nsnooze_until: <today+2>\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-003-c.md",
+        "---\ntitle: by its file name\nlast_done: <today-7>\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-004-d.md",
+        "---\nid: REM-004\ntitle: muted\nevery_days: 3\nlast_done: <today-30>\nenabled: No\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-005-e.md",
+        "---\nid: REM-005\ntitle: never done\nevery_days: x\nlast_done: <today+0>\nsnooze_until: \nupdated: <today+0> <time>\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n- [<today+0> <time>] (done)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-006-f.md",
+        "---\nid: REM-006\ntitle: put off before\nevery_days: 7\nlast_done: <today-9>\nsnooze_until: <today-1>\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-007-g.md",
+        "---\nid: REM-007\ntitle: later\nevery_days: 7\nlast_done: <today+0>\nsnooze_until: <today+2>\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "_TEMPLATE.md",
+        "---\nid: REM-000\ntitle: no reminder\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "snooze",
+      "REM-003",
+      "1"
+    ],
+    "code": 0,
+    "stdout": "REM-003 snoozed 1d — snooze_until = <today+1> (last_done unchanged).\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-a.md",
+        "---\nid: REM-001\ntitle: \"overdue\"\nevery_days: 7\nlast_done: <today-10>\nenabled: true\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-002-b.md",
+        "---\nid: REM-002\nevery_days: 7\nlast_done: <today-10>\nsnooze_until: <today+2>\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-003-c.md",
+        "---\ntitle: by its file name\nlast_done: <today-7>\nsnooze_until: <today+1>\nupdated: <today+0> <time>\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n- [<today+0> <time>] (snoozed 1d)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-004-d.md",
+        "---\nid: REM-004\ntitle: muted\nevery_days: 3\nlast_done: <today-30>\nenabled: No\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-005-e.md",
+        "---\nid: REM-005\ntitle: never done\nevery_days: x\nlast_done: <today+0>\nsnooze_until: \nupdated: <today+0> <time>\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n- [<today+0> <time>] (done)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-006-f.md",
+        "---\nid: REM-006\ntitle: put off before\nevery_days: 7\nlast_done: <today-9>\nsnooze_until: <today-1>\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-007-g.md",
+        "---\nid: REM-007\ntitle: later\nevery_days: 7\nlast_done: <today+0>\nsnooze_until: <today+2>\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "_TEMPLATE.md",
+        "---\nid: REM-000\ntitle: no reminder\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "add",
+      "the next one"
+    ],
+    "code": 0,
+    "stdout": "reminder REM-008 -> repo/reminders/REM-008-the-next-one.md (every 7d; first nag in 7d)\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-a.md",
+        "---\nid: REM-001\ntitle: \"overdue\"\nevery_days: 7\nlast_done: <today-10>\nenabled: true\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-002-b.md",
+        "---\nid: REM-002\nevery_days: 7\nlast_done: <today-10>\nsnooze_until: <today+2>\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-003-c.md",
+        "---\ntitle: by its file name\nlast_done: <today-7>\nsnooze_until: <today+1>\nupdated: <today+0> <time>\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n- [<today+0> <time>] (snoozed 1d)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-004-d.md",
+        "---\nid: REM-004\ntitle: muted\nevery_days: 3\nlast_done: <today-30>\nenabled: No\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-005-e.md",
+        "---\nid: REM-005\ntitle: never done\nevery_days: x\nlast_done: <today+0>\nsnooze_until: \nupdated: <today+0> <time>\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n- [<today+0> <time>] (done)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-006-f.md",
+        "---\nid: REM-006\ntitle: put off before\nevery_days: 7\nlast_done: <today-9>\nsnooze_until: <today-1>\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-007-g.md",
+        "---\nid: REM-007\ntitle: later\nevery_days: 7\nlast_done: <today+0>\nsnooze_until: <today+2>\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ],
+      [
+        "REM-008-the-next-one.md",
+        "---\nid: REM-008\ntitle: the next one\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "_TEMPLATE.md",
+        "---\nid: REM-000\ntitle: no reminder\n---\n\n## Runbook\n\n## History\n- [2026-01-01 <time>] (created)\n\n## After\nmore\n"
+      ]
+    ]
+  }
+]

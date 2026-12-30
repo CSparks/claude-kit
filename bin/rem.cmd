@@ -1,13 +1,11 @@
 @echo off
-rem Runs the published kit runtime's program, or its copy of the script when it holds none (KIT-T2574); CLAUDE_KIT_LIVE=1 runs this checkout's script (KIT-T1633).
+rem Runs the published kit runtime's program (KIT-T2574); CLAUDE_KIT_LIVE=1 runs the one built in this checkout (KIT-T1633).
 setlocal
-set "kit_script=scripts\rem.mjs"
-set "kit_target=%~dp0..\%kit_script%"
 set "kit_home=%CLAUDE_HOME%"
 if not defined kit_home set "kit_home=%USERPROFILE%\.claude"
 set "kit_runtime=%CLAUDE_KIT_RUNTIME%"
 if not defined kit_runtime set "kit_runtime=%kit_home%\claude-kit-runtime"
-if not "%CLAUDE_KIT_LIVE%"=="1" if exist "%kit_runtime%\current\%kit_script%" set "kit_target=%kit_runtime%\current\%kit_script%"
-set "kit_run=node "%kit_target%""
-if not "%CLAUDE_KIT_LIVE%"=="1" if exist "%kit_runtime%\current\rust\crates\kit-records\src\rem.rs" if exist "%kit_runtime%\current\bin\kit.exe" set "kit_run="%kit_runtime%\current\bin\kit.exe" rem"
-%kit_run% %*
+set "kit_program=%kit_runtime%\current\bin\kit.exe"
+if "%CLAUDE_KIT_LIVE%"=="1" set "kit_program=%~dp0..\rust\target\debug\kit.exe"
+if not exist "%kit_program%" echo rem: no kit program at "%kit_program%": publish the kit (npm run publish:runtime), or for CLAUDE_KIT_LIVE=1 run cargo build -p kit-api in rust/>&2& exit /b 1
+"%kit_program%" rem %*

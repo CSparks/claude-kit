@@ -1,0 +1,72 @@
+[
+  {
+    "line": "restore-tree old a",
+    "code": 0,
+    "stdout": "restore-tree: a at 671a297465: 3 written, 3 removed, 0 left (untracked, in no commit)\n  return them with: restore-tree --back a\n",
+    "stderr": "",
+    "files": "b3a22ab5fb5fc35508197772fb92a331b159ff81"
+  },
+  {
+    "line": "restore-tree old a",
+    "code": 0,
+    "stdout": "restore-tree: a at 671a297465: 0 written, 0 removed, 0 left (untracked, in no commit)\n  return them with: restore-tree --back a\n",
+    "stderr": "",
+    "files": "b3a22ab5fb5fc35508197772fb92a331b159ff81"
+  },
+  {
+    "line": "restore-tree --back a",
+    "code": 0,
+    "stdout": "restore-tree: a back at HEAD: 4 written, 2 removed, 0 left (untracked, in no commit)\n",
+    "stderr": "",
+    "files": "42a5bb1e9765b175cedbe36931936ac6f4d2d4be"
+  },
+  {
+    "line": "restore-tree --dry-run old a b",
+    "code": 0,
+    "stdout": "restore-tree (dry run, nothing changed): a, b at 671a297465: 3 written, 3 removed, 0 left (untracked, in no commit)\n  write a/old.rs\n  write a/shared.rs\n  write a/sub/gone.rs\n  remove a/large.txt\n  remove a/sub/new.rs\n  remove a/sub/two words.rs\n",
+    "stderr": "",
+    "files": "42a5bb1e9765b175cedbe36931936ac6f4d2d4be"
+  },
+  {
+    "line": "restore-tree old a/sub b/",
+    "code": 0,
+    "stdout": "restore-tree: a/sub, b at 671a297465: 1 written, 2 removed, 0 left (untracked, in no commit)\n  return them with: restore-tree --back a/sub b/\n",
+    "stderr": "",
+    "files": "0d004b2e2dbf8a31aad4e68b76b717a7108c77c0"
+  },
+  {
+    "line": "restore-tree HEAD a",
+    "code": 0,
+    "stdout": "restore-tree: a at e6d13e01ee: 2 written, 1 removed, 0 left (untracked, in no commit)\n  return them with: restore-tree --back a\n",
+    "stderr": "",
+    "files": "42a5bb1e9765b175cedbe36931936ac6f4d2d4be"
+  },
+  {
+    "line": "restore-tree old none",
+    "code": 0,
+    "stdout": "restore-tree: none at 671a297465: 0 written, 0 removed, 0 left (untracked, in no commit)\n  return them with: restore-tree --back none\n",
+    "stderr": "",
+    "files": "42a5bb1e9765b175cedbe36931936ac6f4d2d4be"
+  },
+  {
+    "line": "restore-tree --back a b",
+    "code": 0,
+    "stdout": "restore-tree: a, b back at HEAD: 0 written, 0 removed, 0 left (untracked, in no commit)\n",
+    "stderr": "",
+    "files": "42a5bb1e9765b175cedbe36931936ac6f4d2d4be"
+  },
+  {
+    "line": "restore-tree old sub",
+    "code": 0,
+    "stdout": "restore-tree: a/sub at 671a297465: 1 written, 2 removed, 0 left (untracked, in no commit)\n  return them with: restore-tree --back sub\n",
+    "stderr": "",
+    "files": "0d004b2e2dbf8a31aad4e68b76b717a7108c77c0"
+  },
+  {
+    "line": "restore-tree --back a",
+    "code": 0,
+    "stdout": "restore-tree: a back at HEAD: 2 written, 1 removed, 0 left (untracked, in no commit)\n",
+    "stderr": "",
+    "files": "42a5bb1e9765b175cedbe36931936ac6f4d2d4be"
+  }
+]

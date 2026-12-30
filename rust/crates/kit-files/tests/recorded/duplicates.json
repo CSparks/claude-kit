@@ -1,0 +1,30 @@
+[
+  {
+    "line": "duplicates ",
+    "code": 2,
+    "stdout": "",
+    "stderr": "usage: duplicates <folder>\n",
+    "files": "c0e1b33d9122e929425e62a4cc3293da2bf68ead"
+  },
+  {
+    "line": "duplicates src more",
+    "code": 2,
+    "stdout": "",
+    "stderr": "usage: duplicates <folder>\n",
+    "files": "c0e1b33d9122e929425e62a4cc3293da2bf68ead"
+  },
+  {
+    "line": "duplicates --help",
+    "code": 2,
+    "stdout": "",
+    "stderr": "usage: duplicates <folder>\n",
+    "files": "c0e1b33d9122e929425e62a4cc3293da2bf68ead"
+  },
+  {
+    "line": "duplicates none",
+    "code": 2,
+    "stdout": "",
+    "stderr": "duplicates: <dir>/repo/none is no folder\n",
+    "files": "c0e1b33d9122e929425e62a4cc3293da2bf68ead"
+  }
+]

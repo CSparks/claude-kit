@@ -1,0 +1,23 @@
+[
+  {
+    "line": "move-lines saved.cpp 1-2=saved-part.cpp",
+    "code": 0,
+    "stdout": "move-lines: moved 2 lines verbatim\n  <dir>/repo/saved.cpp: 5 -> 3 lines\n  <dir>/repo/saved-part.cpp: 0 -> 2 lines (created)\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (5 lines)\n",
+    "stderr": "",
+    "files": "ba441d479e47753df766de7defc30f48e218a955"
+  },
+  {
+    "line": "move-lines saved-part.cpp 1=saved-more.cpp",
+    "code": 0,
+    "stdout": "move-lines: moved 1 lines verbatim\n  <dir>/repo/saved-part.cpp: 2 -> 1 lines\n  <dir>/repo/saved-more.cpp: 0 -> 1 lines (created)\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (2 lines)\n",
+    "stderr": "",
+    "files": "ee612d4f468fc0e9903f75d89839d3b41e7c01ce"
+  },
+  {
+    "line": "move-lines changed.cpp 1=changed-part.cpp",
+    "code": 1,
+    "stdout": "",
+    "stderr": "move-lines: refused, nothing written: <dir>/repo/changed.cpp is neither tracked by git nor a file an Edit or Write tool left as it is: commit it, or save it with Write first\n",
+    "files": "ee612d4f468fc0e9903f75d89839d3b41e7c01ce"
+  }
+]

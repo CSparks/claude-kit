@@ -1,0 +1,23 @@
+[
+  {
+    "line": "move-lines lib.mjs 1=hooks/part.mjs",
+    "code": 1,
+    "stdout": "",
+    "stderr": "move-lines: refused, nothing written: <dir>/repo/hooks/part.mjs is a hook, config or settings file of the kit or the project: change it with Edit or Write\n",
+    "files": "bd5374870b972ec0dab0538e197435a089d2fe87"
+  },
+  {
+    "line": "move-lines hooks/gate.mjs 1=gate-part.mjs",
+    "code": 1,
+    "stdout": "",
+    "stderr": "move-lines: refused, nothing written: <dir>/repo/hooks/gate.mjs is a hook, config or settings file of the kit or the project: change it with Edit or Write\n",
+    "files": "bd5374870b972ec0dab0538e197435a089d2fe87"
+  },
+  {
+    "line": "move-lines lib.mjs 1=lib-part.mjs",
+    "code": 0,
+    "stdout": "move-lines: moved 1 lines verbatim\n  <dir>/repo/lib.mjs: 4 -> 3 lines\n  <dir>/repo/lib-part.mjs: 0 -> 1 lines (created)\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (4 lines)\n",
+    "stderr": "",
+    "files": "8f7b5e9d3f54e561f36fb78662081a016724134f"
+  }
+]

@@ -1,0 +1,484 @@
+[
+  {
+    "line": [
+      "list"
+    ],
+    "code": 0,
+    "stdout": "no enabled reminders (try --all).\n",
+    "stderr": "",
+    "files": []
+  },
+  {
+    "line": [
+      "list",
+      "--all"
+    ],
+    "code": 0,
+    "stdout": "no reminders.\n",
+    "stderr": "",
+    "files": []
+  },
+  {
+    "line": [
+      "add",
+      "Cut a weekly release",
+      "--every",
+      "7",
+      "--runbook",
+      "gh workflow run release.yml"
+    ],
+    "code": 0,
+    "stdout": "reminder REM-001 -> repo/reminders/REM-001-cut-a-weekly-release.md (every 7d; first nag in 7d)\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-cut-a-weekly-release.md",
+        "---\nid: REM-001\ntitle: Cut a weekly release\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ngh workflow run release.yml\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "add",
+      "Wärme",
+      "the",
+      "cache!",
+      "--every=30"
+    ],
+    "code": 0,
+    "stdout": "reminder REM-002 -> repo/reminders/REM-002-w-rme-the-cache.md (every 30d; first nag in 30d)\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-cut-a-weekly-release.md",
+        "---\nid: REM-001\ntitle: Cut a weekly release\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ngh workflow run release.yml\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-002-w-rme-the-cache.md",
+        "---\nid: REM-002\ntitle: Wärme the cache!\nevery_days: 30\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "-e",
+      "2"
+    ],
+    "code": 1,
+    "stdout": "",
+    "stderr": "rem: unknown verb '-e'. usage: rem <add|list|done|snooze|disable|enable> ... [--project <name>]\n",
+    "files": [
+      [
+        "REM-001-cut-a-weekly-release.md",
+        "---\nid: REM-001\ntitle: Cut a weekly release\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ngh workflow run release.yml\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-002-w-rme-the-cache.md",
+        "---\nid: REM-002\ntitle: Wärme the cache!\nevery_days: 30\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "add",
+      "-e",
+      "2",
+      "!!",
+      "-r",
+      "two\nlines"
+    ],
+    "code": 0,
+    "stdout": "reminder REM-003 -> repo/reminders/REM-003-reminder.md (every 2d; first nag in 2d)\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-cut-a-weekly-release.md",
+        "---\nid: REM-001\ntitle: Cut a weekly release\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ngh workflow run release.yml\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-002-w-rme-the-cache.md",
+        "---\nid: REM-002\ntitle: Wärme the cache!\nevery_days: 30\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-003-reminder.md",
+        "---\nid: REM-003\ntitle: !!\nevery_days: 2\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ntwo\nlines\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "add",
+      "A title that is far longer than the forty-eight letters a file name takes",
+      "--every"
+    ],
+    "code": 0,
+    "stdout": "reminder REM-004 -> repo/reminders/REM-004-a-title-that-is-far-longer-than-the-forty-eight-.md (every 7d; first nag in 7d)\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-cut-a-weekly-release.md",
+        "---\nid: REM-001\ntitle: Cut a weekly release\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ngh workflow run release.yml\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-002-w-rme-the-cache.md",
+        "---\nid: REM-002\ntitle: Wärme the cache!\nevery_days: 30\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-003-reminder.md",
+        "---\nid: REM-003\ntitle: !!\nevery_days: 2\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ntwo\nlines\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-004-a-title-that-is-far-longer-than-the-forty-eight-.md",
+        "---\nid: REM-004\ntitle: A title that is far longer than the forty-eight letters a file name takes\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "list"
+    ],
+    "code": 0,
+    "stdout": "  REM-003  [in 2d]  every 2d  —  !!\n  REM-001  [in 7d]  every 7d  —  Cut a weekly release\n  REM-004  [in 7d]  every 7d  —  A title that is far longer than the forty-eight letters a file name takes\n  REM-002  [in 30d]  every 30d  —  Wärme the cache!\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-cut-a-weekly-release.md",
+        "---\nid: REM-001\ntitle: Cut a weekly release\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ngh workflow run release.yml\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-002-w-rme-the-cache.md",
+        "---\nid: REM-002\ntitle: Wärme the cache!\nevery_days: 30\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-003-reminder.md",
+        "---\nid: REM-003\ntitle: !!\nevery_days: 2\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ntwo\nlines\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-004-a-title-that-is-far-longer-than-the-forty-eight-.md",
+        "---\nid: REM-004\ntitle: A title that is far longer than the forty-eight letters a file name takes\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "done",
+      "REM-001"
+    ],
+    "code": 0,
+    "stdout": "REM-001 done — last_done = <today+0>.\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-cut-a-weekly-release.md",
+        "---\nid: REM-001\ntitle: Cut a weekly release\nevery_days: 7\nlast_done: <today+0>\nsnooze_until: \nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ngh workflow run release.yml\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (done)\n"
+      ],
+      [
+        "REM-002-w-rme-the-cache.md",
+        "---\nid: REM-002\ntitle: Wärme the cache!\nevery_days: 30\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-003-reminder.md",
+        "---\nid: REM-003\ntitle: !!\nevery_days: 2\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ntwo\nlines\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-004-a-title-that-is-far-longer-than-the-forty-eight-.md",
+        "---\nid: REM-004\ntitle: A title that is far longer than the forty-eight letters a file name takes\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "done",
+      "rem-001"
+    ],
+    "code": 0,
+    "stdout": "REM-001 done — last_done = <today+0>.\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-cut-a-weekly-release.md",
+        "---\nid: REM-001\ntitle: Cut a weekly release\nevery_days: 7\nlast_done: <today+0>\nsnooze_until: \nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ngh workflow run release.yml\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (done)\n- [<today+0> <time>] (done)\n"
+      ],
+      [
+        "REM-002-w-rme-the-cache.md",
+        "---\nid: REM-002\ntitle: Wärme the cache!\nevery_days: 30\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-003-reminder.md",
+        "---\nid: REM-003\ntitle: !!\nevery_days: 2\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ntwo\nlines\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-004-a-title-that-is-far-longer-than-the-forty-eight-.md",
+        "---\nid: REM-004\ntitle: A title that is far longer than the forty-eight letters a file name takes\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "snooze",
+      "REM-002",
+      "3"
+    ],
+    "code": 0,
+    "stdout": "REM-002 snoozed 3d — snooze_until = <today+3> (last_done unchanged).\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-cut-a-weekly-release.md",
+        "---\nid: REM-001\ntitle: Cut a weekly release\nevery_days: 7\nlast_done: <today+0>\nsnooze_until: \nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ngh workflow run release.yml\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (done)\n- [<today+0> <time>] (done)\n"
+      ],
+      [
+        "REM-002-w-rme-the-cache.md",
+        "---\nid: REM-002\ntitle: Wärme the cache!\nevery_days: 30\nlast_done: <today+0>\nsnooze_until: <today+3>\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (snoozed 3d)\n"
+      ],
+      [
+        "REM-003-reminder.md",
+        "---\nid: REM-003\ntitle: !!\nevery_days: 2\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ntwo\nlines\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-004-a-title-that-is-far-longer-than-the-forty-eight-.md",
+        "---\nid: REM-004\ntitle: A title that is far longer than the forty-eight letters a file name takes\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "snooze",
+      "REM-002",
+      "4 days"
+    ],
+    "code": 0,
+    "stdout": "REM-002 snoozed 4d — snooze_until = <today+4> (last_done unchanged).\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-cut-a-weekly-release.md",
+        "---\nid: REM-001\ntitle: Cut a weekly release\nevery_days: 7\nlast_done: <today+0>\nsnooze_until: \nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ngh workflow run release.yml\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (done)\n- [<today+0> <time>] (done)\n"
+      ],
+      [
+        "REM-002-w-rme-the-cache.md",
+        "---\nid: REM-002\ntitle: Wärme the cache!\nevery_days: 30\nlast_done: <today+0>\nsnooze_until: <today+4>\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (snoozed 3d)\n- [<today+0> <time>] (snoozed 4d)\n"
+      ],
+      [
+        "REM-003-reminder.md",
+        "---\nid: REM-003\ntitle: !!\nevery_days: 2\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ntwo\nlines\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-004-a-title-that-is-far-longer-than-the-forty-eight-.md",
+        "---\nid: REM-004\ntitle: A title that is far longer than the forty-eight letters a file name takes\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "disable",
+      "REM-003"
+    ],
+    "code": 0,
+    "stdout": "REM-003 disabled.\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-cut-a-weekly-release.md",
+        "---\nid: REM-001\ntitle: Cut a weekly release\nevery_days: 7\nlast_done: <today+0>\nsnooze_until: \nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ngh workflow run release.yml\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (done)\n- [<today+0> <time>] (done)\n"
+      ],
+      [
+        "REM-002-w-rme-the-cache.md",
+        "---\nid: REM-002\ntitle: Wärme the cache!\nevery_days: 30\nlast_done: <today+0>\nsnooze_until: <today+4>\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (snoozed 3d)\n- [<today+0> <time>] (snoozed 4d)\n"
+      ],
+      [
+        "REM-003-reminder.md",
+        "---\nid: REM-003\ntitle: !!\nevery_days: 2\nlast_done: <today+0>\nsnooze_until:\nenabled: false\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ntwo\nlines\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (disabled)\n"
+      ],
+      [
+        "REM-004-a-title-that-is-far-longer-than-the-forty-eight-.md",
+        "---\nid: REM-004\ntitle: A title that is far longer than the forty-eight letters a file name takes\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "list"
+    ],
+    "code": 0,
+    "stdout": "  REM-001  [in 7d]  every 7d  —  Cut a weekly release\n  REM-004  [in 7d]  every 7d  —  A title that is far longer than the forty-eight letters a file name takes\n  REM-002  [in 30d]  every 30d  —  Wärme the cache!\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-cut-a-weekly-release.md",
+        "---\nid: REM-001\ntitle: Cut a weekly release\nevery_days: 7\nlast_done: <today+0>\nsnooze_until: \nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ngh workflow run release.yml\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (done)\n- [<today+0> <time>] (done)\n"
+      ],
+      [
+        "REM-002-w-rme-the-cache.md",
+        "---\nid: REM-002\ntitle: Wärme the cache!\nevery_days: 30\nlast_done: <today+0>\nsnooze_until: <today+4>\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (snoozed 3d)\n- [<today+0> <time>] (snoozed 4d)\n"
+      ],
+      [
+        "REM-003-reminder.md",
+        "---\nid: REM-003\ntitle: !!\nevery_days: 2\nlast_done: <today+0>\nsnooze_until:\nenabled: false\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ntwo\nlines\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (disabled)\n"
+      ],
+      [
+        "REM-004-a-title-that-is-far-longer-than-the-forty-eight-.md",
+        "---\nid: REM-004\ntitle: A title that is far longer than the forty-eight letters a file name takes\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "ls",
+      "-a"
+    ],
+    "code": 0,
+    "stdout": "  REM-001  [in 7d]  every 7d  —  Cut a weekly release\n  REM-004  [in 7d]  every 7d  —  A title that is far longer than the forty-eight letters a file name takes\n  REM-002  [in 30d]  every 30d  —  Wärme the cache!\n  REM-003  [disabled]  every 2d  —  !!\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-cut-a-weekly-release.md",
+        "---\nid: REM-001\ntitle: Cut a weekly release\nevery_days: 7\nlast_done: <today+0>\nsnooze_until: \nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ngh workflow run release.yml\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (done)\n- [<today+0> <time>] (done)\n"
+      ],
+      [
+        "REM-002-w-rme-the-cache.md",
+        "---\nid: REM-002\ntitle: Wärme the cache!\nevery_days: 30\nlast_done: <today+0>\nsnooze_until: <today+4>\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (snoozed 3d)\n- [<today+0> <time>] (snoozed 4d)\n"
+      ],
+      [
+        "REM-003-reminder.md",
+        "---\nid: REM-003\ntitle: !!\nevery_days: 2\nlast_done: <today+0>\nsnooze_until:\nenabled: false\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ntwo\nlines\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (disabled)\n"
+      ],
+      [
+        "REM-004-a-title-that-is-far-longer-than-the-forty-eight-.md",
+        "---\nid: REM-004\ntitle: A title that is far longer than the forty-eight letters a file name takes\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "enable",
+      "REM-003"
+    ],
+    "code": 0,
+    "stdout": "REM-003 enabled.\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-cut-a-weekly-release.md",
+        "---\nid: REM-001\ntitle: Cut a weekly release\nevery_days: 7\nlast_done: <today+0>\nsnooze_until: \nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ngh workflow run release.yml\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (done)\n- [<today+0> <time>] (done)\n"
+      ],
+      [
+        "REM-002-w-rme-the-cache.md",
+        "---\nid: REM-002\ntitle: Wärme the cache!\nevery_days: 30\nlast_done: <today+0>\nsnooze_until: <today+4>\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (snoozed 3d)\n- [<today+0> <time>] (snoozed 4d)\n"
+      ],
+      [
+        "REM-003-reminder.md",
+        "---\nid: REM-003\ntitle: !!\nevery_days: 2\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ntwo\nlines\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (disabled)\n- [<today+0> <time>] (enabled)\n"
+      ],
+      [
+        "REM-004-a-title-that-is-far-longer-than-the-forty-eight-.md",
+        "---\nid: REM-004\ntitle: A title that is far longer than the forty-eight letters a file name takes\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "add",
+      "elsewhere",
+      "--project",
+      "oth"
+    ],
+    "code": 0,
+    "stdout": "reminder REM-001 -> other-project/reminders/REM-001-elsewhere.md (every 7d; first nag in 7d)\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-cut-a-weekly-release.md",
+        "---\nid: REM-001\ntitle: Cut a weekly release\nevery_days: 7\nlast_done: <today+0>\nsnooze_until: \nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ngh workflow run release.yml\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (done)\n- [<today+0> <time>] (done)\n"
+      ],
+      [
+        "REM-001-elsewhere.md",
+        "---\nid: REM-001\ntitle: elsewhere\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-002-w-rme-the-cache.md",
+        "---\nid: REM-002\ntitle: Wärme the cache!\nevery_days: 30\nlast_done: <today+0>\nsnooze_until: <today+4>\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (snoozed 3d)\n- [<today+0> <time>] (snoozed 4d)\n"
+      ],
+      [
+        "REM-003-reminder.md",
+        "---\nid: REM-003\ntitle: !!\nevery_days: 2\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ntwo\nlines\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (disabled)\n- [<today+0> <time>] (enabled)\n"
+      ],
+      [
+        "REM-004-a-title-that-is-far-longer-than-the-forty-eight-.md",
+        "---\nid: REM-004\ntitle: A title that is far longer than the forty-eight letters a file name takes\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "add",
+      "elsewhere again",
+      "--project=other-project"
+    ],
+    "code": 0,
+    "stdout": "reminder REM-002 -> other-project/reminders/REM-002-elsewhere-again.md (every 7d; first nag in 7d)\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-cut-a-weekly-release.md",
+        "---\nid: REM-001\ntitle: Cut a weekly release\nevery_days: 7\nlast_done: <today+0>\nsnooze_until: \nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ngh workflow run release.yml\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (done)\n- [<today+0> <time>] (done)\n"
+      ],
+      [
+        "REM-001-elsewhere.md",
+        "---\nid: REM-001\ntitle: elsewhere\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-002-elsewhere-again.md",
+        "---\nid: REM-002\ntitle: elsewhere again\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-002-w-rme-the-cache.md",
+        "---\nid: REM-002\ntitle: Wärme the cache!\nevery_days: 30\nlast_done: <today+0>\nsnooze_until: <today+4>\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (snoozed 3d)\n- [<today+0> <time>] (snoozed 4d)\n"
+      ],
+      [
+        "REM-003-reminder.md",
+        "---\nid: REM-003\ntitle: !!\nevery_days: 2\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ntwo\nlines\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (disabled)\n- [<today+0> <time>] (enabled)\n"
+      ],
+      [
+        "REM-004-a-title-that-is-far-longer-than-the-forty-eight-.md",
+        "---\nid: REM-004\ntitle: A title that is far longer than the forty-eight letters a file name takes\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  },
+  {
+    "line": [
+      "list",
+      "-p",
+      "OTHER-PROJECT"
+    ],
+    "code": 0,
+    "stdout": "  REM-001  [in 7d]  every 7d  —  elsewhere\n  REM-002  [in 7d]  every 7d  —  elsewhere again\n",
+    "stderr": "",
+    "files": [
+      [
+        "REM-001-cut-a-weekly-release.md",
+        "---\nid: REM-001\ntitle: Cut a weekly release\nevery_days: 7\nlast_done: <today+0>\nsnooze_until: \nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ngh workflow run release.yml\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (done)\n- [<today+0> <time>] (done)\n"
+      ],
+      [
+        "REM-001-elsewhere.md",
+        "---\nid: REM-001\ntitle: elsewhere\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-002-elsewhere-again.md",
+        "---\nid: REM-002\ntitle: elsewhere again\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ],
+      [
+        "REM-002-w-rme-the-cache.md",
+        "---\nid: REM-002\ntitle: Wärme the cache!\nevery_days: 30\nlast_done: <today+0>\nsnooze_until: <today+4>\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (snoozed 3d)\n- [<today+0> <time>] (snoozed 4d)\n"
+      ],
+      [
+        "REM-003-reminder.md",
+        "---\nid: REM-003\ntitle: !!\nevery_days: 2\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\ntwo\nlines\n\n## History\n- [<today+0> <time>] (created)\n- [<today+0> <time>] (disabled)\n- [<today+0> <time>] (enabled)\n"
+      ],
+      [
+        "REM-004-a-title-that-is-far-longer-than-the-forty-eight-.md",
+        "---\nid: REM-004\ntitle: A title that is far longer than the forty-eight letters a file name takes\nevery_days: 7\nlast_done: <today+0>\nsnooze_until:\nenabled: true\nlinks: []\ncreated: <today+0> <time>\nupdated: <today+0> <time>\n---\n\n## Runbook\n<what doing this reminder means — commands, links, context>\n\n## History\n- [<today+0> <time>] (created)\n"
+      ]
+    ]
+  }
+]

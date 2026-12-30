@@ -44,8 +44,6 @@ impl Published {
         for held in ["kit-cap", "kit-builds", "kit-records", "kit-graph", "kit-files"] {
             std::fs::create_dir_all(home.join("current/rust/crates").join(held)).expect("folder");
         }
-        let rem = home.join("current/rust/crates/kit-records/src/rem.rs");
-        std::fs::create_dir_all(rem.parent().expect("a folder")).and_then(|()| std::fs::write(rem, "")).expect("the source of a later command");
         std::fs::copy(PROGRAM, bin.join(Path::new(PROGRAM).file_name().expect("a name"))).expect("copied");
         std::fs::write(home.join("registry.json"), "{}").expect("registry");
         Published(home)
@@ -76,6 +74,42 @@ fn the_shell_launchers_start_the_program() {
         command.arg(format!("{BIN}/{}", launched.name));
         published.check(command, launched);
     }
+}
+
+/// The launchers with no script behind them, copied beside a checkout's own build, start that build with `CLAUDE_KIT_LIVE=1`
+/// alone, and without a program say so.
+#[test]
+fn a_launcher_without_a_script_starts_the_checkouts_build_or_says_what_is_missing() {
+    let home = std::env::temp_dir().join(format!("kit launch live {}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    let (bin, built) = (home.join("kit dir/bin"), home.join("kit dir/rust/target/debug"));
+    std::fs::create_dir_all(&bin).and_then(|()| std::fs::create_dir_all(&built)).expect("folders");
+    std::fs::copy(PROGRAM, built.join(Path::new(PROGRAM).file_name().expect("a name"))).expect("copied");
+    let mut checked = 0;
+    for launched in LAUNCHED {
+        let held = std::fs::read_to_string(Path::new(BIN).join(launched.name)).expect("a launcher");
+        if held.contains("\nscript=") {
+            continue;
+        }
+        checked += 1;
+        for end in if cfg!(windows) { &["", ".cmd"][..] } else { &[""] } {
+            let copy = bin.join(format!("{}{end}", launched.name));
+            std::fs::copy(Path::new(BIN).join(format!("{}{end}", launched.name)), &copy).expect("copied");
+            for (live, words, code) in [("1", launched.refusal.to_string(), launched.code), ("", format!("{}: no kit program ", launched.name), 1)] {
+                let mut command = if end.is_empty() { Command::new("sh") } else { Command::new(&copy) };
+                if end.is_empty() {
+                    command.arg(&copy);
+                }
+                command.args(launched.words).current_dir(&home).env("CLAUDE_KIT_RUNTIME", home.join("none")).env("CLAUDE_KIT_LIVE", live);
+                command.env("CLAUDE_KIT_REGISTRY", home.join("registry.json"));
+                let Output { stderr, status, .. } = command.output().expect("started");
+                let said = String::from_utf8_lossy(&stderr);
+                assert!(said.starts_with(&words) && status.code() == Some(code), "{}{end}, live {live:?}: {status} {said}", launched.name);
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&home);
+    assert!(checked > 0, "no launcher without a script");
 }
 
 #[cfg(windows)]

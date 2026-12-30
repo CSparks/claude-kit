@@ -1,0 +1,16 @@
+[
+  {
+    "line": "restore-tree --back a",
+    "code": 0,
+    "stdout": "restore-tree: a back at HEAD: 0 written, 0 removed, 0 left (untracked, in no commit)\n",
+    "stderr": "",
+    "files": "58cbf4aa61e745ba2e69025d25357193df568dd5"
+  },
+  {
+    "line": "restore-tree --back vendor/fw",
+    "code": 0,
+    "stdout": "restore-tree: vendor/fw back at HEAD: 0 written, 0 removed, 0 left (untracked, in no commit)\n",
+    "stderr": "",
+    "files": "58cbf4aa61e745ba2e69025d25357193df568dd5"
+  }
+]

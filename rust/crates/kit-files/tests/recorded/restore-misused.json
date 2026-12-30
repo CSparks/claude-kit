@@ -1,0 +1,79 @@
+[
+  {
+    "line": "restore-tree ",
+    "code": 1,
+    "stdout": "",
+    "stderr": "restore-tree: usage: restore-tree [--dry-run] <rev> <dir> [<dir> ...]   |   restore-tree [--dry-run] --back <dir> [<dir> ...]\n",
+    "files": "42a5bb1e9765b175cedbe36931936ac6f4d2d4be"
+  },
+  {
+    "line": "restore-tree old",
+    "code": 1,
+    "stdout": "",
+    "stderr": "restore-tree: usage: restore-tree [--dry-run] <rev> <dir> [<dir> ...]   |   restore-tree [--dry-run] --back <dir> [<dir> ...]\n",
+    "files": "42a5bb1e9765b175cedbe36931936ac6f4d2d4be"
+  },
+  {
+    "line": "restore-tree --back",
+    "code": 1,
+    "stdout": "",
+    "stderr": "restore-tree: usage: restore-tree [--dry-run] <rev> <dir> [<dir> ...]   |   restore-tree [--dry-run] --back <dir> [<dir> ...]\n",
+    "files": "42a5bb1e9765b175cedbe36931936ac6f4d2d4be"
+  },
+  {
+    "line": "restore-tree --force old a",
+    "code": 1,
+    "stdout": "",
+    "stderr": "restore-tree: unknown option --force; usage: restore-tree [--dry-run] <rev> <dir> [<dir> ...]   |   restore-tree [--dry-run] --back <dir> [<dir> ...]\n",
+    "files": "42a5bb1e9765b175cedbe36931936ac6f4d2d4be"
+  },
+  {
+    "line": "restore-tree none a",
+    "code": 1,
+    "stdout": "",
+    "stderr": "restore-tree: none names no commit\n",
+    "files": "42a5bb1e9765b175cedbe36931936ac6f4d2d4be"
+  },
+  {
+    "line": "restore-tree -x a",
+    "code": 1,
+    "stdout": "",
+    "stderr": "restore-tree: -x is not a revision\n",
+    "files": "42a5bb1e9765b175cedbe36931936ac6f4d2d4be"
+  },
+  {
+    "line": "restore-tree old .",
+    "code": 1,
+    "stdout": "",
+    "stderr": "restore-tree: the repository root cannot be restored whole: name the directories\n",
+    "files": "42a5bb1e9765b175cedbe36931936ac6f4d2d4be"
+  },
+  {
+    "line": "restore-tree old ../outside",
+    "code": 1,
+    "stdout": "",
+    "stderr": "restore-tree: ../outside is outside the repository <dir>/repo\n",
+    "files": "42a5bb1e9765b175cedbe36931936ac6f4d2d4be"
+  },
+  {
+    "line": "restore-tree old {dir}/outside",
+    "code": 1,
+    "stdout": "",
+    "stderr": "restore-tree: <dir>/outside is outside the repository <dir>/repo\n",
+    "files": "42a5bb1e9765b175cedbe36931936ac6f4d2d4be"
+  },
+  {
+    "line": "restore-tree old .git",
+    "code": 1,
+    "stdout": "",
+    "stderr": "restore-tree: .git is inside .git\n",
+    "files": "42a5bb1e9765b175cedbe36931936ac6f4d2d4be"
+  },
+  {
+    "line": "restore-tree old .git/hooks",
+    "code": 1,
+    "stdout": "",
+    "stderr": "restore-tree: .git/hooks is inside .git\n",
+    "files": "42a5bb1e9765b175cedbe36931936ac6f4d2d4be"
+  }
+]

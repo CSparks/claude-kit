@@ -1,0 +1,30 @@
+[
+  {
+    "line": "move-lines clean.cpp 1=new.cpp --append 2=part.cpp 3=kept.cpp",
+    "code": 0,
+    "stdout": "move-lines: moved 3 lines verbatim\n  <dir>/repo/clean.cpp: 5 -> 2 lines\n  <dir>/repo/new.cpp: 0 -> 1 lines (created)\n  <dir>/repo/part.cpp: 1 -> 2 lines (appended)\n  <dir>/repo/kept.cpp: 1 -> 2 lines (appended)\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (5 lines)\n  <dir>/repo/part.cpp is not recorded as a tool's own save: it holds lines that neither HEAD nor an Edit or Write accounts for\n",
+    "stderr": "",
+    "files": "aa289ba1dcc09937e133e9e5cd9078ab17a0e4f3"
+  },
+  {
+    "line": "move-lines crlf.cpp 1=crlf-new.cpp",
+    "code": 0,
+    "stdout": "move-lines: moved 1 lines verbatim\n  <dir>/repo/crlf.cpp: 5 -> 4 lines\n  <dir>/repo/crlf-new.cpp: 0 -> 1 lines (created)\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (5 lines)\n",
+    "stderr": "",
+    "files": "245e1885cdeee4408d297ea646387b6cde12275f"
+  },
+  {
+    "line": "move-lines edited.cpp 1=from-edited.cpp",
+    "code": 0,
+    "stdout": "move-lines: moved 1 lines verbatim\n  <dir>/repo/edited.cpp: 5 -> 4 lines\n  <dir>/repo/from-edited.cpp: 0 -> 1 lines (created)\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (5 lines)\n  <dir>/repo/from-edited.cpp is not recorded as a tool's own save: it holds lines that neither HEAD nor an Edit or Write accounts for\n  <dir>/repo/edited.cpp is not recorded as a tool's own save: it holds lines that neither HEAD nor an Edit or Write accounts for\n",
+    "stderr": "",
+    "files": "1a77dbe19e3b8fab7b9602e32c6f3c2c6a17f874"
+  },
+  {
+    "line": "move-lines --append clean.cpp 1=kept.cpp",
+    "code": 0,
+    "stdout": "move-lines: moved 1 lines verbatim\n  <dir>/repo/clean.cpp: 2 -> 1 lines\n  <dir>/repo/kept.cpp: 2 -> 3 lines (appended)\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (2 lines)\n",
+    "stderr": "",
+    "files": "eb8662da6df9de2a819329b8a0d58b5701227767"
+  }
+]

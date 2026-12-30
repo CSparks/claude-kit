@@ -1,12 +1,9 @@
 #!/bin/sh
-# Runs the published kit runtime's program, or its copy of the script when it holds none (KIT-T2574); CLAUDE_KIT_LIVE=1 runs
-# this checkout's script (KIT-T1633). A copy whose program has no `move-lines` has no such crate folder either.
-script=scripts/move-lines.mjs
-current="${CLAUDE_KIT_RUNTIME:-${CLAUDE_HOME:-$HOME/.claude}/claude-kit-runtime}/current"
-if [ "$CLAUDE_KIT_LIVE" != 1 ]; then
-  for program in "$current/bin/kit.exe" "$current/bin/kit"; do
-    if [ -x "$program" ] && [ -d "$current/rust/crates/kit-files" ]; then exec "$program" move-lines "$@"; fi
-  done
-  if [ -f "$current/$script" ]; then exec node "$current/$script" "$@"; fi
-fi
-exec node "$(dirname "$0")/../$script" "$@"
+# Runs the published kit runtime's program (KIT-T2574); CLAUDE_KIT_LIVE=1 runs the one built in this checkout (KIT-T1633).
+programs="${CLAUDE_KIT_RUNTIME:-${CLAUDE_HOME:-$HOME/.claude}/claude-kit-runtime}/current/bin"
+if [ "$CLAUDE_KIT_LIVE" = 1 ]; then programs="$(dirname "$0")/../rust/target/debug"; fi
+for program in "$programs/kit.exe" "$programs/kit"; do
+  if [ -x "$program" ]; then exec "$program" move-lines "$@"; fi
+done
+echo "move-lines: no kit program in $programs: publish the kit (npm run publish:runtime), or for CLAUDE_KIT_LIVE=1 run cargo build -p kit-api in rust/" >&2
+exit 1

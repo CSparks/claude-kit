@@ -1710,6 +1710,7 @@ dependencies = [
 name = "kit-cap"
 version = "0.1.0"
 dependencies = [
+ "hook-core",
  "kit-base",
  "kit-store",
  "kit-t",
@@ -1726,6 +1727,7 @@ dependencies = [
  "kit-shell",
  "kit-store",
  "regex",
+ "serde_json",
 ]
 
 [[package]]

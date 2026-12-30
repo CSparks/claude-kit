@@ -80,11 +80,10 @@ function staleDoingLine(sd) {
   return `${sd.count} zombie \`doing\` tickets, oldest ~${oldestH}h`;
 }
 
-// One reminder → its nag line, carrying the resolution command inline (KIT-T074). `<kit>` is the
-// same literal placeholder the other housekeeping commands use for the kit's scripts dir.
+// One reminder → its nag line, carrying the resolution command inline (KIT-T074).
 function reminderLine(r) {
   const when = r.overdueDays > 0 ? `${r.overdueDays}d overdue` : 'due today';
-  return `REMINDER DUE: ${r.title} (${r.id}, ${when}) — done: node <kit>/scripts/rem.mjs done ${r.id}`;
+  return `REMINDER DUE: ${r.title} (${r.id}, ${when}) — done: rem done ${r.id}`;
 }
 
 // KIT-T235 — installed-vs-source agent drift. Runs only in the claude-kit repo (elsewhere there

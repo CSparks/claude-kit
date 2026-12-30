@@ -1,0 +1,23 @@
+[
+  {
+    "line": "restore-tree --dry-run old a",
+    "code": 0,
+    "stdout": "restore-tree (dry run, nothing changed): a at 6c9cc8600b: 0 written, 230 removed, 0 left (untracked, in no commit)\n  remove a/sub0/file0.rs\n  remove a/sub0/file105.rs\n  remove a/sub0/file112.rs\n  remove a/sub0/file119.rs\n  remove a/sub0/file126.rs\n  remove a/sub0/file133.rs\n  remove a/sub0/file14.rs\n  remove a/sub0/file140.rs\n  remove a/sub0/file147.rs\n  remove a/sub0/file154.rs\n  remove a/sub0/file161.rs\n  remove a/sub0/file168.rs\n  remove a/sub0/file175.rs\n  remove a/sub0/file182.rs\n  remove a/sub0/file189.rs\n  remove a/sub0/file196.rs\n  remove a/sub0/file203.rs\n  remove a/sub0/file21.rs\n  remove a/sub0/file210.rs\n  remove a/sub0/file217.rs\n  +210 more\n",
+    "stderr": "",
+    "files": "12120cab1a61cccd39649ac532d5f68874a70e1f"
+  },
+  {
+    "line": "restore-tree old a",
+    "code": 0,
+    "stdout": "restore-tree: a at 6c9cc8600b: 0 written, 230 removed, 0 left (untracked, in no commit)\n  return them with: restore-tree --back a\n",
+    "stderr": "",
+    "files": "47d1f4535ed0e1ac26746f3aef3ddf4b6d9dc402"
+  },
+  {
+    "line": "restore-tree --back a",
+    "code": 0,
+    "stdout": "restore-tree: a back at HEAD: 230 written, 0 removed, 0 left (untracked, in no commit)\n",
+    "stderr": "",
+    "files": "12120cab1a61cccd39649ac532d5f68874a70e1f"
+  }
+]

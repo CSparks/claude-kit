@@ -111,7 +111,7 @@ fn closure(call: &Call, root: &str, facts: &Facts, reminders: &mut Vec<String>) 
     let due = scan_reminders(root, now).due;
     reminders.extend(due.iter().take(REMINDER_LIST_MAX).map(|r| {
         let when = if r.overdue_days > 0 { format!("{}d overdue", r.overdue_days) } else { "due today".to_string() };
-        format!("REMINDER DUE: {} ({}, {when}) — done: node <kit>/scripts/rem.mjs done {}", r.title, r.id, r.id)
+        format!("REMINDER DUE: {} ({}, {when}) — done: rem done {}", r.title, r.id, r.id)
     }));
     if due.len() > REMINDER_LIST_MAX {
         reminders.push(format!("(+{} more reminder(s) due — rem list)", due.len() - REMINDER_LIST_MAX));

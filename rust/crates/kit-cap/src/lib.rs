@@ -14,7 +14,7 @@ use std::sync::PoisonError;
 use kit_base::identity::resolve_user;
 use kit_base::jspath::{self, Style};
 use kit_base::jstext::trim;
-use kit_base::{paths, whole_write};
+use kit_base::paths;
 use kit_store::cache::fill::{hydrate, lock_wait_ms, Wanted};
 use kit_store::command::{file_error, Answer, Call, Stop};
 use kit_store::dispatch::inbox_rulings::is_ruling;
@@ -23,6 +23,7 @@ use kit_store::js::iso_string;
 use kit_store::questions::js::utf16_prefix;
 use kit_store::registry::{read_registry, registry_path, Registry};
 use kit_store::session_identity::{identity_block, normalize_topic, read_identity, write_identity, Patch};
+use kit_store::store_writes::write_as_verb;
 use kit_store::unbounded::{no_store_message, resolve_store_root};
 use kit_t::filing::{self, Filing};
 use kit_t::{lapsed, refused, slug, turn, unserved_line};
@@ -80,7 +81,7 @@ fn topic(call: &Call, out: &mut Answer) -> Done {
 fn write_item(call: &Call, out: &mut Answer, folder: &str, name: &str, text: &str) -> Done {
     let path = join(&[folder, name]);
     std::fs::create_dir_all(folder).map_err(|why| failed(file_error(&why, "mkdir", folder)))?;
-    whole_write::write(&path, text).map_err(|why| failed(file_error(&why, "open", &path)))?;
+    write_as_verb(&call.env, &path, text, call.now_ms).map_err(|why| failed(file_error(&why, "open", &path)))?;
     let Some(root) = paths::store_root(folder) else { return Ok(()) };
     let wanted = Wanted { root: Some(&root), lock_wait_ms: Some(REFRESH_WAIT_MS.min(lock_wait_ms(&call.env))), ..Wanted::default() };
     if let Err(why) = hydrate(&call.env, &call.kit_root, &wanted) {

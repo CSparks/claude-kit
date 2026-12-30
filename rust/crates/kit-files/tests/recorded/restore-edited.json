@@ -1,0 +1,16 @@
+[
+  {
+    "line": "restore-tree old a",
+    "code": 1,
+    "stdout": "",
+    "stderr": "restore-tree: refused, nothing changed: no commit holds the bytes of 2 file(s), so the restore would destroy them:\n  a/old.rs  (uncommitted changes would be overwritten)\n  a/shared.rs  (uncommitted changes would be overwritten)\n  Commit them (or move them out of a), then run it again.\n",
+    "files": "1b6f14ec8afba51672787d8c5cf3f8d25cabef34"
+  },
+  {
+    "line": "restore-tree --back a",
+    "code": 1,
+    "stdout": "",
+    "stderr": "restore-tree: refused, nothing changed: no commit holds the bytes of 1 file(s), so the restore would destroy them:\n  a/shared.rs  (uncommitted changes would be overwritten)\n  Commit them (or move them out of a), then run it again.\n",
+    "files": "1b6f14ec8afba51672787d8c5cf3f8d25cabef34"
+  }
+]

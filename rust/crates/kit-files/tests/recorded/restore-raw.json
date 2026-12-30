@@ -1,0 +1,16 @@
+[
+  {
+    "line": "restore-tree --back a",
+    "code": 0,
+    "stdout": "restore-tree: a back at HEAD: 1 written, 2 removed, 0 left (untracked, in no commit)\n",
+    "stderr": "",
+    "files": "42a5bb1e9765b175cedbe36931936ac6f4d2d4be"
+  },
+  {
+    "line": "restore-tree --back a",
+    "code": 0,
+    "stdout": "restore-tree: a back at HEAD: 1 written, 2 removed, 0 left (untracked, in no commit)\n",
+    "stderr": "",
+    "files": "42a5bb1e9765b175cedbe36931936ac6f4d2d4be"
+  }
+]

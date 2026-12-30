@@ -9,9 +9,14 @@ import { existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { payload, VENDORED, fileExt, nodeCli, runStatus, logGap, projectRoot, pathExcluded, excludeFooter, legacyDir } from '../lib.mjs';
 import { underLegacy } from '../lib/legacy-paths.mjs';
-import { IGNORED_DIRS, SKIP_EXT, scanArgs } from '../../scripts/duplicates.mjs';
 
 const TAIL = 30;
+// The scan's settings: rust/crates/kit-files/src/duplicates.rs.
+const IGNORED_DIRS = ['node_modules', 'dist', 'build', 'target', '.venv', 'vendor'];
+const SKIP_EXT = new Set(['lock', 'sum', 'json', 'md', 'yaml', 'yml', 'xml', 'csv', 'txt']);
+const scanArgs = (folder, ignored) => [
+  '--threshold', '5', '--min-lines', '8', '--min-tokens', '50', '--reporters', 'consoleFull', '--ignore', ignored.join(','), folder,
+];
 
 const p = await payload();
 const file = (p.tool_input && p.tool_input.file_path) || '';

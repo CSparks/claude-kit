@@ -5,11 +5,12 @@ use kit_base::iso_time::iso_string;
 use kit_base::jspath::{self, Style};
 use kit_base::jstext::trim;
 use kit_base::time::MS_PER_DAY;
-use kit_base::{local_files, paths, whole_write};
+use kit_base::{local_files, paths};
 use kit_store::command::{file_error, Answer, Call, FAILED};
 use kit_store::frameworks::cap_routing::{match_project, project_table};
 use kit_store::registry::{read_registry, registry_path};
 use kit_store::reminders::{positive_int, read_reminders, reminder_files, Reminder, DEFAULT_EVERY};
+use kit_store::store_writes::write_as_verb;
 use kit_store::tickets::frontmatter::{set_field, split_frontmatter};
 use kit_store::tickets::md_body::append_under_section;
 use kit_t::slug;
@@ -92,7 +93,7 @@ impl<'a> Rem<'a> {
 
     fn write(&self, path: &str, text: &str) -> Result<(), String> {
         std::fs::create_dir_all(&self.dir).map_err(|why| file_error(&why, "mkdir", &self.dir))?;
-        whole_write::write(path, text).map_err(|why| file_error(&why, "open", path))
+        write_as_verb(&self.call.env, path, text, self.call.now_ms).map_err(|why| file_error(&why, "open", path))
     }
 
     fn next_id(&self) -> String {

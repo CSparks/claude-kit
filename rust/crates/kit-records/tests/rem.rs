@@ -1,8 +1,10 @@
-//! The same reminder lines through the JavaScript command and through this library, each on a store of its own: the same
-//! output, error text, exit code and files.
+//! What the reminder lines print, end with and leave in a store, against `recorded/`: the answers of the script they
+//! replaced. Days are on record as so many from the day of the run.
+
+#[path = "../../kit-files/tests/bench/recorded.rs"]
+mod recorded;
 
 use std::fs;
-use std::process::Command;
 use std::sync::LazyLock;
 
 use hook_core::testing::TempDir;
@@ -11,10 +13,16 @@ use kit_base::iso_time::iso_string;
 use kit_base::time::MS_PER_DAY;
 use kit_base::Env;
 use kit_store::command::{Answer, Call};
+use kit_store::store_writes::{stamp_of, verbs_left};
+use kit_store::turn_state::TurnStore;
+use recorded::Recorded;
 use regex::Regex;
+use serde_json::json;
 
 const KIT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
 const FOLDER: &str = "repo/.ai/reminders";
+/// The days around today a line of these tests can name.
+const DAYS_NAMED: i64 = 40;
 
 /// The minute and second of a run.
 static CLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d{4}-\d\d-\d\d)[T ]\d\d:\d\d(:\d\dZ)?").expect("a pattern"));
@@ -24,23 +32,18 @@ fn day(from_today: i64) -> String {
     iso_string(Clock::system().now_ms + from_today * MS_PER_DAY)[..10].to_string()
 }
 
-fn node(call: &Call) -> Answer {
-    let done = Command::new("node").arg(format!("{KIT}/scripts/rem.mjs")).args(&call.args).current_dir(&call.cwd).env_clear().envs(call.env.iter()).output().expect("node starts");
-    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
-    Answer { stdout: text(&done.stdout), stderr: text(&done.stderr), code: done.status.code().unwrap_or(-1) }
-}
-
-fn rust(call: &Call) -> Answer {
-    kit_records::rem::run(call).expect("it answers every line")
-}
-
-struct Side {
+struct Store {
     dir: TempDir,
-    answer: fn(&Call) -> Answer,
+    record: Option<Recorded>,
 }
 
-impl Side {
-    fn new(answer: fn(&Call) -> Answer) -> Side {
+impl Store {
+    /// Stores whose lines are checked against the record `label`.
+    fn new(label: &str) -> Store {
+        Store { record: Some(Recorded::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/recorded"), label)), ..Store::unrecorded() }
+    }
+
+    fn unrecorded() -> Store {
         let dir = TempDir::new("rem");
         for (project, key) in [("repo", "TST"), ("other-project", "OTH")] {
             dir.write(&format!("{project}/.ai/config.yml"), &format!("ids:\n  key: \"{key}\"\n  pad: 3\n"));
@@ -49,7 +52,7 @@ impl Side {
         fs::create_dir_all(dir.path("none")).expect("a folder");
         let other = dir.path("other-project").replace('\\', "/");
         dir.write("registry.json", &format!("{{\"projects\":{{\"other-project\":\"{other}\"}}}}"));
-        Side { dir, answer }
+        Store { dir, record: None }
     }
 
     fn plain(&self, text: &str) -> String {
@@ -60,11 +63,10 @@ impl Side {
     fn say(&self, line: &[&str], cwd: &str) -> Answer {
         let mut env = Env::from_process();
         env.set("CLAUDE_KIT_REGISTRY", &self.dir.path("registry.json"));
+        env.set("CLAUDE_KIT_TURN_STATE", &self.dir.path("turns"));
         let args = line.iter().map(|word| (*word).to_string()).collect();
-        let said = (self.answer)(&Call::new(args, self.dir.path(cwd), env, KIT.to_string(), Clock::system().now_ms));
-        // The script also offers the database every write, which holds no reminders, and tells of a store it does not know.
-        let stderr = if said.stderr.starts_with("hydrate-db:") { String::new() } else { said.stderr };
-        Answer { stdout: self.plain(&said.stdout), stderr: self.plain(&stderr), code: said.code }
+        let said = kit_records::rem::run(&Call::new(args, self.dir.path(cwd), env, KIT.to_string(), Clock::system().now_ms)).expect("it answers every line");
+        Answer { stdout: self.plain(&said.stdout), stderr: self.plain(&said.stderr), code: said.code }
     }
 
     /// The reminders of both projects: name and text.
@@ -75,35 +77,30 @@ impl Side {
         files.sort();
         files
     }
-}
-
-struct Sides([Side; 2]);
-
-impl Sides {
-    fn new() -> Sides {
-        Sides([Side::new(node), Side::new(rust)])
-    }
 
     fn write(&self, name: &str, head: &str) {
         let text = format!("---\n{head}\n---\n\n## Runbook\n\n## History\n- [2026-01-01 00:00] (created)\n\n## After\nmore\n");
-        self.0.iter().for_each(|side| drop(side.dir.write(&format!("{FOLDER}/{name}"), &text)));
+        self.dir.write(&format!("{FOLDER}/{name}"), &text);
     }
 
     fn agree(&self, line: &[&str]) -> Answer {
         self.agree_in(line, "repo/src")
     }
 
+    /// The answer and the reminders after it are those on record.
     fn agree_in(&self, line: &[&str], cwd: &str) -> Answer {
-        let [old, new] = [0, 1].map(|at| self.0[at].say(line, cwd));
-        assert_eq!(new, old, "rem {line:?}");
-        assert_eq!(self.0[1].files(), self.0[0].files(), "the files after rem {line:?}");
-        new
+        let answer = self.say(line, cwd);
+        let undated = |text: &str| (-DAYS_NAMED..=DAYS_NAMED).fold(text.to_string(), |text, at| text.replace(&day(at), &format!("<today{at:+}>")));
+        let files: Vec<_> = self.files().iter().map(|(name, text)| json!([name, undated(text)])).collect();
+        let record = self.record.as_ref().expect("a store with a record");
+        record.check(json!({ "line": line, "code": answer.code, "stdout": undated(&answer.stdout), "stderr": undated(&answer.stderr), "files": files }));
+        answer
     }
 }
 
 #[test]
 fn a_reminder_is_made_done_put_off_and_muted_the_same() {
-    let sides = Sides::new();
+    let store = Store::new("rem-verbs");
     for line in [
         &["list"] as &[&str],
         &["list", "--all"],
@@ -125,15 +122,15 @@ fn a_reminder_is_made_done_put_off_and_muted_the_same() {
         &["add", "elsewhere again", "--project=other-project"],
         &["list", "-p", "OTHER-PROJECT"],
     ] {
-        sides.agree(line);
+        store.agree(line);
     }
-    assert_eq!(sides.0[1].files().len(), 6);
+    assert_eq!(store.files().len(), 6);
 }
 
 #[test]
 fn a_misused_line_is_refused_the_same() {
-    let sides = Sides::new();
-    sides.agree(&["add", "one"]);
+    let store = Store::new("rem-refusals");
+    store.agree(&["add", "one"]);
     for line in [
         &[] as &[&str],
         &["throw"],
@@ -150,38 +147,53 @@ fn a_misused_line_is_refused_the_same() {
         &["enable"],
         &["disable", "none"],
     ] {
-        assert_eq!(sides.agree(line).code, 1, "{line:?}");
+        assert_eq!(store.agree(line).code, 1, "{line:?}");
     }
-    assert_eq!(sides.agree_in(&["list"], "none").code, 1);
-    assert_eq!(sides.agree(&["add", "--help"]).code, 0);
+    assert_eq!(store.agree_in(&["list"], "none").code, 1);
+    assert_eq!(store.agree(&["add", "--help"]).code, 0);
 }
 
 #[test]
 fn the_state_of_each_reminder_is_told_the_same() {
-    let sides = Sides::new();
-    sides.write("REM-001-a.md", &format!("id: REM-001\ntitle: \"overdue\"\nevery_days: 7\nlast_done: {}\nenabled: true", day(-10)));
-    sides.write("REM-002-b.md", &format!("id: REM-002\nevery_days: 7\nlast_done: {}\nsnooze_until: {}", day(-10), day(2)));
-    sides.write("REM-003-c.md", &format!("title: by its file name\nlast_done: {}", day(-7)));
-    sides.write("REM-004-d.md", &format!("id: REM-004\ntitle: muted\nevery_days: 3\nlast_done: {}\nenabled: No", day(-30)));
-    sides.write("REM-005-e.md", "id: REM-005\ntitle: never done\nevery_days: x");
-    sides.write("REM-006-f.md", &format!("id: REM-006\ntitle: put off before\nevery_days: 7\nlast_done: {}\nsnooze_until: {}", day(-9), day(-1)));
-    sides.write("REM-007-g.md", &format!("id: REM-007\ntitle: later\nevery_days: 7\nlast_done: {}\nsnooze_until: {}", day(0), day(2)));
-    sides.write("_TEMPLATE.md", "id: REM-000\ntitle: no reminder");
-    let told = sides.agree(&["list", "--all"]).stdout;
+    let store = Store::new("rem-states");
+    store.write("REM-001-a.md", &format!("id: REM-001\ntitle: \"overdue\"\nevery_days: 7\nlast_done: {}\nenabled: true", day(-10)));
+    store.write("REM-002-b.md", &format!("id: REM-002\nevery_days: 7\nlast_done: {}\nsnooze_until: {}", day(-10), day(2)));
+    store.write("REM-003-c.md", &format!("title: by its file name\nlast_done: {}", day(-7)));
+    store.write("REM-004-d.md", &format!("id: REM-004\ntitle: muted\nevery_days: 3\nlast_done: {}\nenabled: No", day(-30)));
+    store.write("REM-005-e.md", "id: REM-005\ntitle: never done\nevery_days: x");
+    store.write("REM-006-f.md", &format!("id: REM-006\ntitle: put off before\nevery_days: 7\nlast_done: {}\nsnooze_until: {}", day(-9), day(-1)));
+    store.write("REM-007-g.md", &format!("id: REM-007\ntitle: later\nevery_days: 7\nlast_done: {}\nsnooze_until: {}", day(0), day(2)));
+    store.write("_TEMPLATE.md", "id: REM-000\ntitle: no reminder");
+    let told = store.agree(&["list", "--all"]).stdout;
     for state in ["DUE 3d overdue", "snoozed→", "DUE today", "disabled", "no last_done", "in 7d"] {
         assert!(told.contains(state), "{state}: {told}");
     }
-    sides.agree(&["done", "REM-005"]);
-    sides.agree(&["snooze", "REM-003", "1"]);
-    assert!(sides.agree(&["add", "the next one"]).stdout.contains("REM-008"));
+    store.agree(&["done", "REM-005"]);
+    store.agree(&["snooze", "REM-003", "1"]);
+    assert!(store.agree(&["add", "the next one"]).stdout.contains("REM-008"));
 }
 
-/// The JavaScript stops at a file with Windows line ends.
+/// The check of shell calls names a change of the store that no verb recorded as a write by hand.
+#[test]
+fn what_it_writes_is_on_record_as_a_verbs_own() {
+    let store = Store::unrecorded();
+    let turns = TurnStore { dir: store.dir.path("turns"), ..TurnStore::of(&Env::from_process()) };
+    let since = Clock::system().now_ms;
+    assert_eq!(store.say(&["add", "one"], "repo").code, 0);
+    let file = store.dir.path(&format!("{FOLDER}/REM-001-one.md"));
+    let added = stamp_of(&file);
+    assert!(added.is_some() && verbs_left(&turns, &file, None, added, since), "added");
+    assert_eq!(store.say(&["done", "REM-001"], "repo").code, 0);
+    assert!(verbs_left(&turns, &file, added, stamp_of(&file), since), "done");
+    fs::write(&file, "by hand").expect("written");
+    assert!(!verbs_left(&turns, &file, added, stamp_of(&file), since), "and one by hand is not");
+}
+
 #[test]
 fn a_file_with_windows_line_ends_keeps_them() {
-    let side = Side::new(rust);
-    side.dir.write(&format!("{FOLDER}/REM-001-a.md"), "---\r\nid: REM-001\r\ntitle: a\r\nlast_done: 2026-01-01\r\n---\r\n\r\n## History\r\n- one\r\n");
-    assert_eq!(side.say(&["done", "REM-001"], "repo").code, 0);
-    let (_, text) = side.files().remove(0);
+    let store = Store::unrecorded();
+    store.dir.write(&format!("{FOLDER}/REM-001-a.md"), "---\r\nid: REM-001\r\ntitle: a\r\nlast_done: 2026-01-01\r\n---\r\n\r\n## History\r\n- one\r\n");
+    assert_eq!(store.say(&["done", "REM-001"], "repo").code, 0);
+    let (_, text) = store.files().remove(0);
     assert!(text.contains(&format!("last_done: {}\r\n", day(0))) && text.contains("- one\r\n- [") && !text.replace("\r\n", "").contains('\n'), "{text:?}");
 }

@@ -12,3 +12,4 @@ regex.workspace = true
 
 [dev-dependencies]
 hook-core = { path = "../hook-core" }
+serde_json.workspace = true
