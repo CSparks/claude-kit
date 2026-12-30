@@ -30,6 +30,7 @@ const LAUNCHED: &[Launched] = &[
     Launched { name: "move-lines", words: &["a.rs", "two words"], refusal: "move-lines: bad spec 'two words': use <ranges>=<dest>", code: 1 },
     Launched { name: "restore-tree", words: &["--two words", "a"], refusal: "restore-tree: unknown option --two words; usage: restore-tree", code: 1 },
     Launched { name: "duplicates", words: &["two words", "a"], refusal: "usage: duplicates <folder>", code: 2 },
+    Launched { name: "rem", words: &["--project", "two words", "list"], refusal: "rem: --project \"two words\" matches no registered project.", code: 1 },
 ];
 
 /// A published copy that holds the program and a store of its own to refuse words in.
@@ -43,6 +44,8 @@ impl Published {
         for held in ["kit-cap", "kit-builds", "kit-records", "kit-graph", "kit-files"] {
             std::fs::create_dir_all(home.join("current/rust/crates").join(held)).expect("folder");
         }
+        let rem = home.join("current/rust/crates/kit-records/src/rem.rs");
+        std::fs::create_dir_all(rem.parent().expect("a folder")).and_then(|()| std::fs::write(rem, "")).expect("the source of a later command");
         std::fs::copy(PROGRAM, bin.join(Path::new(PROGRAM).file_name().expect("a name"))).expect("copied");
         std::fs::write(home.join("registry.json"), "{}").expect("registry");
         Published(home)

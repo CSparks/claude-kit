@@ -10,6 +10,7 @@ hook-reply-rules = { path = "../hook-reply-rules" }
 kit-base.workspace = true
 kit-broker.workspace = true
 kit-store.workspace = true
+kit-t = { path = "../kit-t" }
 serde_json.workspace = true
 
 [dev-dependencies]

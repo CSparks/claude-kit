@@ -1,9 +1,11 @@
-//! The commands that keep the machine's small records: verdicts on hook blocks (`gate-strictness`), the maintainer's questions
-//! and their answers (`asked`), and the claims writers hold on files (`claims`). Each answers one command line.
+//! The commands that keep small records: verdicts on hook blocks (`gate-strictness`), the maintainer's questions and their
+//! answers (`asked`), the claims writers hold on files (`claims`) and a project's recurring reminders (`rem`). Each answers
+//! one command line.
 
 pub mod asked;
 pub mod claims;
 pub mod gate_strictness;
+pub mod rem;
 
 use kit_store::command::Answer;
 

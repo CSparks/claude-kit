@@ -1812,6 +1812,7 @@ dependencies = [
  "kit-base",
  "kit-broker",
  "kit-store",
+ "kit-t",
  "regex",
  "serde_json",
 ]
