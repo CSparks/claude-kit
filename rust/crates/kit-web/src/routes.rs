@@ -86,7 +86,12 @@ fn api(web: &Web, asked: &Request, parts: &[&str]) -> Option<Result<Reply, Fault
 pub fn answer(web: &Arc<Web>, address: &str, asked: Request) -> Result<Reply, Fault> {
     let reads_every_project = asked.is_read && matches!(&asked.parts[..], [api, what] if api == "api" && FROM_EVERY_PROJECT.contains(&what.as_str()));
     if !reads_every_project {
-        return found(web, &asked);
+        let answer = found(web, &asked);
+        if !asked.is_read {
+            web.projects.outdate();
+            web.answers.outdate();
+        }
+        return answer;
     }
     let (own, asked) = (Arc::clone(web), Arc::new(asked));
     web.answers.get(address, move || found(&own, &asked))

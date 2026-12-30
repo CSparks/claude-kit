@@ -14,6 +14,14 @@ struct Reading<T> {
     last: Option<T>,
     begun: u64,
     ended: u64,
+    /// The readings up to this one began before a write of this server and are no answer after it.
+    outdated: u64,
+}
+
+impl<T: Clone> Reading<T> {
+    fn before(&self) -> Option<T> {
+        self.last.clone().filter(|_| self.ended > self.outdated)
+    }
 }
 
 pub struct Newest<T> {
@@ -44,8 +52,10 @@ impl<T> Ending<T> {
 impl<T> Drop for Ending<T> {
     fn drop(&mut self) {
         if let Some(reading) = self.newest.lock().get_mut(&self.name) {
+            let is_outdated = reading.ended <= reading.outdated;
+            let before = reading.last.take().filter(|_| !is_outdated);
+            reading.last = self.value.take().or(before);
             reading.ended += 1;
-            reading.last = self.value.take().or_else(|| reading.last.take());
         }
         self.newest.ended.notify_all();
     }
@@ -54,6 +64,13 @@ impl<T> Drop for Ending<T> {
 impl<T> Newest<T> {
     fn lock(&self) -> MutexGuard<'_, HashMap<String, Reading<T>>> {
         self.readings.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Called after a write: whoever asks from now on gets a reading that holds it, however long that takes.
+    pub fn outdate(&self) {
+        for reading in self.lock().values_mut() {
+            reading.outdated = reading.begun;
+        }
     }
 }
 
@@ -67,7 +84,7 @@ impl<T: Clone + Send + 'static> Newest<T> {
             drop(readings);
             return read();
         }
-        let wanted = readings.entry(name.to_string()).or_insert(Reading { last: None, begun: 0, ended: 0 }).begun + 1;
+        let wanted = readings.entry(name.to_string()).or_insert(Reading { last: None, begun: 0, ended: 0, outdated: 0 }).begun + 1;
         while let Some(reading) = readings.get_mut(name) {
             if reading.ended >= wanted {
                 match &reading.last {
@@ -86,8 +103,8 @@ impl<T: Clone + Send + 'static> Newest<T> {
                 continue;
             }
             let left = until.saturating_duration_since(Instant::now());
-            readings = match &reading.last {
-                Some(last) if left.is_zero() => return last.clone(),
+            readings = match reading.before() {
+                Some(before) if left.is_zero() => return before,
                 Some(_) => self.ended.wait_timeout(readings, left).unwrap_or_else(PoisonError::into_inner).0,
                 None => self.ended.wait(readings).unwrap_or_else(PoisonError::into_inner),
             };
@@ -130,6 +147,25 @@ mod tests {
         go.send(()).unwrap();
         go.send(()).unwrap();
         assert!(newest.get("a", read) >= 2);
+    }
+
+    #[test]
+    fn after_a_write_no_reading_from_before_it_is_an_answer() {
+        let (newest, value) = (quick(), Arc::new(AtomicU32::new(1)));
+        let slow = {
+            let value = Arc::clone(&value);
+            move || {
+                let read = value.load(Ordering::SeqCst);
+                thread::sleep(Duration::from_millis(200));
+                read
+            }
+        };
+        assert_eq!(newest.get("a", slow.clone()), 1);
+        // This one leaves a reading under way that began before the write.
+        assert_eq!(newest.get("a", slow.clone()), 1);
+        value.store(2, Ordering::SeqCst);
+        newest.outdate();
+        assert_eq!(newest.get("a", slow), 2);
     }
 
     #[test]
