@@ -14,7 +14,8 @@ struct Launched {
     code: i32,
 }
 
-const LAUNCHED: [Launched; 6] = [
+const LAUNCHED: &[Launched] = &[
+    Launched { name: "code-graph", words: &["two words"], refusal: "code-graph: 'two words' is not a directory", code: 2 },
     Launched { name: "asked", words: &["answer", "two words", "an answer"], refusal: "asked: no question \"two words\"; asked list shows them", code: 1 },
     Launched { name: "claims", words: &["--done", "two words"], refusal: "claims --done: refused, the kit could not tell who calls.", code: 2 },
     Launched { name: "gate-strictness", words: &["mark", "a-check", "two words"], refusal: "usage: gate-strictness mark", code: 1 },
@@ -36,7 +37,7 @@ impl Published {
         let home = std::env::temp_dir().join(format!("kit launch {name} {}", std::process::id()));
         let bin = home.join("current/bin");
         std::fs::create_dir_all(&bin).expect("folder");
-        for held in ["kit-cap", "kit-builds", "kit-records"] {
+        for held in ["kit-cap", "kit-builds", "kit-records", "kit-graph"] {
             std::fs::create_dir_all(home.join("current/rust/crates").join(held)).expect("folder");
         }
         std::fs::copy(PROGRAM, bin.join(Path::new(PROGRAM).file_name().expect("a name"))).expect("copied");
@@ -64,7 +65,7 @@ impl Drop for Published {
 #[test]
 fn the_shell_launchers_start_the_program() {
     let published = Published::new("sh");
-    for launched in &LAUNCHED {
+    for launched in LAUNCHED {
         let mut command = Command::new("sh");
         command.arg(format!("{BIN}/{}", launched.name));
         published.check(command, launched);
@@ -75,7 +76,7 @@ fn the_shell_launchers_start_the_program() {
 #[test]
 fn the_cmd_launchers_start_the_program() {
     let published = Published::new("cmd");
-    for launched in &LAUNCHED {
+    for launched in LAUNCHED {
         published.check(Command::new(Path::new(BIN).join(format!("{}.cmd", launched.name))), launched);
     }
 }

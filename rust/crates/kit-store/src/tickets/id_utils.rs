@@ -2,6 +2,7 @@
 //! the resolved store directory.
 
 use std::cmp::Ordering;
+use std::fs::{DirEntry, Metadata};
 use std::io;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -175,17 +176,30 @@ pub struct StoreFile {
     pub size: u64,
 }
 
+/// The item files of a folder by name, each with what the listing of the folder says of it: on Windows that asks the disk
+/// nothing more. A link is asked for the file it leads to.
+fn listed(dir: &Path) -> Vec<(String, Metadata)> {
+    let meta = |entry: &DirEntry| {
+        let own = entry.metadata()?;
+        if own.file_type().is_symlink() { local_files::metadata(&entry.path().to_string_lossy()) } else { Ok(own) }
+    };
+    let mut out: Vec<(String, Metadata)> = local_files::entries(&dir.to_string_lossy())
+        .into_iter()
+        .flatten()
+        .map(|entry| (entry.file_name().to_string_lossy().into_owned(), entry))
+        .filter(|(name, _)| item_file(name))
+        .filter_map(|(name, entry)| Some((name, meta(&entry).ok()?)))
+        .collect();
+    out.sort_by(|(a, _), (b, _)| a.cmp(b));
+    out
+}
+
 /// Every indexed markdown file with its time and size, no body read.
 pub fn stat_store_files(ai_dir: &Path) -> Vec<StoreFile> {
     let mut out = Vec::new();
     for store in store_dirs(ai_dir) {
         for sub in subdirs(&store) {
-            let dir = ai_dir.join(&sub);
-            for (file, _) in names(&dir).unwrap_or_default() {
-                if !item_file(&file) {
-                    continue;
-                }
-                let Ok(meta) = local_files::metadata(&dir.join(&file).to_string_lossy()) else { continue };
+            for (file, meta) in listed(&ai_dir.join(&sub)) {
                 let rel_path = format!("{sub}/{file}");
                 out.push(StoreFile { store: store.clone(), sub: sub.clone(), file, rel_path, mtime_ms: mtime_ms(&meta), size: meta.len() });
             }

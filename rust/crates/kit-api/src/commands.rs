@@ -5,8 +5,9 @@ use kit_store::command::{Answer, Call};
 /// Answers one command line, or `None` when the command's JavaScript has to; nothing is written then.
 pub type Run = fn(&Call) -> Option<Answer>;
 
-pub const COMMANDS: [(&str, Run); 7] = [
+pub const COMMANDS: &[(&str, Run)] = &[
     ("t", kit_t::run),
+    ("code-graph", kit_graph::run),
     ("cap", kit_cap::run),
     ("builds", kit_builds::run),
     ("publish", kit_publish::run),

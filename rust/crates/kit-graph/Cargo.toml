@@ -1,0 +1,22 @@
+[package]
+name = "kit-graph"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hook-file-rules = { path = "../hook-file-rules" }
+kit-base.workspace = true
+kit-q = { path = "../kit-q" }
+kit-store.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+tree-sitter = "0.25"
+tree-sitter-go = "0.25"
+tree-sitter-javascript = "0.25"
+tree-sitter-python = "0.25"
+tree-sitter-rust = "0.24"
+tree-sitter-typescript = "0.23"
+
+[dev-dependencies]
+hook-core = { path = "../hook-core" }
