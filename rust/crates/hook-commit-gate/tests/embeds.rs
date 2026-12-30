@@ -161,3 +161,21 @@ fn a_source_that_stayed_the_same_is_not_read_again() {
     std::fs::write(&file, value.to_string()).expect("writable");
     assert!(refused(&repo), "the kept answer is the one used");
 }
+
+#[test]
+fn the_list_is_kept_with_this_users_state_and_never_where_another_can_plant_one() {
+    let mut repo = repo();
+    repo.env.remove("CLAUDE_KIT_CACHE_DIR");
+    repo.env.set("CLAUDE_KIT_TURN_STATE", &repo.dir.path("state"));
+    repo.env.set("TEMP", &repo.dir.path("temp"));
+    repo.env.set("TMPDIR", &repo.dir.path("temp"));
+    repo.write("src/lib.rs", "const S: &str = include_str!(\"../data.txt\");\n");
+    assert!(refused(&repo));
+    assert_eq!(std::fs::read_dir(repo.dir.path("state/claude-kit-embeds")).expect("the folder is there").count(), 1);
+    assert!(!std::path::Path::new(&repo.dir.path("temp/claude-kit-embeds")).exists());
+    // With no folder of its own the check reads the sources and judges the same.
+    for name in ["HOME", "USERPROFILE", "CLAUDE_KIT_TURN_STATE"] {
+        repo.env.set(name, &repo.dir.path("repo/src/lib.rs"));
+    }
+    assert!(refused(&repo));
+}

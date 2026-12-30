@@ -6,6 +6,7 @@ use std::fs;
 use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
+use kit_base::private_dir::private_dir;
 use kit_base::runner::{run_program, Ending, Program};
 use kit_base::stat_cache::{mtime_ms, path_key, stat_cached_within, FileStat};
 use kit_base::Env;
@@ -94,16 +95,20 @@ fn named_in(text: &str) -> Value {
     EMBED.captures_iter(&code).map(|hit| json!([hit.get(1).is_some(), part(hit.get(2)), part(hit.get(3))])).collect()
 }
 
-/// Where the embeds are kept: outside the kit's own folder, which each publish replaces.
-fn kept_in(env: &Env) -> String {
-    let own = || jspath::join(Style::native(), &[&env.temp_dir(), "claude-kit-embeds"]);
-    env.non_empty("CLAUDE_KIT_CACHE_DIR").map_or_else(own, str::to_string)
+/// Where the embeds are kept: outside the kit's own folder, which each publish replaces, and where no other user can plant
+/// any. `None` when this machine has no such folder.
+fn kept_in(env: &Env) -> Option<String> {
+    let named = env.non_empty("CLAUDE_KIT_CACHE_DIR").map(str::to_string);
+    named.or_else(|| Some(private_dir("claude-kit-embeds", env)).filter(|dir| !dir.is_empty()))
 }
 
 /// What each source embeds, `None` with nothing read when more than `most` sources are not kept as they are now.
 fn embeds_of(repo: &Repo, sources: &[FileStat], most: usize) -> Option<Vec<Value>> {
+    let Some(kept) = kept_in(repo.env) else {
+        return (sources.len() <= most).then(|| sources.iter().map(|source| named_by(repo, &source.path)).collect());
+    };
     let cache = format!("embeds-{}", path_key(repo.root));
-    stat_cached_within(most, &kept_in(repo.env), &cache, sources, |source| named_by(repo, source))
+    stat_cached_within(most, &kept, &cache, sources, |source| named_by(repo, source))
 }
 
 /// Reads and keeps what every source of the repo embeds.

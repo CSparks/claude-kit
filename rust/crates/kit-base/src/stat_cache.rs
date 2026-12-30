@@ -9,7 +9,7 @@ use sha1::{Digest, Sha1};
 
 use crate::env::Env;
 use crate::jspath::{self, Style};
-use crate::jstext;
+use crate::{jstext, whole_write};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileStat {
@@ -54,11 +54,8 @@ fn read_cache(file: &str) -> Map<String, Value> {
 }
 
 fn write_cache(file: &str, data: Map<String, Value>) {
-    let temp = format!("{file}.{}.tmp", std::process::id());
-    let written = fs::create_dir_all(jspath::dirname(Style::native(), file))
-        .and_then(|()| fs::write(&temp, jstext::to_json(&Value::Object(data))))
-        .and_then(|()| fs::rename(&temp, file));
-    let _ = written;
+    let folder = fs::create_dir_all(jspath::dirname(Style::native(), file));
+    let _ = folder.and_then(|()| whole_write::write(file, jstext::to_json(&Value::Object(data))));
 }
 
 /// One value per file, in order; only changed files are computed. A null is no value: its file is computed again.

@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use kit_base::private_dir::private_dir;
 use kit_base::Env;
 
 use crate::git::{as_sha, failed, Failure, Repo};
@@ -54,7 +55,11 @@ fn resolve(repo: &Repo, tree: &str, listed: &str) -> Result<String, Failure> {
         return Err(Failure { kind: "conflict", files: stuck, error: String::new() });
     }
     static NEXT: AtomicU32 = AtomicU32::new(0);
-    let index = format!("{}/kit-sync-index-{}-{}", repo.env.temp_dir(), std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+    let own = private_dir("claude-kit-sync", repo.env);
+    if own.is_empty() {
+        return Err(failed("git", "no folder of this user alone can hold the index of a merge"));
+    }
+    let index = format!("{own}/index-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
     let clear = || [index.clone(), format!("{index}.lock")].map(fs::remove_file);
     let _ = clear();
     let written = write_union(repo, tree, &paths, &index);

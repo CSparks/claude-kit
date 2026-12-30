@@ -59,6 +59,8 @@ fn a_line_appended_to_a_log_while_the_files_are_written_stays_in_it() {
     assert_eq!(lines.len(), 4, "{log}");
     assert_eq!(lines.last(), Some(&"{\"n\":\"late\"}"));
     assert_eq!(git(data, env, &["show", "HEAD:log.jsonl"]), git(remote, env, &["show", "main:log.jsonl"]));
+    let own = fs::read_dir(format!("{}/.claude/claude-kit-state/claude-kit-sync", env.home_dir())).expect("the merge's index lay with this user's state");
+    assert_eq!(own.count(), 0, "and is gone");
 }
 
 #[test]
