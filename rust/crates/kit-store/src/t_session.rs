@@ -209,5 +209,6 @@ pub fn edit_session(root: &str, edit: &Edit, all: bool, now_ms: i64, env: &Env) 
 }
 
 mod archive;
+pub mod decision_note;
 #[cfg(test)]
 mod tests;

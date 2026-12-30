@@ -1315,7 +1315,6 @@ dependencies = [
  "kit-shell",
  "kit-store",
  "kit-t",
- "kit-web",
  "regex",
  "serde_json",
  "sha2",
@@ -1886,6 +1885,7 @@ dependencies = [
 name = "kit-t"
 version = "0.1.0"
 dependencies = [
+ "hook-dispatch-rules",
  "kit-base",
  "kit-store",
  "regex",

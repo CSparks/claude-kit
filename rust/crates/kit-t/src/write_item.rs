@@ -22,6 +22,8 @@ const DAY_LETTERS: usize = 10;
 pub struct New<'a> {
     pub store: &'a str,
     pub id: &'a str,
+    /// The `type` of a ticket.
+    pub kind: Option<&'a str>,
     pub priority: Option<&'a str>,
     pub title: &'a str,
     pub links: &'a [String],
@@ -52,6 +54,7 @@ fn filled(template: &str, new: &New, label: &str, links: &str, now: &str) -> Str
     let (front, rest) = end.map_or((template, "\n---\n"), |at| template.split_at(at));
     let mut front = set(front, "id", new.id);
     let values = [
+        ("type", new.kind.unwrap_or_default()),
         ("priority", new.priority.unwrap_or_default()),
         ("title", label),
         ("date", &now[..DAY_LETTERS]),
@@ -70,8 +73,9 @@ fn filled(template: &str, new: &New, label: &str, links: &str, now: &str) -> Str
 }
 
 fn plain(new: &New, label: &str, links: &str, now: &str) -> String {
-    let priority = new.priority.map_or_else(String::new, |priority| format!("priority: {priority}\n"));
-    format!("---\nid: {}\n{priority}title: {label}\nlinks: {links}\ncreated: {now}\n---\n\n## Description\n{}\n", new.id, new.text)
+    let line = |key: &str, value: Option<&str>| value.map_or_else(String::new, |value| format!("{key}: {value}\n"));
+    let (kind, priority) = (line("type", new.kind), line("priority", new.priority));
+    format!("---\nid: {}\n{kind}{priority}title: {label}\nlinks: {links}\ncreated: {now}\n---\n\n## Description\n{}\n", new.id, new.text)
 }
 
 /// Writes the item and returns its path in the store folder. An id some file already has is refused.

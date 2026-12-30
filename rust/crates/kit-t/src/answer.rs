@@ -13,6 +13,7 @@ use kit_store::dispatch::framework_scope::{consumes_framework, FRAMEWORK_PROJECT
 use kit_store::framework_store::project_store_root;
 use kit_store::registry::{read_registry, registry_path, Registry};
 use kit_store::tickets::id_utils::read_id_config;
+use kit_store::tickets::item_lookup::Asker;
 use kit_store::unbounded::resolve_store_root;
 use kit_store::unserved;
 use serde_json::{json, Value};
@@ -74,6 +75,12 @@ impl Task<'_> {
 
     pub fn relative(&self, path: &str) -> String {
         jspath::relative(Style::native(), &self.root, path)
+    }
+
+    /// The file of the item `id` of any kind, in this store or the one its key names.
+    pub fn item_path(&self, id: &str) -> Option<String> {
+        let Call { env, cwd, kit_root, .. } = self.call;
+        Asker { env, cwd, kit_root, registry: &self.registry }.find(id, &self.root)
     }
 
     /// Brings the database level with the store before a question to it, which reports a database it cannot use itself.
@@ -162,7 +169,7 @@ pub fn run(call: &Call) -> Option<Answer> {
         return Some(out);
     }
     let Some(verb) = verb else { return ended(out, Stop::misused(usage::ALL)) };
-    if verbs::is_handed_over(&verb, &rest, &flags) {
+    if verbs::is_handed_over(&verb) {
         return None;
     }
     out.stderr = unserved_line(call);

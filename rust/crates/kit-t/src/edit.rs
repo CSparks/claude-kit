@@ -9,7 +9,7 @@ use kit_store::tickets::frontmatter::split_frontmatter;
 use kit_store::tickets::id_utils::file_for_id;
 use kit_store::tickets::md_body::{append_paragraph, append_under_section, replace_section, split_history, stamp};
 
-use crate::args::Flags;
+use crate::decision::rejected_answer_problem;
 use crate::item_file::{read, write};
 use crate::pattern::pattern;
 use crate::{thrown, usage, Done, Stop, Task};
@@ -17,11 +17,6 @@ use crate::{thrown, usage, Done, Stop, Task};
 const SECTIONS: [&str; 4] = ["Description", "Plan", "Notes", "Body"];
 /// Everything between the frontmatter and the History.
 const BODY: &str = "Body";
-
-/// An edit of a decision's body, which is checked for an answer that rejects its question.
-pub fn is_decision_body(id: &str, flags: &Flags) -> bool {
-    flags.text("section").is_some_and(|section| section.eq_ignore_ascii_case(BODY)) && pattern!(r"-D\d+$").is_match(id)
-}
 
 /// Rewrites what follows the frontmatter of the item `id`, and returns its path.
 fn rewrite(ai: &str, verb: &str, id: &str, change: impl FnOnce(&str) -> Result<String, String>) -> Result<String, String> {
@@ -87,6 +82,11 @@ pub fn edit(task: &mut Task) -> Done {
     }
     let line = format!("- [{}] (edit) {heading} replaced", stamp(task.call.now_ms));
     let change = |rest: &str| {
+        if heading == BODY && pattern!(r"-D\d+$").is_match(&id) && rejected_answer_problem(rest).is_none() {
+            if let Some(problem) = rejected_answer_problem(&text) {
+                return Err(format!("t edit: {problem}"));
+            }
+        }
         let replaced = if heading == BODY { Some(with_body(rest, &text)) } else { replace_section(rest, heading, &text) };
         let replaced = replaced.ok_or_else(|| format!("t edit: {id} has no ## {heading} section to replace"))?;
         Ok(append_under_section(&replaced, "History", &line))

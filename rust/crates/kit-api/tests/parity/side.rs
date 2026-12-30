@@ -45,9 +45,11 @@ impl Side {
         copy(store, &side.root);
         fs::create_dir_all(side.machine.join("temp")).expect("folder");
         let mut projects = serde_json::json!({ "project": side.root });
-        let other = side.root.join("other");
-        if other.exists() {
-            projects["other-game"] = serde_json::json!(other);
+        for (folder, name) in [("other", "other-game"), ("rapid-game", "rapid-game")] {
+            let below = side.root.join(folder);
+            if below.exists() {
+                projects[name] = serde_json::json!(below);
+            }
         }
         let registry = serde_json::json!({ "user": "ann", "projects": projects });
         fs::write(side.machine.join("registry.json"), registry.to_string()).expect("registry");

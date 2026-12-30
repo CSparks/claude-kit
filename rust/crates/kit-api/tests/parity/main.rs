@@ -4,6 +4,7 @@
 //! `transcript_lines` takes a real store and lines said in real sessions: `KIT_PARITY_STORE` is a project folder with an
 //! `.ai`, `KIT_PARITY_LINES` a file with one JSON list of words a line, the command first (see `examples/said_lines.rs`).
 
+mod decisions;
 mod side;
 
 use std::path::{Path, PathBuf};
@@ -21,7 +22,7 @@ fn differences(store: &Path, lines: &[Vec<String>], at_each: bool, name: &str) -
     let (before, mut found) = (old.files(), Vec::new());
     for line in lines {
         let (node, rust) = (old.node(line), new.rust(line));
-        println!("{:?} {:?} {:?}", line.iter().take(3).collect::<Vec<_>>(), node.code, node.stdout.lines().take(2).collect::<Vec<_>>());
+        println!("{line:?} {:?} {:?} {:?}", node.code, node.stdout.lines().last(), node.stderr.lines().next());
         if node != rust {
             found.push(format!("{line:?}\n  node {node:?}\n  rust {rust:?}"));
         }

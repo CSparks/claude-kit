@@ -6,17 +6,16 @@ use kit_store::js::iso_string;
 use kit_store::questions::uat_day::{record_elsewhere, record_handoff, uat_log, uat_root, ELSEWHERE_USAGE, RECORD_USAGE};
 use kit_store::t_session::{edit_session, write_session, Edit, WriteOptions};
 
-use crate::args::Flags;
 use crate::item_file::find_with_front;
-use crate::{comments, create, criteria, edit, files, link, new, status, thrown, usage, Done, Stop, Task};
+use crate::{comments, create, criteria, decision, edit, files, inbox, link, new, status, thrown, usage, Done, Stop, Task};
 
 /// The verbs `scripts/t.mjs` still answers.
-const HANDED_OVER: [&str; 11] = ["config", "sign", "red-by-design", "asked", "ask", "resolve", "decide", "revise", "triage", "move", "receipt"];
+const HANDED_OVER: &[&str] = &["config", "red-by-design", "asked", "ask", "resolve", "move", "receipt"];
 /// The options a comment takes: any other is likely meant for another verb.
 const COMMENT_FLAGS: [&str; 3] = ["author", "file", "root"];
 
-pub fn is_handed_over(verb: &str, rest: &[String], flags: &Flags) -> bool {
-    HANDED_OVER.contains(&verb) || (verb == "edit" && rest.first().is_some_and(|id| edit::is_decision_body(id, flags)))
+pub fn is_handed_over(verb: &str) -> bool {
+    HANDED_OVER.contains(&verb)
 }
 
 pub fn act(verb: &str, task: &mut Task) -> Done {
@@ -27,6 +26,10 @@ pub fn act(verb: &str, task: &mut Task) -> Done {
         "uat" => uat(task),
         "note" | "epic" | "request" | "question" => create::create(task, verb),
         "new" => new::new(task),
+        "triage" => inbox::triage(task),
+        "decide" => decision::decide(task),
+        "revise" => decision::revise(task),
+        "sign" => decision::sign(task),
         "status" => status::status(task),
         "tick" | "untick" => tick(task, verb),
         "criterion" => criterion(task),

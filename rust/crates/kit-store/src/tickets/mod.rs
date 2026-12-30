@@ -10,6 +10,7 @@ pub mod frontmatter;
 pub mod gate_tokens;
 pub mod id_checks;
 pub mod id_utils;
+pub mod item_lookup;
 pub mod js_text;
 pub mod kit_bugs;
 pub mod lapse_rule;

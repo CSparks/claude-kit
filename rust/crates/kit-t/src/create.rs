@@ -53,7 +53,7 @@ pub fn create(task: &mut Task, verb: &str) -> Done {
 
     let id = reserve(task.call, &task.root, store).map_err(thrown)?;
     let (title, body) = (trim(&title), trim(&body));
-    let new = New { store, id: &id, priority: priority.as_deref(), title, links: &task.flags.list("links"), text: if body.is_empty() { title } else { body } };
+    let new = New { store, id: &id, kind: None, priority: priority.as_deref(), title, links: &task.flags.list("links"), text: if body.is_empty() { title } else { body } };
     let rel = write_new(&task.ai(), &new, task.call.now_ms).map_err(thrown)?;
     let path = jspath::join(Style::native(), &[&task.ai(), &rel]);
     let mut text = read(&path).map_err(thrown)?.replacen("[<YYYY-MM-DD HH:MM>]", &format!("[{}]", stamp(task.call.now_ms)), 1);

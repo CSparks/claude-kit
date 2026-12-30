@@ -41,13 +41,27 @@ pub fn title(text: &str) -> String {
     format!("{}…", words.trim_end_matches(is_space))
 }
 
+/// The `(kind)` a capture starts with, "" without one, and the text after it.
+pub fn kind_and_text(capture: &str) -> (&str, &str) {
+    let text = trim(capture);
+    match pattern!(r"(?i)^\(([a-z][\w-]*)\)").captures(text) {
+        Some(found) => (found.get(1).map_or("", |kind| kind.as_str()), trim(&text[found[0].len()..])),
+        None => ("", text),
+    }
+}
+
 /// Lower-case words joined by dashes, `or` when no letter is left.
 pub fn slug(text: &str, or: &str) -> String {
+    slug_within(text, or, SLUG_LETTERS)
+}
+
+/// [`slug`] of at most `letters`.
+pub fn slug_within(text: &str, or: &str, letters: usize) -> String {
     let text = text.to_lowercase();
     let dashed = pattern!(r"[^a-z\d]+").replace_all(&text, "-");
     let dashed = dashed.strip_prefix('-').unwrap_or(&dashed);
     let dashed = dashed.strip_suffix('-').unwrap_or(dashed);
-    if dashed.is_empty() { or.to_string() } else { dashed.chars().take(SLUG_LETTERS).collect() }
+    if dashed.is_empty() { or.to_string() } else { dashed.chars().take(letters).collect() }
 }
 
 #[cfg(test)]

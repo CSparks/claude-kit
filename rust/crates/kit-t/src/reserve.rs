@@ -28,31 +28,63 @@ fn own_folder(temp: &str, project: &str) -> Result<String, String> {
     Ok(folder)
 }
 
+/// The ids of one store of a project.
+pub struct Ids<'a> {
+    call: &'a Call,
+    /// The project's store folder, which holds its settings.
+    ai: &'a str,
+    /// The folder whose name the markers are kept under.
+    owner: &'a str,
+    store: &'a str,
+    /// What the project's ids start with, "" when its settings do not say.
+    pub key: String,
+    pad: usize,
+}
+
+impl<'a> Ids<'a> {
+    pub fn of(call: &'a Call, ai: &'a str, owner: &'a str, store: &'a str) -> Ids<'a> {
+        let known = read_id_config(Path::new(ai));
+        Ids { call, ai, owner, store, key: known.key, pad: known.pad }
+    }
+
+    /// The highest number an item of the store has.
+    pub fn highest(&self) -> u64 {
+        max_num(&scan_stores_cached(self.ai, &cache_dir(&self.call.env, &self.call.kit_root)), self.store)
+    }
+
+    /// Takes the first free id above `number`.
+    pub fn above(&self, number: u64) -> Result<String, String> {
+        let project = Sha1::digest(self.call.resolve(self.owner).to_lowercase().as_bytes());
+        let project: String = project.iter().take(NAME_BYTES).map(|byte| format!("{byte:02x}")).collect();
+        let folder = own_folder(&self.call.env.temp_dir(), &project)?;
+        for number in (number + 1)..=(number + TRIES) {
+            let id = format_item_id(&self.key, self.store, number, self.pad);
+            let marker = jspath::join(Style::native(), &[&folder, &id]);
+            match fs::OpenOptions::new().write(true).create_new(true).open(&marker) {
+                Ok(mut file) => {
+                    file.write_all(std::process::id().to_string().as_bytes()).map_err(|why| file_error(&why, "write", &marker))?;
+                    return Ok(id);
+                }
+                Err(why) if why.kind() == ErrorKind::AlreadyExists => {}
+                Err(why) => return Err(file_error(&why, "open", &marker)),
+            }
+        }
+        Err(format!("could not reserve a free {} id after {TRIES} attempts", self.store))
+    }
+
+    /// Takes the next free id.
+    pub fn next(&self) -> Result<String, String> {
+        if self.key.is_empty() {
+            let config = jspath::join(Style::native(), &[self.ai, "config.yml"]);
+            return Err(format!("no ids.key in {config} — add an ids block (ids: key: ABC, pad: 3)"));
+        }
+        self.above(self.highest())
+    }
+}
+
 /// The next free id of `store` in the project at `root`.
 pub fn reserve(call: &Call, root: &str, store: &str) -> Result<String, String> {
-    let ai = jspath::join(Style::native(), &[root, ".ai"]);
-    let ids = read_id_config(Path::new(&ai));
-    if ids.key.is_empty() {
-        let config = jspath::join(Style::native(), &[&ai, "config.yml"]);
-        return Err(format!("no ids.key in {config} — add an ids block (ids: key: ABC, pad: 3)"));
-    }
-    let highest = max_num(&scan_stores_cached(&ai, &cache_dir(&call.env, &call.kit_root)), store);
-    let project = Sha1::digest(call.resolve(root).to_lowercase().as_bytes());
-    let project: String = project.iter().take(NAME_BYTES).map(|byte| format!("{byte:02x}")).collect();
-    let folder = own_folder(&call.env.temp_dir(), &project)?;
-    for number in (highest + 1)..=(highest + TRIES) {
-        let id = format_item_id(&ids.key, store, number, ids.pad);
-        let marker = jspath::join(Style::native(), &[&folder, &id]);
-        match fs::OpenOptions::new().write(true).create_new(true).open(&marker) {
-            Ok(mut file) => {
-                file.write_all(std::process::id().to_string().as_bytes()).map_err(|why| file_error(&why, "write", &marker))?;
-                return Ok(id);
-            }
-            Err(why) if why.kind() == ErrorKind::AlreadyExists => {}
-            Err(why) => return Err(file_error(&why, "open", &marker)),
-        }
-    }
-    Err(format!("could not reserve a free {store} id after {TRIES} attempts"))
+    Ids::of(call, &jspath::join(Style::native(), &[root, ".ai"]), root, store).next()
 }
 
 #[cfg(test)]
