@@ -9,7 +9,6 @@
 //! hook-service --root <kit folder> --answer   answer the one event on standard input, without a service
 //! hook-service --root <kit folder> --door     run as the door of Claude Code's `http` hook lines ([`door`])
 //! hook-service --times                        print what every hook cost and how often it ran
-//! hook-service --wiring <tree>                print what keeps a kit copy from being published ([`published_wiring`])
 //! ```
 //!
 //! `POST /event/<name>` takes `{ payload, env, cwd }` and gives `{ status, stdout, stderr }`, what the event's hook lines
@@ -35,7 +34,6 @@ pub mod meter;
 pub mod once;
 pub mod pause;
 pub mod proof;
-pub mod published_wiring;
 pub mod resident;
 pub mod said;
 mod self_check;

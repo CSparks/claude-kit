@@ -1,0 +1,8 @@
+{
+  "hook-service": ["hook-service", "kit-hook"],
+  "kit-sync-data": ["kit-sync-data"],
+  "kit-build": ["kit-build"],
+  "kit-q": ["kit-q"],
+  "kit-api": ["kit"],
+  "kit-status-line": ["kit-status-line"]
+}

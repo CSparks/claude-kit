@@ -54,11 +54,14 @@ pub fn stop_processes_under(dirs: &[String], cwd: &str, env: &Env) {
     }
 }
 
-fn remove_tree(path: &str) -> bool {
+/// Removes the export at `path`, a folder in `parent`, trying again while something holds it; whether it is gone.
+pub fn remove_scratch(parent: &str, path: &str) -> bool {
     for attempt in 0..=SCRATCH_RM_RETRIES {
-        match fs::remove_dir_all(path) {
+        if fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound) {
+            return true;
+        }
+        match kit_base::guarded_delete::remove_folder_beneath(parent.as_ref(), path.as_ref()) {
             Ok(()) => return true,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return true,
             // A file of the same name is removed as `rmSync` removes it.
             Err(_) if fs::remove_file(path).is_ok() => return true,
             Err(_) if attempt < SCRATCH_RM_RETRIES => thread::sleep(Duration::from_millis(SCRATCH_RM_DELAY_MS * (attempt + 1))),
@@ -85,5 +88,5 @@ pub fn sweep_scratch(parent: &str, is_alive: &dyn Fn(u64) -> bool, stop: &dyn Fn
     dead.sort();
     let paths: Vec<String> = dead.iter().map(|name| jspath::join(Style::native(), &[parent, name])).collect();
     stop(&paths);
-    dead.into_iter().zip(paths).filter(|(_, path)| remove_tree(path)).map(|(name, _)| name).collect()
+    dead.into_iter().zip(paths).filter(|(_, path)| remove_scratch(parent, path)).map(|(name, _)| name).collect()
 }

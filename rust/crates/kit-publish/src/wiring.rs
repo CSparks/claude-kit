@@ -1,5 +1,5 @@
 //! Whether the `hooks/hooks.json` of a kit copy has every tool call judged and names only files the copy holds. A copy that
-//! fails this would be published with no check running and nothing saying so. `hook-service --wiring <tree>` prints the faults.
+//! fails this would be published with no check running and nothing saying so.
 
 use std::fs;
 use std::sync::LazyLock;
@@ -8,7 +8,6 @@ use kit_base::jspath::{self, Style};
 use regex::Regex;
 use serde_json::Value;
 
-pub const WIRING: &str = "--wiring";
 const HOOKS: &str = "hooks";
 const FILE: &str = "hooks/hooks.json";
 const WORKSPACE: &str = "rust/Cargo.toml";
@@ -21,7 +20,7 @@ fn fixed(source: &str) -> Regex {
     Regex::new(source).unwrap_or_else(|error| unreachable!("fixed pattern: {error}"))
 }
 
-/// The door of the hook service, which a line of type `http` posts to ([`crate::door`]).
+/// The door of the hook service, which a line of type `http` posts to (hook-service/src/door.rs).
 static DOOR: LazyLock<Regex> = LazyLock::new(|| fixed(r"^http://127\.0\.0\.1:[0-9]+/claude/PreToolUse$"));
 /// A file of the copy, named from the plugin's folder or, by way of the plugin's data folder, from the published copy.
 static PLACES: LazyLock<[Regex; 2]> = LazyLock::new(|| [fixed(r#"\$\{CLAUDE_PLUGIN_ROOT\}/([^"'\s]+)"#), fixed(r#"claude-kit-runtime/current/([^"'\s]+)"#)]);

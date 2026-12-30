@@ -45,6 +45,36 @@ pub fn every() -> Option<Vec<String>> {
     listed.status.success().then(|| String::from_utf8_lossy(&listed.stdout).lines().map(str::to_string).collect())
 }
 
+/// The program file of process `pid` by its real path, whatever link it was started through.
+#[cfg(windows)]
+fn program_file(pid: u32) -> Option<String> {
+    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    use crate::process_table::windows::Owned;
+
+    const LONGEST_PATH: usize = 32_768;
+    let mut path = vec![0u16; LONGEST_PATH];
+    let mut length = u32::try_from(path.len()).ok()?;
+    // SAFETY: plain numbers; the handle is checked.
+    let process = Owned::new(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) })?;
+    // SAFETY: the call writes at most `length` units into `path` and sets `length` to what it wrote.
+    let read = unsafe { QueryFullProcessImageNameW(process.0, PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut length) } != 0;
+    read.then(|| String::from_utf16_lossy(&path[..length as usize]))
+}
+
+/// The program file of every process this user may read, `None` when the processes cannot be listed.
+#[cfg(windows)]
+pub fn program_files() -> Option<Vec<String>> {
+    Some(rows()?.into_iter().filter_map(|row| program_file(row.pid)).collect())
+}
+
+/// The program file of every process this user may read. A system without `/proc` tells none.
+#[cfg(not(windows))]
+pub fn program_files() -> Option<Vec<String>> {
+    let read = |entry: std::fs::DirEntry| Some(std::fs::read_link(entry.path().join("exe")).ok()?.to_string_lossy().into_owned());
+    Some(std::fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(read).collect())
+}
+
 /// One entry per running program file `name`, `None` for a line that cannot be read; `None` when the processes cannot be
 /// listed.
 #[cfg(windows)]
@@ -66,6 +96,9 @@ mod tests {
     fn this_program_is_among_the_command_lines() {
         let own = std::env::current_exe().unwrap().file_stem().unwrap().to_string_lossy().to_lowercase();
         assert!(every().unwrap().iter().any(|line| line.to_lowercase().contains(&own)));
+        let files = program_files().unwrap();
+        assert!(files.is_empty() || files.iter().any(|file| file.to_lowercase().contains(&own)));
+        assert!(!cfg!(windows) || !files.is_empty());
     }
 
     #[cfg(windows)]

@@ -78,6 +78,23 @@ pub fn read_broker_config(root: &str, ai_dir: Option<&str>, env: &Env) -> Result
     normalize_broker(root, broker, env)
 }
 
+fn target_dir_of(root: &str, broker: &Value) -> String {
+    let style = Style::native();
+    let named = text_or(broker.get("target_dir"), &native_join(&[root, "target"]));
+    if jspath::is_absolute(style, &named) { named } else { jspath::resolve(style, root, &[&named]) }
+}
+
+fn lock_in(home: &str) -> String {
+    native_join(&[home, "broker.lock"])
+}
+
+/// The lock of the root lane of the checkout at `root`, read without probing the machine; a config the broker refuses has one.
+pub fn root_lane_lock(root: &str) -> String {
+    let text = std::fs::read(native_join(&[root, ".ai", "config.yml"])).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let target = target_dir_of(root, parse_yaml(&text).get("broker").unwrap_or(&Value::Null));
+    lock_in(&native_join(&[&target, "broker"]))
+}
+
 fn text_or(value: Option<&Value>, default: &str) -> String {
     match value {
         Some(v) if js_value::truthy(Some(v)) => js_value::string(v),
@@ -127,9 +144,7 @@ fn machine(env: &Env) -> Machine {
 /// The `broker:` section `broker` of the checkout at `root`, defaults filled in. `Err` is a config the broker refuses.
 pub fn normalize_broker(root: &str, broker: &Value, env: &Env) -> Result<BrokerConfig, String> {
     let get = |key: &str| broker.get(key);
-    let style = Style::native();
-    let target_raw = text_or(get("target_dir"), &native_join(&[root, "target"]));
-    let target_dir = if jspath::is_absolute(style, &target_raw) { target_raw } else { jspath::resolve(style, root, &[&target_raw]) };
+    let target_dir = target_dir_of(root, broker);
     let parallelism = |key: &str| get("parallelism").and_then(|p| p.get(key));
     let jobs = resolve_jobs(parallelism("jobs"), machine(env));
     let threads = js_value::number(parallelism("test_threads"));
@@ -216,7 +231,7 @@ pub fn broker_paths(cfg: &BrokerConfig) -> BrokerPaths {
         queue: under("queue"),
         results: under("results"),
         logs: under("logs"),
-        lock: under("broker.lock"),
+        lock: lock_in(&home),
         beat: under("broker.beat"),
         spawning: under("broker.spawning"),
         home,

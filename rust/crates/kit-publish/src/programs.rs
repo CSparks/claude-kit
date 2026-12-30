@@ -1,0 +1,80 @@
+//! The programs a published copy holds in its `bin/`. The tree that is published names them itself, so an uncommitted edit
+//! decides nothing.
+
+use std::fs;
+use std::path::Path;
+
+use kit_base::Env;
+use serde_json::{Map, Value};
+
+use crate::children::shown;
+use crate::places::{exists, join};
+
+/// The program names by the Cargo package that builds them.
+const LIST: &str = "rust/published-programs.json";
+/// The list of the kit this program was built from, for a tree older than the file.
+const OWN_LIST: &str = include_str!("../../../published-programs.json");
+const WORKSPACE: &str = "rust/Cargo.toml";
+const BIN: &str = "bin";
+const EXE: &str = std::env::consts::EXE_SUFFIX;
+
+pub struct Programs {
+    packages: Vec<String>,
+    files: Vec<String>,
+}
+
+impl Programs {
+    /// What the tree at `tree` names; nothing when it has no Rust workspace.
+    pub fn of(tree: &str) -> Result<Programs, String> {
+        let mut programs = Programs { packages: Vec::new(), files: Vec::new() };
+        if !exists(&join(&[tree, WORKSPACE])) {
+            return Ok(programs);
+        }
+        let file = join(&[tree, LIST]);
+        let text = if exists(&file) { fs::read_to_string(&file).map_err(|why| format!("{file} cannot be read: {why}"))? } else { OWN_LIST.to_string() };
+        let list: Map<String, Value> = serde_json::from_str(&text).map_err(|why| format!("{file} is no list of programs: {why}"))?;
+        for (package, names) in list {
+            let names = names.as_array().filter(|names| names.iter().all(Value::is_string)).ok_or_else(|| format!("{file} names no programs for {package}"))?;
+            programs.files.extend(names.iter().filter_map(Value::as_str).map(|name| format!("{name}{EXE}")));
+            programs.packages.push(package);
+        }
+        Ok(programs)
+    }
+
+    /// Those that `tree` does not hold.
+    pub fn missing(&self, tree: &str) -> Vec<&str> {
+        self.files.iter().map(String::as_str).filter(|file| !exists(&join(&[tree, BIN, file]))).collect()
+    }
+
+    /// Builds them in release from `tree` with `target_dir` as the build folder, and puts them in the `bin/` of `tree`. Cargo
+    /// is started in `cwd`, whose settings are the ones it reads.
+    pub fn build(&self, tree: &str, target_dir: &str, cwd: &str, env: &Env) -> Result<(), String> {
+        if self.files.is_empty() {
+            return Ok(());
+        }
+        let manifest = join(&[tree, WORKSPACE]);
+        let mut args = vec!["build", "--release", "--manifest-path", &manifest];
+        args.extend(self.packages.iter().flat_map(|package| ["-p", package.as_str()]));
+        let mut env = env.clone();
+        env.set("CARGO_TARGET_DIR", target_dir);
+        let failed = |why: String| format!("the release build of {} failed ({why})", self.packages.join(" and "));
+        match shown("cargo", &args, cwd, &env) {
+            Ok(0) => self.put(&join(&[target_dir, "release"]), tree, self.files.iter().map(String::as_str)),
+            Ok(code) => Err(failed(format!("cargo ended with {code}"))),
+            Err(why) => Err(failed(why)),
+        }
+    }
+
+    /// Copies those of `files` that `from` holds into the `bin/` of `tree`.
+    pub fn put<'a>(&self, from: &str, tree: &str, files: impl Iterator<Item = &'a str>) -> Result<(), String> {
+        let bin = join(&[tree, BIN]);
+        fs::create_dir_all(&bin).map_err(|why| format!("{bin} cannot be made: {why}"))?;
+        for file in files {
+            let source = join(&[from, file]);
+            if Path::new(&source).exists() {
+                fs::copy(&source, join(&[&bin, file])).map_err(|why| format!("{source} cannot be copied into {bin}: {why}"))?;
+            }
+        }
+        Ok(())
+    }
+}

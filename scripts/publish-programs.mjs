@@ -6,13 +6,13 @@
 //   missingPrograms(tree)                  -> those of them it does not hold
 //   buildPrograms(tree, { targetDir })     -> builds them in release from `tree` and puts them in `tree`/bin; throws on a failed build
 
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { CHILD_OPTIONS } from './runtime-publish-guard.mjs';
 
-/** The programs by the Cargo package that builds them. */
-const PROGRAMS = { 'hook-service': ['hook-service', 'kit-hook'], 'kit-sync-data': ['kit-sync-data'], 'kit-build': ['kit-build'], 'kit-q': ['kit-q'], 'kit-api': ['kit'], 'kit-status-line': ['kit-status-line'] };
+/** The programs by the Cargo package that builds them; the Rust publisher reads the same file. */
+const PROGRAMS = JSON.parse(readFileSync(new URL('../rust/published-programs.json', import.meta.url), 'utf8'));
 const PROGRAM_PACKAGES = Object.keys(PROGRAMS);
 const EXE = process.platform === 'win32' ? '.exe' : '';
 

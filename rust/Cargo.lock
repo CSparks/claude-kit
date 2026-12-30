@@ -1613,6 +1613,7 @@ dependencies = [
  "kit-base",
  "kit-builds",
  "kit-cap",
+ "kit-publish",
  "kit-shell",
  "kit-store",
  "kit-t",
@@ -1709,6 +1710,18 @@ dependencies = [
  "kit-t",
  "regex",
  "sha1",
+]
+
+[[package]]
+name = "kit-publish"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "kit-base",
+ "kit-broker",
+ "kit-store",
+ "regex",
+ "serde_json",
 ]
 
 [[package]]

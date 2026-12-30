@@ -12,6 +12,7 @@ path = "src/main.rs"
 kit-base.workspace = true
 kit-builds = { path = "../kit-builds" }
 kit-cap = { path = "../kit-cap" }
+kit-publish = { path = "../kit-publish" }
 kit-store.workspace = true
 kit-t = { path = "../kit-t" }
 

@@ -39,6 +39,15 @@ fn lanes_and_paths_follow_the_submodules() {
 }
 
 #[test]
+fn the_root_lanes_lock_is_found_without_the_rest_of_the_config() {
+    let dir = Scratch::new("config-lock");
+    assert_eq!(root_lane_lock(&dir.root()), dir.path("target/broker/broker.lock"));
+    dir.write(".ai/config.yml", "broker:\n  target_dir: build/out\n  repos:\n    - { name: x, remote: none, submodule: true }\n");
+    assert!(read_broker_config(&dir.root(), None, &env(&dir)).is_err());
+    assert_eq!(root_lane_lock(&dir.root()), dir.path("build/out/broker/broker.lock"));
+}
+
+#[test]
 fn a_missing_file_is_an_empty_config_and_a_bad_remote_is_refused() {
     let dir = Scratch::new("config-none");
     let cfg = read_broker_config(&dir.root(), None, &env(&dir)).expect("config");

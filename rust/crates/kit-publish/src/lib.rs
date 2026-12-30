@@ -1,0 +1,33 @@
+//! `publish`: seals the committed kit into the runtime folder every session runs from, and goes one step back.
+//!
+//! ```text
+//! kit publish --repo <checkout> [--runtime <dir>] [--keep N]   HEAD's tree as <runtime>/<sha>, then `current` leads there
+//! kit publish --repo <checkout> --back                         `current` returns to the copy it left; again to come forward
+//! kit publish --repo <checkout> --followup [<ref>]             the recorded test files, on an export of <ref>, else HEAD
+//! kit publish --restart-service                                a fresh hook service of the copy `current` names
+//! ```
+//!
+//! The first two refuse outside `npm run publish:runtime` and `npm run publish:back`. The working tree is never published.
+//!
+//! The runtime folder holds one sealed copy per `<sha>` (the tree of the commit and its programs in `bin/`), the link
+//! `current`, `previous` (the sha `current` left), `cache` (linked into each copy as `.cache`), `cargo-target` (the build
+//! folder of the programs) and, while one publish runs, `publish.lock`. scripts/runtime-publish.mjs keeps the same folder in
+//! the same form, and the two keep each other out.
+
+mod agent_dates;
+mod back;
+mod children;
+mod drift;
+mod export;
+mod followup;
+mod holders;
+mod lock;
+mod places;
+mod programs;
+mod prune;
+mod seal;
+mod service;
+pub mod wiring;
+mod words;
+
+pub use words::run;

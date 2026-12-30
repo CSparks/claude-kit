@@ -1,10 +1,10 @@
-//! What the publisher is told of a copy's hooks.json, case by case beside scripts/publish-wiring.mjs, which it still calls.
+//! What the publisher is told of a copy's hooks.json, case by case beside scripts/publish-wiring.mjs.
 
 use std::fs;
 use std::process::Command;
 
 use hook_core::testing::TempDir;
-use hook_service::published_wiring::faults;
+use kit_publish::wiring::faults;
 use serde_json::{json, Value};
 
 const KIT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
@@ -101,15 +101,4 @@ fn a_tree_without_programs_or_wiring_has_no_fault_and_a_damaged_wiring_has_one()
     for found in [Some(faults(&copy.path(""))), of_the_script(&copy.path(""))].into_iter().flatten() {
         assert!(matches!(&found[..], [only] if only.starts_with("hooks/hooks.json cannot be read (")), "{found:?}");
     }
-}
-
-#[test]
-fn the_program_prints_each_fault_and_ends_with_a_failure() {
-    let copy = TempDir::new("wiring");
-    let asked = || Command::new(env!("CARGO_BIN_EXE_hook-service")).args(["--wiring", &copy.path("")]).output().unwrap();
-    assert!(asked().status.success() && asked().stdout.is_empty());
-    copy.write("rust/Cargo.toml", "\n");
-    copy.write("hooks/hooks.json", &json!({ "modules": ["./service-module/module.js"] }).to_string());
-    assert!(!asked().status.success());
-    assert_eq!(String::from_utf8_lossy(&asked().stdout), "hooks/hooks.json names hooks/service-module/module.js, which the copy does not hold\n");
 }
