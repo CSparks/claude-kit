@@ -1610,6 +1610,12 @@ dependencies = [
 name = "kit-api"
 version = "0.1.0"
 dependencies = [
+ "kit-base",
+ "kit-shell",
+ "kit-store",
+ "kit-t",
+ "regex",
+ "serde_json",
  "windows-sys 0.61.2",
 ]
 
@@ -1737,6 +1743,17 @@ dependencies = [
  "hook-sync-data",
  "kit-base",
  "serde_json",
+]
+
+[[package]]
+name = "kit-t"
+version = "0.1.0"
+dependencies = [
+ "kit-base",
+ "kit-store",
+ "regex",
+ "serde_json",
+ "sha1",
 ]
 
 [[package]]

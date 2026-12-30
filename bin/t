@@ -1,7 +1,13 @@
 #!/bin/sh
-# Runs the published kit runtime's copy of the script; CLAUDE_KIT_LIVE=1 runs this checkout's copy (KIT-T1633).
+# Runs the published kit runtime's program, or its copy of the script when it holds none (KIT-T2574); CLAUDE_KIT_LIVE=1 runs
+# this checkout's script (KIT-T1633).
 script=scripts/t.mjs
 target="$(dirname "$0")/../$script"
-runtime="${CLAUDE_KIT_RUNTIME:-${CLAUDE_HOME:-$HOME/.claude}/claude-kit-runtime}/current/$script"
-if [ "$CLAUDE_KIT_LIVE" != 1 ] && [ -f "$runtime" ]; then target=$runtime; fi
+current="${CLAUDE_KIT_RUNTIME:-${CLAUDE_HOME:-$HOME/.claude}/claude-kit-runtime}/current"
+if [ "$CLAUDE_KIT_LIVE" != 1 ]; then
+  for program in "$current/bin/kit.exe" "$current/bin/kit"; do
+    if [ -x "$program" ]; then exec "$program" t "$@"; fi
+  done
+  if [ -f "$current/$script" ]; then target=$current/$script; fi
+fi
 exec node "$target" "$@"

@@ -33,8 +33,9 @@ pub mod scan_dir;
 pub mod show;
 pub mod target;
 pub mod text;
-pub mod unserved;
 pub mod verbs;
+
+pub(crate) use kit_store::unserved;
 
 /// Why a call has no rows.
 #[derive(Clone, Debug, PartialEq, Eq)]

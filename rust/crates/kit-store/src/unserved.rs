@@ -5,10 +5,9 @@
 use std::fs;
 use std::time::Duration;
 
+use kit_base::jspath::{self, Style};
 use kit_base::served_mark::{self, age, is_heard, is_id};
 use kit_base::Env;
-
-use crate::ctx::join;
 
 const TOLD_AGAIN: Duration = Duration::from_secs(24 * 60 * 60);
 const NOTICE: &str = "KIT GATES OFF in this session: the hook service does not hear from it, so no kit hook runs here: no call, commit, questionnaire or reply is checked, and no ruling is put before you. \
@@ -23,22 +22,22 @@ struct Session {
     id: String,
 }
 
-/// This session when no hook runs in it; `None` outside Claude Code and where the service has marked nothing yet.
+/// The caller's session when no hook runs in it; `None` outside Claude Code and where the service has marked nothing yet.
 fn unheard(env: &Env) -> Option<Session> {
     let id = env.non_empty("CLAUDE_CODE_SESSION_ID").filter(|id| is_id(id))?;
     let dir = served_mark::dir(env);
     (!is_heard(&dir, id)).then(|| Session { dir, id: id.to_string() })
 }
 
-/// Whether no hook runs in this session.
+/// Whether the caller's session is one no hook runs in.
 pub fn is_unserved(env: &Env) -> bool {
     unheard(env).is_some()
 }
 
-/// The notice for this session, `None` when hooks run in it or it was told today.
+/// The notice for the caller's session, `None` when hooks run in it or it was told within a day.
 pub fn notice(env: &Env) -> Option<&'static str> {
     let Session { dir, id } = unheard(env)?;
-    let told = join(&[&dir, &format!("told-{id}")]);
+    let told = jspath::join(Style::native(), &[&dir, &format!("told-{id}")]);
     if age(&told).is_some_and(|age| age < TOLD_AGAIN) {
         return None;
     }
@@ -54,18 +53,18 @@ mod tests {
 
     #[test]
     fn a_session_whose_mark_grew_old_is_told_once() {
-        let home = join(&[&std::env::temp_dir().to_string_lossy(), &format!("kit-q-unserved-{}", std::process::id())]);
+        let home = std::env::temp_dir().join(format!("kit-unserved-{}", std::process::id()));
         let mut env = Env::from_process();
-        for (name, value) in [("CLAUDE_HOME", home.as_str()), ("CLAUDE_CODE_SESSION_ID", "s1")] {
+        for (name, value) in [("CLAUDE_HOME", home.to_string_lossy().as_ref()), ("CLAUDE_CODE_SESSION_ID", "s1")] {
             env.set(name, value);
         }
-        let served = served_mark::dir(&env);
+        let served = std::path::PathBuf::from(served_mark::dir(&env));
         fs::create_dir_all(&served).unwrap();
-        let mark = |ago: Duration| File::create(join(&[&served, "s1"])).unwrap().set_modified(SystemTime::now() - ago).unwrap();
-        fs::write(join(&[&served, served_mark::WATCH_STAMP]), "1").unwrap();
+        let mark = |ago: Duration| File::create(served.join("s1")).unwrap().set_modified(SystemTime::now() - ago).unwrap();
+        fs::write(served.join(served_mark::WATCH_STAMP), "1").unwrap();
         mark(Duration::from_secs(11 * 60));
         assert!(!is_unserved(&env), "a call may last that long");
-        mark(served_mark::HOLDS +Duration::from_secs(1));
+        mark(served_mark::HOLDS + Duration::from_secs(1));
         assert!(is_unserved(&env));
         assert_eq!(notice(&env), Some(NOTICE));
         assert_eq!(notice(&env), None, "once");

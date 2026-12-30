@@ -13,6 +13,7 @@ pub mod js;
 pub mod agent_reconcile;
 pub mod block_triage;
 pub mod closure_scans;
+pub mod command;
 pub mod config;
 pub mod difficulty;
 pub mod exclusions;
@@ -31,6 +32,7 @@ pub mod store_write;
 pub mod subagent_transcript;
 pub mod unbounded;
 pub mod unchecked_handbacks;
+pub mod unserved;
 pub mod write_policy;
 
 pub mod agent_claims;

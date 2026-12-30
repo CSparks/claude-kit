@@ -7,8 +7,10 @@ use std::io;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use kit_base::stat_cache::mtime_ms;
+use kit_base::jspath::{self, Style};
+use kit_base::stat_cache::{mtime_ms, path_key, stat_cached, FileStat};
 use regex::Regex;
+use serde_json::Value;
 
 use super::frontmatter::{field, frontmatter_block};
 use super::js_text::locale_compare;
@@ -148,6 +150,22 @@ pub fn scan_stores(ai_dir: &Path) -> io::Result<Vec<Item>> {
     Ok(items)
 }
 
+/// [`scan_stores`], opening only the files whose time or size changed since the last scan kept in `cache`.
+pub fn scan_stores_cached(ai_dir: &str, cache: &str) -> Vec<Item> {
+    let files = stat_store_files(Path::new(ai_dir));
+    let path = |file: &StoreFile| jspath::join(Style::native(), &[ai_dir, &file.sub, &file.file]);
+    let stats: Vec<FileStat> =
+        files.iter().map(|file| FileStat { path: path(file), name: file.file.clone(), mtime_ms: file.mtime_ms, size: file.size }).collect();
+    let id = |path: &str| read_text(Path::new(path)).map_or(Value::Null, |text| Value::from(field(frontmatter_block(&text), "id")));
+    let ids = stat_cached(cache, &format!("store-ids-{}", path_key(ai_dir)), &stats, id);
+    let item = |(file, id): (StoreFile, Value)| {
+        let (fm_id, file_id) = (id.as_str().unwrap_or_default().to_string(), id_from_filename(&file.file).to_string());
+        let id = if fm_id.is_empty() { file_id.clone() } else { fm_id.clone() };
+        Item { id, store: file.store, sub: file.sub, file: file.file, fm_id, file_id }
+    };
+    files.into_iter().zip(ids).map(item).collect()
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct StoreFile {
     pub store: String,
@@ -192,9 +210,14 @@ pub fn compare_ids(a: &str, b: &str) -> Ordering {
 
 /// The highest number any file claims for the store's type letter.
 pub fn max_store_num(ai_dir: &Path, store: &str) -> io::Result<u64> {
+    Ok(max_num(&scan_stores(ai_dir)?, store))
+}
+
+/// [`max_store_num`] of items already scanned.
+pub fn max_num(items: &[Item], store: &str) -> u64 {
     let letter = store_letter(store);
     let mut max = 0;
-    for item in scan_stores(ai_dir)? {
+    for item in items {
         for claim in [&item.id, &item.file_id] {
             let Some(found) = CLAIM.as_ref().and_then(|p| p.captures(claim)) else { continue };
             let counts = match found.get(1) {
@@ -206,22 +229,35 @@ pub fn max_store_num(ai_dir: &Path, store: &str) -> io::Result<u64> {
             }
         }
     }
-    Ok(max)
+    max
 }
 
 pub fn format_item_id(key: &str, store: &str, num: u64, pad: usize) -> String {
     format!("{key}-{}{num:0pad$}", store_letter(store))
 }
 
-fn holder(ai_dir: &Path, id: &str) -> io::Result<Option<Item>> {
-    Ok(scan_stores(ai_dir)?.into_iter().find(|i| i.id == id || i.file_id == id))
+/// The path of the first item file whose name starts with `id`. Opens none.
+fn named(ai_dir: &Path, id: &str) -> Option<String> {
+    let subs = store_dirs(ai_dir).into_iter().flat_map(|store| subdirs(&store));
+    subs.into_iter().find_map(|sub| {
+        let files = names(&ai_dir.join(&sub)).unwrap_or_default();
+        files.iter().find(|(file, _)| item_file(file) && id_from_filename(file) == id).map(|(file, _)| format!("{sub}/{file}"))
+    })
+}
+
+fn holder(ai_dir: &Path, id: &str) -> io::Result<Option<String>> {
+    match named(ai_dir, id) {
+        Some(path) => Ok(Some(path)),
+        None => Ok(scan_stores(ai_dir)?.into_iter().find(|item| item.id == id).map(|item| item.rel_path())),
+    }
 }
 
 pub fn id_exists(ai_dir: &Path, id: &str) -> io::Result<bool> {
     Ok(holder(ai_dir, id)?.is_some())
 }
 
-/// The store-relative path of the file holding `id`, "" when none.
+/// The store-relative path of the file holding `id`, "" when none. A file named by the id comes before one that only
+/// carries it.
 pub fn file_for_id(ai_dir: &Path, id: &str) -> io::Result<String> {
-    Ok(holder(ai_dir, id)?.map_or_else(String::new, |i| i.rel_path()))
+    Ok(holder(ai_dir, id)?.unwrap_or_default())
 }

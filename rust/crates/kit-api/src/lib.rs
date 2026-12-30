@@ -1,1 +1,4 @@
-//! The kit's commands asked of the resident service, and run in this process when none answers.
+//! The kit's commands behind one program, `kit <command> …`, which the launchers in `bin/` start.
+
+pub mod commands;
+pub mod entry;

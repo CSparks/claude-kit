@@ -10,6 +10,7 @@ mod schema;
 pub mod similar;
 mod sync;
 pub mod testing;
+pub mod trail;
 
 pub use front::{
     amendments, commented_tickets, decision_texts,front_held, fronts, fronts_behind, held_files, item_text, landed_and_open, open_counts, stamped,
