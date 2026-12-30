@@ -72,6 +72,15 @@ pub fn field(fm: &str, key: &str) -> String {
     raw_value(fm, key).map(unquote).unwrap_or_default().to_string()
 }
 
+/// The block with a scalar set in place, or added at its end when the key is absent. The line keeps its own ending.
+pub fn set_field(fm: &str, key: &str, value: &str) -> String {
+    let held = lines_with_offsets(fm).find(|(_, line)| line.strip_prefix(key).is_some_and(|rest| rest.starts_with(':')));
+    match held {
+        Some((at, line)) => format!("{}{key}: {value}{}", &fm[..at], &fm[at + line.len()..]),
+        None => format!("{fm}\n{key}: {value}"),
+    }
+}
+
 /// An inline list (`links: [A, B]`) or one bare scalar.
 pub fn list_field(fm: &str, key: &str) -> Vec<String> {
     let Some(raw) = raw_value(fm, key).filter(|raw| !raw.is_empty()) else {
