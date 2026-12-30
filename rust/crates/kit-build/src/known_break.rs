@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
 
-use hook_file_rules::broken_crates::{errors, mark_broken, package_crates, Failure, Markers, Writers};
+use hook_file_rules::broken_crates::{errors, judged, mark_broken, package_crates, Failure, Markers, Writers};
 use hook_file_rules::crate_checks::error_files;
 use hook_file_rules::unreachable_source::is_unreachable_source;
 use kit_base::jspath::{self, Style};
@@ -58,7 +58,7 @@ fn breaks_dir(at: Place) -> String {
 /// Notes the failed compile of `scope` that started at `began_ms` and said `output`. The record is dated from that start,
 /// since a shell or git may write a source while cargo reads.
 pub fn note(scope: &[String], flags: &[String], writer: &str, output: &str, began_ms: i64, now_ms: i64, at: Place) {
-    let files = error_files(output, at.cwd);
+    let (files, crates) = judged(output, scope, error_files(output, at.cwd), package_crates(output, scope, at.cwd));
     if files.is_empty() {
         return;
     }
@@ -68,7 +68,6 @@ pub fn note(scope: &[String], flags: &[String], writer: &str, output: &str, bega
     let holders = Holders { dir: holders_dir(env) };
     let trees = check_trees(&root, env);
     let tree_of = |file: &str| paths::git_root_of_file(file, env);
-    let crates = package_crates(output, scope, at.cwd);
     let checker = Some(writer).filter(|writer| !writer.is_empty());
     let failure = Failure { output, files: &files, crates: &crates, scope, checker, trees: &trees, tree_of: &tree_of, now_ms };
     mark_broken(&Markers::of(env), &failure, &Writers { turns: &turns, holders: &holders, env });

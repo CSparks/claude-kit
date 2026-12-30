@@ -4,6 +4,7 @@
 //! build slots; every path fails open. The `builds` listing stays JavaScript: no hook prints it.
 
 mod attribute;
+mod foreign;
 mod messages;
 
 use std::fs;
@@ -22,6 +23,7 @@ use sha1::{Digest, Sha1};
 use crate::pattern::{lazy, lazy_around, slashed};
 
 pub use attribute::{mark_broken, Failure};
+pub use foreign::judged;
 pub use messages::{blocked_text, culprit_text, left_broken_note, LeftBroken};
 
 const DIR_NAME: &str = "broken-crates";

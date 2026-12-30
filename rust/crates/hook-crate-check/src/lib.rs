@@ -7,7 +7,7 @@ use std::fs;
 use std::sync::LazyLock;
 
 use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
-use hook_file_rules::broken_crates::{blocked_text, culprit_text, mark_broken, package_crates, Failure, Marker, Markers, Writers};
+use hook_file_rules::broken_crates::{blocked_text, culprit_text, judged, mark_broken, package_crates, Failure, Marker, Markers, Writers};
 use hook_file_rules::crate_checks::{
     cargo_compiles, crate_dir_of, culprits, error_files, nudge_text, read_checks, record_check, record_private, record_sent,
     uncommitted_files, unverified_crates, CheckRecord, Culprit, Uncommitted, UnverifiedQuery,
@@ -182,6 +182,7 @@ impl Watch<'_> {
         let writer = self.writer.clone();
         let files = if failed { error_files(output, cwd) } else { Vec::new() };
         let crates = if failed && !locked { package_crates(output, &scope, &self.call.cwd) } else { Vec::new() };
+        let (files, crates) = judged(output, &scope, files, crates);
         let mut failed_in: Vec<String> = Vec::new();
         for dir in crates.iter().cloned().chain(files.iter().map(|f| crate_dir_of(f))) {
             if !dir.is_empty() && !failed_in.contains(&dir) {
