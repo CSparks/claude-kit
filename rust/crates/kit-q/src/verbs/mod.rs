@@ -2,7 +2,10 @@
 
 mod code;
 mod file;
+mod named;
 mod sym;
+
+pub use named::definitions_named;
 
 use kit_store::tickets::js_text::locale_compare;
 

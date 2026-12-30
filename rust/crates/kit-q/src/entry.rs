@@ -17,10 +17,11 @@ use crate::ctx::{exists, join, Ctx};
 use crate::gates::gates;
 use crate::index::{Indexes, Source};
 use crate::show::{shown, Shown};
-use crate::{lines, registry, row, unserved, Stop};
+use crate::fts::Found;
+use crate::{fts, gap_hints, lines, registry, row, unserved, Stop};
 
 /// The verbs this program answers.
-pub const ANSWERED: [&str; 6] = ["code", "sym", "file", "lines", "show", "gates"];
+pub const ANSWERED: &[&str] = &["code", "sym", "file", "lines", "show", "gates", "fts"];
 const SCRIPT: &str = "q.mjs";
 const EXIT_FAILED: i32 = 1;
 const EXIT_REFUSED: i32 = 2;
@@ -38,6 +39,8 @@ fn kit_root() -> String {
 /// A command line without the options every verb takes.
 struct Line {
     json: bool,
+    /// The files are read in place of the database, which the JavaScript does.
+    no_db: bool,
     root: Option<String>,
     rest: Vec<String>,
 }
@@ -47,6 +50,7 @@ fn read(args: &[String]) -> Line {
     let is_general = |at: usize, arg: &str| matches!(arg, "--json" | "--no-db" | "--root") || follows_root(at);
     Line {
         json: args.iter().any(|arg| arg == "--json"),
+        no_db: args.iter().any(|arg| arg == "--no-db"),
         root: args.iter().position(|arg| arg == "--root").and_then(|at| args.get(at + 1)).filter(|root| !root.is_empty()).cloned(),
         rest: args.iter().enumerate().filter(|(at, arg)| !is_general(*at, arg)).map(|(_, arg)| arg.clone()).collect(),
     }
@@ -63,6 +67,19 @@ enum Answer {
     Rows(Vec<row::Row>),
     Items(Shown),
     Text(String),
+    Found(Found),
+}
+
+fn search_store(ctx: &Ctx, line: &Line, args: &[String], root: &str) -> Result<Answer, Stop> {
+    if let Some(unknown) = args.iter().find(|arg| is_long_option(arg) && !fts::OPTIONS.contains(&arg.as_str())) {
+        // An option this search lacks is filed as a gap, which the JavaScript does.
+        let hint = gap_hints::hint("fts", unknown).ok_or(Stop::HandOver)?;
+        return Err(Stop::message(format!("'fts' does not take {unknown}. {hint}")));
+    }
+    if line.no_db {
+        return Err(Stop::HandOver);
+    }
+    fts::fts(ctx, args, root, line.root.as_deref(), line.json).map(Answer::Found)
 }
 
 fn answer(ctx: &Rc<Ctx>, line: &Line) -> Result<Answer, Stop> {
@@ -79,6 +96,7 @@ fn answer(ctx: &Rc<Ctx>, line: &Line) -> Result<Answer, Stop> {
         "lines" => return Ok(Answer::Rows(lines::rows(ctx, args))),
         "show" => return shown(ctx, args, &store_root()).map(Answer::Items),
         "gates" => return gates(ctx, args, &store_root()).map(Answer::Text),
+        "fts" => return search_store(ctx, line, args, &store_root()),
         _ => {}
     }
     if let (Some(spec), rest) = registry::take(args) {
@@ -135,6 +153,10 @@ pub fn main(args: Vec<String>) -> i32 {
             })
         }
         Ok(Answer::Text(text)) => print(&text),
+        Ok(Answer::Found(Found { text, notes })) => {
+            notes.iter().for_each(|note| eprintln!("{note}"));
+            print(&text)
+        }
         Err(Stop::Refused(text)) => {
             eprintln!("{text}");
             EXIT_FAILED

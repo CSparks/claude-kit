@@ -31,6 +31,16 @@ pub fn store(ctx: &Ctx, name: &str) -> Result<(String, String), Stop> {
     find(&table, name).map(|project| (project.name.clone(), project.ai_dir.clone())).ok_or_else(|| unknown(name, &table))
 }
 
+/// The id key of a registered project, in capitals.
+pub fn scope(ctx: &Ctx, name: &str) -> Result<String, Stop> {
+    let table = project_table(&ctx.registry);
+    let project = find(&table, name).ok_or_else(|| unknown(name, &table))?;
+    if project.key.is_empty() {
+        return Err(Stop::message(format!("project '{}' has no ids.key in its config.yml, so it has no scope to search.", project.name)));
+    }
+    Ok(project.key.to_uppercase())
+}
+
 /// The checkout of a registered project.
 pub fn checkout(ctx: &Ctx, name: &str) -> Result<String, Stop> {
     let table = project_table(&ctx.registry);

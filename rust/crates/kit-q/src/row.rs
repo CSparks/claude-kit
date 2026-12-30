@@ -6,6 +6,8 @@ use serde_json::{Map, Value};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Row {
     cells: Vec<(&'static str, String)>,
+    /// The cells without a value.
+    missing: Vec<&'static str>,
     /// The note of a search that read files off the disk.
     pub scanned: bool,
     /// The answer is partial or refused, so no advice about an empty answer follows.
@@ -19,6 +21,12 @@ const NO_RESULTS: &str = "(no results)";
 impl Row {
     pub fn new(cells: Vec<(&'static str, String)>) -> Row {
         Row { cells, ..Row::default() }
+    }
+
+    /// A row in which a cell may be missing: printed as nothing in a line, as `null` in JSON.
+    pub fn nullable(cells: Vec<(&'static str, Option<String>)>) -> Row {
+        let missing = cells.iter().filter(|(_, value)| value.is_none()).map(|(name, _)| *name).collect();
+        Row { missing, ..Row::new(cells.into_iter().map(|(name, value)| (name, value.unwrap_or_default())).collect()) }
     }
 
     pub fn hit(loc: impl Into<String>, text: impl Into<String>) -> Row {
@@ -45,8 +53,9 @@ impl Row {
         self.cell(LOC).unwrap_or_default()
     }
 
+    /// True for a place left empty. A row that has no such cell, a work item, is no note.
     pub fn is_note(&self) -> bool {
-        self.loc().is_empty()
+        self.cell(LOC) == Some("")
     }
 
     pub fn with(mut self, name: &str, change: impl FnOnce(&str) -> String) -> Row {
@@ -70,7 +79,8 @@ impl Row {
     }
 
     fn json(&self) -> Value {
-        Value::Object(self.cells.iter().map(|(key, value)| (key.to_string(), Value::from(value.as_str()))).collect::<Map<_, _>>())
+        let value_of = |name: &str, value: &str| if self.missing.contains(&name) { Value::Null } else { Value::from(value) };
+        Value::Object(self.cells.iter().map(|(name, value)| (name.to_string(), value_of(name, value))).collect::<Map<_, _>>())
     }
 }
 
@@ -103,6 +113,13 @@ mod tests {
         assert_eq!(printed(&[Row::note("why")], false), "(no results)\n  why\n");
         assert_eq!(printed(&[Row::note("(no results: x)")], false), "  (no results: x)\n");
         assert_eq!(printed(&[Row::note("a"), Row::hit("f:1", "b")], false), "  a\nf:1  b\n");
+    }
+
+    #[test]
+    fn a_work_item_is_no_note_and_may_lack_a_cell() {
+        let item = [Row::nullable(vec![("id", Some("A-D1".to_string())), ("type", None), ("title", Some("t".to_string()))])];
+        assert_eq!(printed(&item, false), "A-D1    t\n");
+        assert_eq!(printed(&item, true), "[\n  {\n    \"id\": \"A-D1\",\n    \"type\": null,\n    \"title\": \"t\"\n  }\n]\n");
     }
 
     #[test]

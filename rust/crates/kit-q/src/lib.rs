@@ -11,6 +11,8 @@ pub mod decision_links;
 pub mod entry;
 pub mod filter;
 pub mod flags;
+pub mod fts;
+pub mod fts_words;
 pub mod gap_hints;
 pub mod gates;
 pub mod hints;

@@ -13,7 +13,7 @@ use crate::{Rows, Stop};
 const ORDER: &[&[&str]] =
     &[&["fn"], &["struct", "enum", "trait", "class", "type"], &["const", "var", "macro"], &["mod"], &["impl"], &["use"], &["heading", "section"]];
 
-fn rank(kind: &str) -> usize {
+pub(super) fn rank(kind: &str) -> usize {
     ORDER.iter().position(|kinds| kinds.contains(&kind)).unwrap_or(ORDER.len())
 }
 
@@ -53,7 +53,7 @@ fn read(files: &[&File], search: &Search) -> Vec<Found> {
     files.iter().flat_map(of_file).collect()
 }
 
-fn row(loc: String, kind: &str, name: String, scope: &str) -> Row {
+pub(super) fn row(loc: String, kind: &str, name: String, scope: &str) -> Row {
     Row::new(vec![("loc", loc), ("type", kind.to_string()), ("name", name), ("scope", scope.to_string())])
 }
 
