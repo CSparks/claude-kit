@@ -1317,6 +1317,7 @@ dependencies = [
  "kit-service-link",
  "kit-shell",
  "kit-store",
+ "kit-sweep",
  "kit-t",
  "kit-web",
  "regex",
@@ -1680,7 +1681,9 @@ dependencies = [
  "hook-file-rules",
  "kit-base",
  "kit-broker",
+ "kit-service-link",
  "kit-store",
+ "kit-sweep",
  "regex",
  "serde_json",
  "windows-sys 0.59.0",
@@ -1876,6 +1879,18 @@ dependencies = [
  "sha1",
  "sha2",
  "yaml-rust2",
+]
+
+[[package]]
+name = "kit-sweep"
+version = "0.1.0"
+dependencies = [
+ "kit-base",
+ "kit-broker",
+ "kit-store",
+ "regex",
+ "serde_json",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

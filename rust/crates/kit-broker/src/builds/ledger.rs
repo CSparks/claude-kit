@@ -1,5 +1,5 @@
-//! What the machine's build folders held when last measured (`allMeasures` of scripts/build-sweep/ledger.mjs, all the
-//! session start reaches). Measuring and clearing are the sweep's own.
+//! What the machine's build folders held when last measured (scripts/build-sweep/ledger.mjs): one file for each folder,
+//! profile and drive. The crate `kit-sweep` writes them.
 
 use kit_base::jspath::{self, Style};
 use kit_base::stat_cache::path_key;
@@ -10,6 +10,18 @@ use super::receipt::sweep_home;
 
 pub fn ledger_dir(env: &Env) -> String {
     jspath::join(Style::native(), &[&sweep_home(env), "claude-kit-build-storage"])
+}
+
+/// The record of a profile folder.
+pub const MEASURE: &str = "measure";
+/// The sizes of the folders in it.
+pub const SIZES: &str = "sizes";
+/// What may be cleared of it.
+pub const ITEMS: &str = "items";
+
+/// The file of the ledger folder `dir` that holds what is known of `key`, a path or a drive.
+pub fn file_of(dir: &str, kind: &str, key: &str) -> String {
+    jspath::join(Style::native(), &[dir, &format!("{kind}-{}.json", path_key(key))])
 }
 
 /// Every profile folder's record; the record of a profile folder that is gone is removed.
@@ -34,8 +46,8 @@ pub fn all_measures(env: &Env) -> Vec<Value> {
             if std::path::Path::new(profile).exists() {
                 return true;
             }
-            for kind in ["measure", "sizes"] {
-                let _ = std::fs::remove_file(jspath::join(Style::native(), &[&dir, &format!("{kind}-{}.json", path_key(profile))]));
+            for kind in [MEASURE, SIZES, ITEMS] {
+                let _ = std::fs::remove_file(file_of(&dir, kind, profile));
             }
             false
         })

@@ -14,6 +14,8 @@ use crate::lease::Place;
 use crate::proof::{self, NONCE_HEADER};
 
 pub const COMMAND: &str = "/command/";
+/// Keeps the build output of every drive within its limits.
+pub const SWEEP: &str = "build-sweep";
 /// What a `builds` line does in a program of its own: it starts, ends or waits for another program, longer than a request
 /// may keep the service.
 const OWN_PROGRAM: [&str; 4] = ["--run", "--worker", "--wait", "--cancel"];
@@ -30,13 +32,15 @@ pub fn is_served(name: &str, args: &[String]) -> bool {
     match name {
         "q" | "t" | "cap" | "code-graph" => true,
         "builds" => !args.iter().any(|arg| OWN_PROGRAM.contains(&arg.split('=').next().unwrap_or(arg))),
+        // The lines of a build shim, which waits for no receipt.
+        SWEEP => args.first().is_some_and(|arg| arg == "--after-build" || arg == "--check") && !args.iter().any(|arg| arg == "--json"),
         _ => false,
     }
 }
 
-/// Whether a command may run twice.
+/// Whether a command may run twice. Two sweeps at once are one: the second finds the first at work.
 fn only_asks(name: &str) -> bool {
-    matches!(name, "q" | "builds" | "code-graph")
+    matches!(name, "q" | "builds" | "code-graph" | SWEEP)
 }
 
 /// What became of a line a service was to answer.
@@ -233,5 +237,7 @@ mod tests {
         assert!(served("q", "code --run") && served("t", "notes x") && served("cap", "bug x") && served("builds", "--ended 3") && served("code-graph", "status"));
         assert!(["--run x", "--wait x", "--cancel x", "--worker x", "--run=x"].iter().all(|line| !served("builds", line)));
         assert!(!served("publish", "") && !served("", ""));
+        assert!(served(SWEEP, "--check") && served(SWEEP, "--after-build D:/x/target"));
+        assert!(["", "--json --check", "--check --json", "--daily-suite", "D:/dev"].iter().all(|line| !served(SWEEP, line)));
     }
 }

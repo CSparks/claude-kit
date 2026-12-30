@@ -1,0 +1,171 @@
+//! Deletes chosen items, one profile folder at a time, with nothing building in it.
+//!
+//! A folder whose lock cannot be had, or that a build enters meanwhile, is left as it is and named. A build of the same folder that
+//! starts while the lock is held waits in cargo; its budget hold ends the clearing after the item in hand.
+//!
+//! Items marked `between` are compile cache of a folder in use, which only cargo reads, and only under its lock: having the lock is
+//! proof that no compile reads them. The lock goes back after a while, so a build that arrives waits no longer.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use crate::guard::{comparable, in_use, programs_in, Look};
+use crate::inventory::{newest_of, Item, Kind};
+use crate::lock::hold_profile;
+use crate::machine::{now_ms, Machine};
+use crate::prune::{remove_item, touched_since};
+use crate::survey::{Folder, Survey};
+
+const RESCAN_MS: f64 = 30_000.0;
+const LOCK_HOLD_MS: f64 = 15_000.0;
+const NO_LOCK: &str = "cargo holds its lock, or the lock could not be taken";
+static SHARED_LIBRARY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\.(dll|so|dylib)$").expect("fixed pattern"));
+
+/// The items of a profile folder by their name in it, read now.
+pub type Present = HashMap<(Kind, String), Item>;
+
+pub struct Clearing<'a> {
+    pub survey: &'a Survey,
+    pub machine: &'a Machine<'a>,
+    /// No item is started after it.
+    pub deadline: f64,
+}
+
+#[derive(Debug, Default)]
+pub struct Cleared {
+    pub bytes: u64,
+    pub failed: u64,
+    /// The folders left as they are, and why.
+    pub blocked: Vec<(usize, String)>,
+    pub done: Vec<Item>,
+}
+
+/// Which items a program running out of the folder needs: its own file, and every shared library.
+fn spared_by_programs<'a>(survey: &'a Survey, folder: &Folder, look: &Look) -> impl Fn(&Item) -> bool + 'a {
+    let running: HashSet<String> = programs_in(folder, look).into_iter().map(comparable).collect();
+    move |item| {
+        let real = |path: &str| item.profile.map_or_else(|| path.to_string(), |at| path.replacen(&survey.profiles[at].path, &survey.profiles[at].real, 1));
+        let is_needed = |path: &String| SHARED_LIBRARY.is_match(path) || running.contains(&comparable(path)) || running.contains(&comparable(&real(path)));
+        !running.is_empty() && item.paths.iter().any(is_needed)
+    }
+}
+
+impl Clearing<'_> {
+    fn is_late(&self) -> bool {
+        now_ms() > self.deadline
+    }
+
+    fn take(&self, item: Item, cleared: &mut Cleared) -> Result<(), String> {
+        let profile = item.profile.map(|at| self.survey.profiles[at].path.as_str());
+        if remove_item(&item, profile)? {
+            cleared.bytes += item.bytes;
+            cleared.done.push(item);
+        } else {
+            cleared.failed += 1;
+        }
+        Ok(())
+    }
+
+    /// `present` reads the profile under the lock: an item used or gone since it was chosen stays, and what is deleted is what the
+    /// item holds now.
+    fn clear_profile(&self, at: usize, items: &[Item], present: &mut dyn FnMut(usize) -> Present, cleared: &mut Cleared) -> Result<Option<String>, String> {
+        let profile = &self.survey.profiles[at];
+        let folder = &self.survey.folders[profile.folder];
+        let mut look = self.machine.look();
+        let mut looked_at = now_ms();
+        if let Some(busy) = in_use(folder, &look) {
+            return Ok(Some(busy));
+        }
+        let Some(_held) = hold_profile(&profile.path) else { return Ok(Some(NO_LOCK.to_string())) };
+        let mut present = present(at);
+        for item in items {
+            if self.is_late() {
+                return Ok(None);
+            }
+            if now_ms() - looked_at > RESCAN_MS {
+                look = self.machine.look();
+                looked_at = now_ms();
+            } else {
+                look.holds = self.machine.holds();
+            }
+            if let Some(entered) = in_use(folder, &look) {
+                return Ok(Some(entered));
+            }
+            let is_unused = |now: &Item| now.last_use <= item.last_use && !spared_by_programs(self.survey, folder, &look)(now);
+            let key = item.key();
+            if present.get(&key).is_some_and(is_unused) {
+                if let Some(now) = present.remove(&key) {
+                    self.take(Item { reason: item.reason, ..now }, cleared)?;
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// Each session is checked by its own folder, not by reading the profile, so the lock is held for the deleting alone.
+    fn clear_between(&self, at: usize, items: &[Item], cleared: &mut Cleared) -> Result<Option<String>, String> {
+        let Some(_held) = hold_profile(&self.survey.profiles[at].path) else { return Ok(Some(NO_LOCK.to_string())) };
+        let until = self.deadline.min(now_ms() + LOCK_HOLD_MS);
+        for item in items {
+            if now_ms() > until {
+                return Ok(Some("its lock was given back to the builds; the next clearing carries on".to_string()));
+            }
+            if newest_of(&item.paths[0]) <= item.last_use {
+                self.take(item.clone(), cleared)?;
+            }
+        }
+        Ok(None)
+    }
+
+    /// A whole folder nobody used for weeks: having had each lock proves that no cargo is in it. They are given back before the
+    /// delete, as Windows keeps a locked file.
+    fn clear_folder(&self, item: &Item, idle_since: f64, cleared: &mut Cleared) -> Result<Option<String>, String> {
+        let folder = &self.survey.folders[item.folder];
+        let look = self.machine.look();
+        let runs = || (!programs_in(folder, &look).is_empty()).then(|| "a program is running out of it".to_string());
+        if let Some(busy) = in_use(folder, &look).or_else(runs) {
+            return Ok(Some(busy));
+        }
+        if self.survey.profiles.iter().filter(|profile| profile.folder == item.folder).any(|profile| hold_profile(&profile.path).is_none()) {
+            return Ok(Some(NO_LOCK.to_string()));
+        }
+        if touched_since(&item.paths[0], idle_since) || folder.whole_blocker(self.machine).is_some() {
+            return Ok(Some("it changed since it was judged idle".to_string()));
+        }
+        self.take(item.clone(), cleared)?;
+        Ok(None)
+    }
+
+    /// Whole folders go first. An error means that a path was refused: nothing more is deleted.
+    pub fn clear(&self, chosen: &[Item], idle_since: f64, present: &mut dyn FnMut(usize) -> Present) -> Result<Cleared, String> {
+        let mut cleared = Cleared::default();
+        for item in chosen.iter().filter(|item| item.kind == Kind::Folder) {
+            if self.is_late() {
+                break;
+            }
+            if let Some(reason) = self.clear_folder(item, idle_since, &mut cleared)? {
+                cleared.blocked.push((item.folder, reason));
+            }
+        }
+        let mut by_profile: Vec<(usize, Vec<Item>)> = Vec::new();
+        for item in chosen {
+            let Some(at) = item.profile else { continue };
+            match by_profile.iter_mut().find(|(known, _)| *known == at) {
+                Some((_, items)) => items.push(item.clone()),
+                None => by_profile.push((at, vec![item.clone()])),
+            }
+        }
+        for (at, items) in by_profile {
+            if self.is_late() {
+                break;
+            }
+            let reason = if items[0].between { self.clear_between(at, &items, &mut cleared)? } else { self.clear_profile(at, &items, present, &mut cleared)? };
+            if let Some(reason) = reason {
+                cleared.blocked.push((self.survey.profiles[at].folder, reason));
+            }
+        }
+        Ok(cleared)
+    }
+}

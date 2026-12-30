@@ -12,14 +12,15 @@ use kit_base::Env;
 use kit_broker::builds::drives::{drive_of, Drive};
 use kit_broker::builds::receipt::gb;
 use kit_broker::builds::storage_config::{limits_for, read_storage_config, storage_config_path};
+use kit_service_link::command::{ask, Served, SWEEP};
+use kit_store::command::Call;
 use kit_store::registry::{read_registry, registry_path};
 use serde_json::json;
 
 use crate::entry::Kit;
+use crate::machine::now_ms;
 
 const CLEAR_AGAIN_MS: i64 = 300_000;
-/// A running build is stopped at this share of the floor.
-const STOP_SHARE: f64 = 0.25;
 
 /// The folder a build writes into: its drive is the one that fills up.
 pub fn profile_folder(args: &[String], target_dir: &str, cwd: &str) -> String {
@@ -42,12 +43,15 @@ struct Room {
     drive: Drive,
     floor: f64,
     start_free: f64,
+    stop_at: f64,
     enforce: bool,
 }
 
 pub struct Storage<'a> {
     env: &'a Env,
     kit: &'a Kit,
+    /// This program, `None` when its file is not known.
+    program: Option<String>,
     cwd: &'a str,
     target_dir: &'a str,
     folder: String,
@@ -63,6 +67,7 @@ impl<'a> Storage<'a> {
         Storage {
             env,
             kit,
+            program: std::env::current_exe().ok().map(|program| program.to_string_lossy().into_owned()),
             cwd,
             target_dir,
             folder: profile_folder(args, target_dir, cwd),
@@ -80,7 +85,7 @@ impl<'a> Storage<'a> {
         let cfg = read_storage_config(&storage_config_path(self.env));
         let drive = drive_of(self.cwd, &self.folder)?;
         let limits = limits_for(&drive.id, drive.total, &cfg);
-        Some(Room { drive, floor: limits.floor, start_free: limits.start_free, enforce: cfg.enforce })
+        Some(Room { drive, floor: limits.floor, start_free: limits.start_free, stop_at: limits.stop_at, enforce: cfg.enforce })
     }
 
     /// The drive with its limits when it is under its floor.
@@ -92,9 +97,15 @@ impl<'a> Storage<'a> {
         self.short().is_some()
     }
 
+    /// Asks the service, which answers at once and sweeps by itself; without one this program sweeps as one of its own.
     fn sweep(&self, args: &[&str]) {
-        let script = jspath::join(Style::native(), &[&self.kit.root, "scripts", "build-sweep.mjs"]);
-        if let Ok(child) = spawn_in(self.cwd, &self.kit.node, &[&[script.as_str()], args].concat(), self.env) {
+        let words = args.iter().map(|arg| arg.to_string()).collect();
+        let call = Call::new(words, self.cwd.to_string(), self.env.clone(), self.kit.root.clone(), now_ms());
+        if matches!(ask(SWEEP, &call), Served::Answered(_)) {
+            return;
+        }
+        let Some(program) = &self.program else { return };
+        if let Ok(child) = spawn_in(self.cwd, program, &[&["--kit", &self.kit.root, crate::entry::SWEEP], args].concat(), self.env) {
             crate::priority::lower(&child, crate::priority::Level::BelowNormal);
         }
     }
@@ -106,14 +117,14 @@ impl<'a> Storage<'a> {
         if room.drive.free >= if room.enforce { room.start_free } else { room.floor } {
             return None;
         }
-        let Room { drive, floor, enforce, .. } = room;
+        let Room { drive, floor, stop_at, enforce, .. } = room;
         if !enforce {
             if !self.warned.replace(true) {
                 eprintln!("[build-storage] warning: drive {} has {} GB free, under its floor of {} GB while this build runs", drive.id, gb(drive.free), gb(floor));
             }
             return None;
         }
-        if drive.free < floor * STOP_SHARE {
+        if drive.free < stop_at {
             return Some(format!("stopped the build: drive {} has only {} GB free, and a full drive fails every program on it", drive.id, gb(drive.free)));
         }
         if self.cleared_ms.get().is_none_or(|at| now_ms - at >= CLEAR_AGAIN_MS) {
@@ -123,7 +134,7 @@ impl<'a> Storage<'a> {
         None
     }
 
-    /// Has the folder measured by a process of its own, and never waits for it.
+    /// Has the folder measured, and never waits for it.
     pub fn after_build(&self) {
         if !self.is_off && Path::new(&self.folder).exists() {
             let target = if self.target_dir.is_empty() { jspath::join(Style::native(), &[self.cwd, "target"]) } else { self.target_dir.to_string() };
@@ -142,11 +153,11 @@ mod tests {
         std::fs::create_dir_all(&home).unwrap();
         let dir = home.to_string_lossy().into_owned();
         let env = Env::from_pairs([("CLAUDE_KIT_SWEEP_HOME", dir.as_str())]);
-        // No node program: the clearing that starts is noted and runs nothing.
+        // No service and no program: the clearing that starts is noted and runs nothing.
         let kit = Kit { root: dir.clone(), node: String::new() };
         let cleared = |config: &str| {
             std::fs::write(home.join("claude-kit-build-storage.json"), config).unwrap();
-            let storage = Storage::new(&["build".to_string()], "", &dir, &env, &kit);
+            let storage = Storage { program: None, ..Storage::new(&["build".to_string()], "", &dir, &env, &kit) };
             assert_eq!(storage.poll(1), None);
             storage.cleared_ms.get()
         };

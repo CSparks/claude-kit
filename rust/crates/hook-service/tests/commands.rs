@@ -40,6 +40,7 @@ impl Shop {
             ("CLAUDE_KIT_CACHE_DIR", &dir.path("cache")),
             ("CLAUDE_KIT_CODE_INDEX_DIR", &dir.path("index")),
             ("CLAUDE_KIT_BUILD_SLOT_DIR", &dir.path("slots")),
+            ("CLAUDE_KIT_SWEEP_HOME", &dir.path("sweep")),
             ("CLAUDE_KIT_RUNTIME", &dir.path("runtime")),
             ("CLAUDE_KIT_BUG_STORE", &dir.path("repo")),
             ("CLAUDE_HOME", &dir.path("home")),
@@ -113,6 +114,37 @@ fn many_callers_at_once_lose_nothing() {
     });
     let ticket = shop.ticket();
     assert!((0..ASKERS).all(|asker| ticket.matches(&format!("said by {asker}.")).count() == 1), "{ticket}");
+}
+
+#[test]
+fn the_line_of_a_build_shim_is_answered_at_once_and_the_service_sweeps() {
+    const SIGNATURE: &str = "Signature: 8a477f597d28d172789f06886806bc55\n";
+    const RECORD: &str = "game/target/debug/.fingerprint/old-aaaaaaaaaaaaaaaa/lib-old";
+    const LIBRARY: &str = "game/target/debug/deps/libold-aaaaaaaaaaaaaaaa.rlib";
+    const PATIENCE: Duration = Duration::from_secs(30);
+    let shop = shop();
+    let dir = &shop.service.dir;
+    dir.write("registry.json", &serde_json::json!({ "projects": { "game": dir.path("game") } }).to_string());
+    dir.write("sweep/claude-kit-build-storage.json", r#"{"mode":"enforce","capGb":1e-9,"floorGb":1e-9}"#);
+    for (file, text) in [("game/Cargo.toml", ""), ("game/target/CACHEDIR.TAG", SIGNATURE), ("game/target/debug/.cargo-lock", ""), (RECORD, "x"), (LIBRARY, "a library")] {
+        dir.write(file, text);
+    }
+    let long_ago = std::time::SystemTime::now() - Duration::from_secs(3 * 86_400);
+    for file in [RECORD, LIBRARY] {
+        let times = std::fs::FileTimes::new().set_modified(long_ago).set_accessed(long_ago);
+        std::fs::File::options().write(true).open(dir.path(file)).unwrap().set_times(times).unwrap();
+    }
+    let records = || std::fs::read_dir(dir.path("sweep/claude-kit-build-storage")).map_or(0, |entries| entries.flatten().count());
+    assert_eq!(shop.served("build-sweep", &["--after-build", &dir.path("game")]), Answer::default(), "no build folder: nothing to sweep");
+    assert_eq!(records(), 0);
+    assert_eq!(shop.served("build-sweep", &["--after-build", &dir.path("game/target")]), Answer::default());
+    assert!(records() > 0, "on record before the answer");
+    let end = std::time::Instant::now() + PATIENCE;
+    while std::path::Path::new(&dir.path(LIBRARY)).exists() {
+        assert!(std::time::Instant::now() < end, "never swept");
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(ask("build-sweep", &shop.call("s1", &["--check", "--json"])), Served::Not, "a line whose receipt is read has a program of its own");
 }
 
 #[test]

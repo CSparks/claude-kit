@@ -69,6 +69,42 @@ fn program_file(pid: u32) -> Option<String> {
     read.then(|| String::from_utf16_lossy(&path[..length as usize]))
 }
 
+/// One running process. What is closed to this user is empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Running {
+    pub pid: u32,
+    /// The image name, `cargo.exe`.
+    pub name: String,
+    pub file: String,
+    pub line: String,
+}
+
+/// Every process with its program file and command line, `None` when the processes cannot be listed.
+#[cfg(windows)]
+pub fn running() -> Option<Vec<Running>> {
+    let of_row = |row: crate::process_table::Row| Running { pid: row.pid, name: row.name, file: program_file(row.pid).unwrap_or_default(), line: of(row.pid).unwrap_or_default() };
+    Some(rows()?.into_iter().map(of_row).collect()).filter(|all: &Vec<Running>| !all.is_empty())
+}
+
+/// A program's name may hold spaces, so names and arguments are two listings matched by their number.
+#[cfg(not(windows))]
+pub fn running() -> Option<Vec<Running>> {
+    let listed = |column: &str| {
+        let out = crate::start::hidden("ps").args(["-axo", &format!("pid=,{column}=")]).output().ok().filter(|out| out.status.success())?;
+        let row = |line: &str| {
+            let (pid, text) = line.trim_start().split_once(char::is_whitespace)?;
+            Some((pid.parse::<u32>().ok()?, text.trim_start().to_string()))
+        };
+        Some(String::from_utf8_lossy(&out.stdout).lines().filter_map(row).collect::<Vec<_>>())
+    };
+    let lines: std::collections::HashMap<u32, String> = listed("args")?.into_iter().collect();
+    let of_row = |(pid, file): (u32, String)| {
+        let file = file.trim().to_string();
+        Running { pid, name: file.rsplit('/').next().unwrap_or("").to_string(), line: lines.get(&pid).cloned().unwrap_or_default(), file }
+    };
+    Some(listed("comm")?.into_iter().map(of_row).collect()).filter(|all: &Vec<Running>| !all.is_empty())
+}
+
 /// The program file of every process this user may read, `None` when the processes cannot be listed.
 #[cfg(windows)]
 pub fn program_files() -> Option<Vec<String>> {
@@ -106,6 +142,8 @@ mod tests {
         let files = program_files().unwrap();
         assert!(files.is_empty() || files.iter().any(|file| file.to_lowercase().contains(&own)));
         assert!(!cfg!(windows) || !files.is_empty());
+        let me = running().unwrap().into_iter().find(|one| one.pid == std::process::id()).unwrap();
+        assert!([&me.name, &me.file, &me.line].iter().all(|text| text.to_lowercase().contains(&own)), "{me:?}");
     }
 
     #[cfg(windows)]

@@ -1,0 +1,32 @@
+//! The build folder is measured after a build, by this program itself where no service answers. No Node takes part.
+#![cfg(windows)]
+
+mod support;
+
+use support::{kit_root, until, Fixture};
+
+const LEDGER: &str = "sweep/claude-kit-build-storage";
+
+#[test]
+fn a_build_has_its_folder_measured_without_node() {
+    let mut at = Fixture::new("sweep", 4);
+    let game = at.game();
+    let registry = at.write("registry.json", &serde_json::json!({ "projects": { "game": game } }).to_string());
+    at.write("sweep/claude-kit-build-storage.json", r#"{"mode":"enforce"}"#);
+    for (name, value) in [("CLAUDE_KIT_SWEEP_HOME", at.path("sweep")), ("CLAUDE_KIT_REGISTRY", registry), ("CLAUDE_KIT_HOOK_SERVICE_DIR", at.path("service"))] {
+        at.env.set(name, &value);
+    }
+    let mut build = std::process::Command::new(env!("CARGO_BIN_EXE_kit-build"));
+    build.args(["--kit", &kit_root(), "--node", "D:/no-such/node.exe", "cargo", "build"]).current_dir(&game).env_clear().envs(at.env.iter());
+    let out = build.output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let measured = || at.names_in(LEDGER).iter().any(|name| name.starts_with("measure-"));
+    until("the folder is measured", measured);
+    until("the sweep has ended", || !at.names_in(LEDGER).iter().any(|name| name == "sweep.lock"));
+
+    let run = |words: &[&str]| std::process::Command::new(env!("CARGO_BIN_EXE_kit-build")).arg("sweep").args(words).env_clear().envs(at.env.iter()).output().unwrap();
+    let checked = run(&["--check", "--json"]);
+    let receipt: serde_json::Value = serde_json::from_slice(&checked.stdout).unwrap();
+    assert!(receipt["profiles"] == 1 && receipt["removed"] == 0 && receipt["drives"][0]["output"].as_u64() > Some(0), "{receipt}");
+    assert_eq!(run(&["--no-such-word"]).status.code(), Some(64));
+}

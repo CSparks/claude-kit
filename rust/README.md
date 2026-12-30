@@ -19,6 +19,7 @@ Each crate may use only the crates above it.
 | `hook-service` | the resident program that answers Claude Code; its list of ported hooks |
 | `kit-service-link` | how a program reaches the resident service: its lease, the HTTP, the proof; a command line sent to it, or run by the program itself when none answers |
 | `hook-parity` | tests only: a JavaScript hook and its port on the same input |
+| `kit-sweep` | clears old build output under the size limits; the service runs it after a build, `kit-build sweep` where none answers |
 | `kit-q` | the search command `q`: `code`, `sym`, `file`, `lines` and `show`; any other verb goes to `scripts/q.mjs` (KIT-T2574) |
 
 A JavaScript file that needs a crate below its own moves down to that crate, or is split; its owner records the move in the

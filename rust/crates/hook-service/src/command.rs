@@ -4,7 +4,7 @@
 use std::panic::{self, AssertUnwindSafe};
 
 use kit_base::Clock;
-use kit_service_link::command::{call_of, is_served, told};
+use kit_service_link::command::{call_of, is_served, told, SWEEP};
 use kit_store::command::{Answer, Call};
 use serde_json::json;
 
@@ -12,8 +12,14 @@ use crate::event::Reply;
 
 type Run = fn(&Call) -> Option<Answer>;
 
-const COMMANDS: &[(&str, Run)] =
-    &[("q", kit_q::entry::run), ("t", kit_t::run), ("cap", kit_cap::run), ("builds", kit_builds::run), ("code-graph", kit_graph::run)];
+const COMMANDS: &[(&str, Run)] = &[
+    ("q", kit_q::entry::run),
+    ("t", kit_t::run),
+    ("cap", kit_cap::run),
+    ("builds", kit_builds::run),
+    ("code-graph", kit_graph::run),
+    (SWEEP, kit_sweep::background::take),
+];
 /// What a Rust program that breaks off exits with.
 const BROKEN: i32 = 101;
 

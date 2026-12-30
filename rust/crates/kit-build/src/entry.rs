@@ -14,9 +14,11 @@ use kit_broker::build_budget::{budget_config_path, project_switch};
 use kit_broker::builds::build_run::find_real;
 use kit_broker::builds::shim_path;
 use kit_broker::slots::command_text::command_text;
+use kit_store::command::Call;
 
 use crate::child::{exit_code, start, Output};
 use crate::command::{judge, Judged};
+use crate::machine::now_ms;
 use crate::{job_pool, log, log_reader};
 use crate::run::{run_gated, Build};
 use crate::waiting::not_built;
@@ -28,6 +30,8 @@ pub const EXIT_QUEUED: i32 = 75;
 pub const HELD_ENV: &str = "CLAUDE_KIT_BUILD_HELD";
 /// The word that has this program run a copy of a built one ([`crate::run_copy`]).
 pub const RUN_COPY: &str = "run-copy";
+/// The word that has this program sweep the build folders, where no service does it.
+pub const SWEEP: &str = "sweep";
 /// `node` keeps a call with the Node runner, whatever the budget file says.
 pub const RUNNER_ENV: &str = "CLAUDE_KIT_BUILD_RUNNER";
 const DEPTH_ENV: &str = "CLAUDE_KIT_SHIM_DEPTH";
@@ -102,6 +106,16 @@ fn not_ours(judged: &Judged) -> Option<String> {
     (!judged.is_carried_out() && (judged.compiles || judged.sub == "clean")).then(|| format!("the Rust runner does not carry out cargo {} yet", judged.sub))
 }
 
+fn sweep_here(call: Call) -> i32 {
+    let Some(answer) = kit_sweep::command::run(&call) else {
+        eprintln!("kit-build sweep: --after-build <folder>, --check, or [root...] [--dry-run] [--walk] --json");
+        return EXIT_REFUSED;
+    };
+    print!("{}", answer.stdout);
+    eprint!("{}", answer.stderr);
+    answer.code
+}
+
 pub fn main(mut args: Vec<String>) -> i32 {
     let mut kit = Kit::default();
     while args.len() > 1 && (args[0] == "--kit" || args[0] == "--node") {
@@ -122,6 +136,9 @@ pub fn main(mut args: Vec<String>) -> i32 {
     let cwd = std::env::current_dir().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
     if kit.root.is_empty() {
         kit.root = root_of_program();
+    }
+    if args.first().is_some_and(|word| word == SWEEP) {
+        return sweep_here(Call::new(args.split_off(1), cwd, env, kit.root, now_ms()));
     }
     if kit.node.is_empty() {
         kit.node = shim_path::find_real("node", &env, None, &cwd).unwrap_or_default();

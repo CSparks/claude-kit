@@ -63,9 +63,14 @@ fn the_wiring_of_every_session_today_is_published_and_a_copy_without_its_files_i
     assert_eq!(told(&live, ""), [""; 0]);
     assert_eq!(told(&live, "hooks/service-module/module.js"), ["hooks/hooks.json names hooks/service-module/module.js, which the copy does not hold"]);
     assert_eq!(told(&live, "hooks/service-module/loaded.mjs"), ["hooks/hooks.json names hooks/service-module/loaded.mjs, which the copy does not hold"]);
-    let mut without = live;
+    let mut without = live.clone();
     without["modules"] = json!([]);
     assert!(told(&without, "")[0].contains(UNJUDGED));
+    // The same line without Node.
+    let mut by_client = live;
+    by_client["hooks"]["SessionStart"][0]["hooks"][0]["command"] = format!("\"{CLIENT}\" loaded").into();
+    assert_eq!(told(&by_client, ""), [""; 0]);
+    assert_eq!(told(&by_client, "bin/kit-hook"), ["hooks/hooks.json names bin/kit-hook, which the copy does not hold"]);
 }
 
 #[test]
