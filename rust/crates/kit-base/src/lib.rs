@@ -20,6 +20,7 @@ pub mod exit_signal;
 pub mod file_memo;
 pub mod gate_dry_flag;
 pub mod git_index;
+pub mod guarded_delete;
 pub mod hook_transcript;
 pub mod identity;
 pub mod ids;
@@ -44,6 +45,7 @@ pub mod stdin;
 pub mod subagent_id;
 pub mod time;
 pub mod tree_state;
+pub mod tree_stop;
 pub mod tree_walk;
 pub mod whole_write;
 

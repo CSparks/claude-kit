@@ -1,10 +1,11 @@
 //! A link that fails on an undefined `anon.<hash>.llvm` symbol comes from a half-written incremental unit. Its crate's units
 //! are cleared, once no other build uses the target folder, and the command runs once more.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
+use kit_base::guarded_delete::{is_plain_folder, remove_folder_beneath};
 use kit_base::jspath::{self, Style};
 use kit_base::Env;
 use kit_broker::slots::build_slot_dir::slot_dir;
@@ -88,17 +89,36 @@ fn target_of(log: &str, cwd: &str, root: &str, env: &Env) -> Option<String> {
     named.or(configured_real.clone()).or_else(|| accepted(join(&[cwd, "target"])))
 }
 
-/// Removes the incremental units of `crates`, of every crate when none is named, and counts them.
-fn clear(target: &str, crates: &[String]) -> usize {
+fn entries(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()).collect()
+}
+
+/// Removes the incremental units of `crates` in the checked folder `target`: how many went, and why others stayed. What a
+/// link stands for is neither listed nor removed.
+fn clear(target: &str, crates: &[String]) -> (usize, Vec<String>) {
     let plain = |name: &str| name.replace('-', "_");
     let wanted: Vec<String> = crates.iter().map(|name| plain(name)).collect();
-    let folders = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()));
-    let units = folders(Path::new(target)).flat_map(|profile| folders(&profile.path().join("incremental")));
-    let is_stale = |unit: &std::fs::DirEntry| {
-        let name = unit.file_name().to_string_lossy().into_owned();
-        wanted.is_empty() || wanted.contains(&plain(name.rsplit_once('-').map_or(&name, |(owner, _)| owner)))
+    let is_stale = |unit: &PathBuf| {
+        let name = unit.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        wanted.contains(&plain(name.rsplit_once('-').map_or(&name, |(owner, _)| owner)))
     };
-    units.filter(is_stale).filter(|unit| std::fs::remove_dir_all(unit.path()).is_ok()).count()
+    let (mut removed, mut kept) = (0, Vec::new());
+    for profile in entries(Path::new(target)).into_iter().filter(|profile| is_plain_folder(profile)) {
+        let incremental = profile.join("incremental");
+        if !is_plain_folder(&incremental) {
+            if incremental.exists() {
+                kept.push(format!("{} is a link", incremental.display()));
+            }
+            continue;
+        }
+        for unit in entries(&incremental).iter().filter(|unit| is_stale(unit)) {
+            match remove_folder_beneath(Path::new(target), unit) {
+                Ok(()) => removed += 1,
+                Err(why) => kept.push(why.to_string()),
+            }
+        }
+    }
+    (removed, kept)
 }
 
 /// The other builds that use the checkout of `target`.
@@ -129,6 +149,9 @@ pub struct Recovered {
 pub fn recover(log: &str, cwd: &str, root: &str, env: &Env, mut goes_on: impl FnMut(Duration) -> bool) -> Option<Recovered> {
     let crates = failure(log)?;
     let said = |note: String| Some(Recovered { note, retries: false });
+    if crates.is_empty() {
+        return said(format!("{FAILED}: the output names no crate, so nothing was cleared and the command was not retried"));
+    }
     let Some(target) = target_of(log, cwd, root, env) else {
         return said(format!("{FAILED}: the target folder is not known, so nothing was cleared and the command was not retried"));
     };
@@ -143,15 +166,18 @@ pub fn recover(log: &str, cwd: &str, root: &str, env: &Env, mut goes_on: impl Fn
     if let Some(first) = busy.first() {
         return said(format!("{FAILED}: not cleared, {} other build(s) hold {target} ({first}); not retried", busy.len()));
     }
-    let removed = clear(&target, &crates);
-    let of = if crates.is_empty() { "all crates".to_string() } else { crates.join(", ") };
-    Some(Recovered { note: format!("{FAILED}: cleared {removed} incremental unit(s) of {of} and retried once"), retries: true })
+    let (removed, kept) = clear(&target, &crates);
+    let cleared = format!("{FAILED}: cleared {removed} incremental unit(s) of {}", crates.join(", "));
+    if let Some(first) = kept.first() {
+        return said(format!("{cleared}, left {} ({first}); not retried", kept.len()));
+    }
+    Some(Recovered { note: format!("{cleared} and retried once"), retries: true })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::Folder;
+    use crate::testing::{link, Folder};
 
     const FAILURE: &str = "error: linking with `rust-lld.exe` failed: exit code: 1\nrust-lld: error: undefined symbol: anon.0a1b.7.llvm.99\n>>> librg_core-0123456789abcdef.rlib(x)\nerror: could not compile `the-game` (bin)";
 
@@ -169,6 +195,37 @@ mod tests {
         assert!(found.retries && found.note.contains("cleared 2 incremental unit(s) of rg_core, the-game"), "{}", found.note);
         assert_eq!(units.map(|unit| Path::new(&unit).exists()), [false, false, true]);
         assert!(recover("error: could not compile `a`", &folder.0, &folder.0, &slots(&folder), |_| true).is_none());
+    }
+
+    /// Differs from scripts/broker/incremental.mjs, which then clears the units of every crate.
+    #[test]
+    fn without_a_crates_name_nothing_is_cleared() {
+        let folder = Folder::new("link-unnamed");
+        let unit = join(&[&folder.0, "target", "debug", "incremental", "rg_core-1abc"]);
+        std::fs::create_dir_all(&unit).unwrap();
+        let log = "linking with `lld` failed\nundefined symbol: anon.0a1b.7.llvm.99";
+        let found = recover(log, &folder.0, &folder.0, &slots(&folder), |_| true).expect("a stale link");
+        assert!(!found.retries && found.note.contains("names no crate"), "{}", found.note);
+        assert!(Path::new(&unit).exists());
+    }
+
+    /// Differs from scripts/broker/incremental.mjs, which lists a linked `incremental` folder and deletes on its far side.
+    #[test]
+    fn what_a_linked_folder_leads_to_survives() {
+        for linked in ["target/debug", "target/debug/incremental", "target/debug/incremental/rg_core-1abc"] {
+            let folder = Folder::new("link-far");
+            let far = Folder::new("link-far-side");
+            // The far side has the shape a followed link would be cleared by.
+            let below = Path::new("target/debug/incremental/rg_core-1abc").strip_prefix(linked).unwrap();
+            let kept = Path::new(&far.0).join(below).join("kept.txt");
+            std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
+            std::fs::write(&kept, "x").unwrap();
+            let at = Path::new(&folder.0).join(linked);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            link(&at, Path::new(&far.0));
+            let found = recover(FAILURE, &folder.0, &folder.0, &slots(&folder), |_| true).expect("a stale link");
+            assert!(kept.exists() && found.note.contains("cleared 0"), "{linked}: {}", found.note);
+        }
     }
 
     #[test]

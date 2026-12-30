@@ -3,13 +3,17 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Seek, SeekFrom, Write};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use kit_base::clock::Clock as System;
+use kit_base::guarded_delete::remove_folder_beneath;
+use kit_base::tree_stop::{in_own_group, StoppedTree};
 use kit_base::{exec, process_table, Env};
 use kit_broker::builds::build_run::shim_dir;
+use kit_broker::builds::detached_run::runs_dir;
 use kit_broker::finished_log::{record_finished, Finished};
 use kit_broker::slots::build_slot_store::HALF_WRITTEN_MS;
 use kit_broker::slots::iso_time::iso_string;
@@ -59,6 +63,8 @@ struct Worker<'a> {
     shown_wait_s: i64,
     child: Option<Child>,
     stopped: Option<Stopped>,
+    /// What a stop ended; its build folders stay taken until all of it is gone.
+    stopped_tree: Option<StoppedTree>,
 }
 
 fn environment(record: &Record, path: &str, kit_root: &str, env: &Env) -> Env {
@@ -132,12 +138,7 @@ impl Worker<'_> {
 
     fn stop_command(&mut self) {
         let Some(child) = &mut self.child else { return };
-        if cfg!(windows) {
-            let pid = child.id().to_string();
-            exec::run_status("taskkill", &["/PID", &pid, "/T", "/F"], self.record.text("cwd"), &self.env);
-        } else {
-            let _ = child.kill();
-        }
+        self.stopped_tree = Some(StoppedTree::stop(child, self.record.text("cwd"), &self.env));
         if let Some(lock) = self.release_git_lock() {
             self.say(&format!("[broker] removed {lock}, left by a git the kill ended\n"));
         }
@@ -163,6 +164,7 @@ impl Worker<'_> {
         let mut command = Command::new(&self.shell);
         command.arg("-c").arg(&self.script).current_dir(self.text("cwd")).env_clear().envs(self.env.iter());
         command.stdin(Stdio::null()).stdout(out).stderr(errors);
+        in_own_group(&mut command);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -263,7 +265,8 @@ impl Worker<'_> {
     }
 
     fn end(mut self, command_exit: i64) {
-        let _ = fs::remove_dir_all(waiting_dir(&self.record));
+        // Without a build that waited there is no such folder.
+        let _ = remove_folder_beneath(Path::new(&runs_dir(self.text("root"))), Path::new(&waiting_dir(&self.record)));
         let (status, exit) = match &self.stopped {
             Some(Stopped::By(_)) => (CANCELLED, EXIT_CANCELLED),
             Some(Stopped::AtLimit) => (TIMEOUT, command_exit),
@@ -332,13 +335,19 @@ pub fn work(path: &str, kit_root: &str, env: &Env) -> i32 {
         shown_wait_s: 0,
         child: None,
         stopped: None,
+        stopped_tree: None,
         env,
         record,
     };
     let folders = built_folders(worker.text("command"), worker.text("cwd"), &worker.env);
     let mut queue = if folders.is_empty() { None } else { Queue::join(folders, worker.text("id"), worker.text("command"), &worker.env).ok() };
     let exit = if worker.take_folders(&mut queue) { worker.settled_exit() } else { EXIT_NOT_RUN };
-    drop(queue);
+    let stopped = worker.stopped_tree.take();
     worker.end(exit);
+    // The caller has the end by now. The folders go to the next run once nothing of this one writes there.
+    while stopped.as_ref().is_some_and(|tree| !tree.is_gone()) {
+        thread::sleep(TICK_EVERY);
+    }
+    drop(queue);
     0
 }

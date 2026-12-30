@@ -102,6 +102,20 @@ fn a_run_outlives_the_call_and_its_own_session_ends_it() {
     assert!(again.code == Some(64) && again.err.contains("already ended (cancelled)"), "{}", again.err);
 }
 
+/// Differs from scripts/broker/detached-run.mjs, which outside Windows ends the shell alone and frees the folder at once.
+#[test]
+fn what_a_stopped_run_started_ends_before_its_folder_is_free() {
+    let at = Checkout::new("tree");
+    let beat = "mkdir -p out; (while :; do echo beat >> out/log; sleep 0.2; done) & cmake --build out >/dev/null 2>&1; wait";
+    let left = at.builds(&["--run", beat, "--out", "target/a.txt", "--limit", "4", "--timeout", "30"]);
+    assert!(left.out.contains("stopped at its 4 s limit"), "{}{}", left.out, left.err);
+    let next = at.builds(&["--run", "wc -l < out/log; sleep 2; wc -l < out/log; cmake --build out >/dev/null 2>&1; true", "--out", "target/b.txt", "--timeout", "60"]);
+    assert_eq!(next.code, Some(0), "{}", next.out);
+    let output = at.output("target/b.txt");
+    let counts: Vec<&str> = output.lines().filter(|line| !line.starts_with("[builds]")).collect();
+    assert!(counts.len() == 2 && counts[0] == counts[1] && counts[0].trim() != "0", "{output}");
+}
+
 #[test]
 fn a_run_past_its_limit_is_stopped() {
     let at = Checkout::new("limit");
