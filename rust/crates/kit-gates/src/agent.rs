@@ -2,9 +2,11 @@
 //! each failing check needs.
 
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::SystemTime;
 
 use hook_core::Check;
 use kit_base::jspath::{self, Style};
+use kit_base::private_dir::{private_dir, write_exclusive};
 use kit_base::{jstext, Env};
 use kit_store::command::{Answer, FAILED};
 use kit_store::difficulty::{assess_fields, parse_difficulty, split_reason};
@@ -22,28 +24,34 @@ const LABEL: &dyn Check = hook_dispatch_label::CHECK;
 const INPUT_FIELDS: [&str; 4] = ["description", "prompt", "model", "subagent_type"];
 /// The difficulty check holds a draft to its rule whatever the session's age; the live one warns a session older than it.
 const ENFORCED: (&str, &str) = ("CLAUDE_KIT_DIFFICULTY_SINCE", "1970-01-01T00:00:00Z");
-const STUB_ROW: &str = r#"{"type":"user","timestamp":"2026-01-01T00:00:00.000Z","message":{"role":"user","content":"dry run"}}"#;
+const STUB_FOLDER: &str = "dry-transcripts";
+const STUB_ROW: &str =r#"{"type":"user","timestamp":"2026-01-01T00:00:00.000Z","message":{"role":"user","content":"dry run"}}"#;
 
 /// A transcript that only dates a session, for a folder no session ran in. It goes with the value.
 struct Stub {
-    folder: String,
     file: String,
 }
 
 impl Stub {
     fn write(env: &Env) -> Result<Stub, String> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let name = format!("kit-dry-transcript-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
-        let folder = jspath::join(Style::native(), &[&env.temp_dir(), &name]);
-        let file = jspath::join(Style::native(), &[&folder, "dry-run.jsonl"]);
-        std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&file, format!("{STUB_ROW}\n"))).map_err(|why| format!("{file}: {why}"))?;
-        Ok(Stub { folder, file })
+        let folder = private_dir(STUB_FOLDER, env);
+        if folder.is_empty() {
+            return Err("no folder of this user alone to keep a stand-in transcript in".to_string());
+        }
+        let at = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |at| at.as_nanos());
+        let name = format!("dry-run-{}-{at}-{}.jsonl", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        let file = jspath::join(Style::native(), &[&folder, &name]);
+        if !write_exclusive(&file, &format!("{STUB_ROW}\n")) {
+            return Err(format!("{file} could not be made as a new file"));
+        }
+        Ok(Stub { file })
     }
 }
 
 impl Drop for Stub {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.folder);
+        let _ = std::fs::remove_file(&self.file);
     }
 }
 
@@ -153,6 +161,20 @@ pub fn draft(dry: &Dry, file: &str, transcript: &str) -> Answer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hook_core::testing::TempDir;
+
+    #[test]
+    fn the_stand_in_transcript_is_new_private_and_gone_afterwards() {
+        let temp = TempDir::new("gates-stub");
+        let env = Env::from_pairs([("CLAUDE_KIT_TURN_STATE", temp.path("state").as_str()), ("TEMP", temp.path("temp").as_str()), ("TMPDIR", temp.path("temp").as_str())]);
+        let (first, second) = (Stub::write(&env).unwrap(), Stub::write(&env).unwrap());
+        let folder = std::path::PathBuf::from(temp.path("state")).join(STUB_FOLDER);
+        assert!(first.file != second.file && std::path::Path::new(&first.file).parent() == Some(folder.as_path()));
+        assert_eq!(std::fs::read_to_string(&first.file).unwrap(), format!("{STUB_ROW}\n"));
+        drop((first, second));
+        assert_eq!(std::fs::read_dir(folder).unwrap().count(), 0);
+        assert!(!std::path::Path::new(&temp.path("temp")).exists());
+    }
 
     #[test]
     fn the_scores_of_a_brief_give_its_tag() {

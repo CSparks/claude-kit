@@ -21,6 +21,7 @@ use kit_store::dispatch::dispatch_context::{handoff_block, tickets_cited, Handof
 use kit_store::dispatch::dispatch_job::{job_block, JobQuery};
 use kit_store::frameworks::cap_routing::{project_table, Project};
 use kit_store::frameworks::dispatch_readonly::{declared_read_only, owns_work};
+use kit_store::questions::dispatch_target::is_openable;
 use kit_store::registry::{read_registry, registry_path};
 use kit_store::tickets::agent_roster::{read_agents, AGENT_ROSTER_TAIL};
 use kit_store::tickets::gate_tokens::MAINTAINER_WORKTREE;
@@ -93,15 +94,18 @@ fn stale_table_block(facts: &Facts, report: &mut Report) -> Option<String> {
     report.read(STALE_TABLE_CHECK, stale_block(&facts.dispatch, &facts.footer(STALE_TABLE_CHECK), facts.call.clock))
 }
 
+/// The paths of this machine a brief names. One of another host is left out before any file call: asking it can hang the
+/// call and hand out the login.
+fn named_paths(prompt: &str) -> Vec<String> {
+    let found = pattern!(r#"(?:[A-Za-z]:[\\/]|/)[^{S}"'`)\],;]+"#).find_iter(prompt);
+    let bare = found.map(|found| pattern!(r#"[.,;:!?)\]}"'`]+$"#).replace(found.as_str(), "").into_owned());
+    bare.filter(|path| is_openable(path)).collect()
+}
+
 /// Does the brief name a checkout that is a git worktree? Its `.git` is a file pointing into `.git/worktrees/`; a
 /// submodule's points into `.git/modules/`.
 fn names_worktree(prompt: &str) -> bool {
-    for found in pattern!(r#"(?:[A-Za-z]:[\\/]|/)[^{S}"'`)\],;]+"#).find_iter(prompt) {
-        // A path that opens with two slashes names another host; asking it can hang the call.
-        if found.as_str().starts_with("//") {
-            continue;
-        }
-        let named = pattern!(r#"[.,;:!?)\]}"'`]+$"#).replace(found.as_str(), "");
+    for named in named_paths(prompt) {
         let marker = jspath::join(Style::native(), &[&named, ".git"]);
         if !Path::new(&marker).is_file() {
             continue;
@@ -246,4 +250,20 @@ pub(crate) fn all(facts: &Facts, report: &mut Report) -> Vec<String> {
     let blocks: Vec<String> = blocks.into_iter().flatten().collect();
     report.say_unavailable(facts, !blocks.is_empty());
     blocks
+}
+
+#[cfg(test)]
+mod named_path_tests {
+    use super::named_paths;
+
+    #[test]
+    fn a_path_of_another_host_is_never_looked_up() {
+        for other in [r"\\host\share", "//host/share", r"/\host\share", r"\/host/share", r"\\?\C:\repo", "/??/UNC/host/share"] {
+            for prompt in [format!("Work in {other} now."), format!("[tree: {other}]"), format!("`{other}`")] {
+                let held = named_paths(&prompt);
+                assert!(held.iter().all(|path| !path.starts_with("//") && !path.starts_with("/\\") && !path.contains('?') && !path.starts_with('\\')), "{prompt}: {held:?}");
+            }
+        }
+        assert_eq!(named_paths(r"Work in D:/dev/a, or C:\b\c."), ["D:/dev/a", r"C:\b\c"]);
+    }
 }

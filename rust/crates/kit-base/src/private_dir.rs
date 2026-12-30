@@ -41,7 +41,8 @@ fn handle_matches(_dir: &str, _meta: &fs::Metadata) -> bool {
     true
 }
 
-fn safe_folder(dir: &str) -> bool {
+/// Makes `dir` when it is missing. False for a link, and for a folder another user owns or may write into.
+pub fn safe_folder(dir: &str) -> bool {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]

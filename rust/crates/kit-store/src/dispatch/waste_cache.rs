@@ -1,16 +1,19 @@
 //! The cached form and the one-line report of a context breakdown (the second half of hooks/lib/context-breakdown.mjs).
 
 use std::fs;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use kit_base::file_memo::FileMemo;
 use kit_base::jspath::{self, Style};
+use kit_base::private_dir::{private_dir, read_private, write_replacing};
 use kit_base::stat_cache::mtime_ms;
 use kit_base::{jstext, Env};
 use serde_json::{Map, Value};
 
 use super::context_breakdown::{context_breakdown, Avoidable, Breakdown, Collapse, TopResult};
 use crate::tool_writes::hash_of;
+
+/// Where the measures are kept, in the private folder of the kit's state.
+const FOLDER: &str = "claude-kit-waste";
 
 const SHOWN_SOURCES: usize = 3;
 const GARBAGE_MAJORITY: f64 = 0.5;
@@ -63,11 +66,6 @@ impl Breakdown {
     }
 }
 
-fn cache_dir(env: &Env) -> String {
-    let base = env.non_empty("CLAUDE_KIT_TURN_STATE").map(str::to_string).unwrap_or_else(|| env.temp_dir());
-    jspath::join(Style::native(), &[&base, "claude-kit-waste"])
-}
-
 /// Every transcript a roster can name: its tail of dispatches, live and ended.
 const KEPT_TRANSCRIPTS: usize = 1024;
 
@@ -82,13 +80,13 @@ pub fn waste_of(path: &str, env: &Env, collapse: Collapse) -> Option<Breakdown> 
 }
 
 fn stored_waste(path: &str, env: &Env, collapse: Collapse) -> Option<Breakdown> {
-    let dir = cache_dir(env);
-    let entry = fs::metadata(path).ok().map(|meta| {
+    let dir = private_dir(FOLDER, env);
+    let entry = fs::metadata(path).ok().filter(|_| !dir.is_empty()).map(|meta| {
         let key = format!("{}:{}", meta.len(), jstext::number_text(mtime_ms(&meta)));
-        (key, jspath::join(Style::native(), &[&dir, &format!("{}.json", hash_of(path.as_bytes()))]))
+        (key, format!("{}.json", hash_of(path.as_bytes())))
     });
-    if let Some((key, file)) = &entry {
-        let cached: Option<Value> = fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    if let Some((key, name)) = &entry {
+        let cached: Option<Value> = serde_json::from_str(&read_private(&jspath::join(Style::native(), &[&dir, name]))).ok();
         // A cached `null` may stand for a read that failed once, so it is measured again.
         let hit = cached.filter(|c| c.get("key").and_then(Value::as_str) == Some(key));
         if let Some(found) = hit.and_then(|c| c.get("result").and_then(Breakdown::from_value)) {
@@ -96,24 +94,12 @@ fn stored_waste(path: &str, env: &Env, collapse: Collapse) -> Option<Breakdown> 
         }
     }
     let result = context_breakdown(path, env, collapse)?;
-    if let Some((key, file)) = entry {
+    if let Some((key, name)) = entry {
         let value = object([("key", key.into()), ("result", result.to_value())]);
         // The cache is best effort.
-        let _ = fs::create_dir_all(&dir).and_then(|()| replace(&file, &jstext::to_json(&value)));
+        write_replacing(&dir, &name, &jstext::to_json(&value));
     }
     Some(result)
-}
-
-/// Writes a new, uniquely named file and renames it over `file`, so a reader never sees half of it.
-fn replace(file: &str, body: &str) -> std::io::Result<()> {
-    static WRITES: AtomicU64 = AtomicU64::new(0);
-    let temp = format!("{file}.{}.{}.tmp", std::process::id(), WRITES.fetch_add(1, Ordering::Relaxed));
-    let written = fs::write(&temp, body).and_then(|()| fs::rename(&temp, file));
-    if written.is_err() {
-        // Nothing to report: the temp file may not exist.
-        let _ = fs::remove_file(&temp);
-    }
-    written
 }
 
 #[cfg(test)]
@@ -135,9 +121,9 @@ mod tests {
         env.set("CLAUDE_KIT_TURN_STATE", &dir.to_string_lossy());
         let collapse = |lines: &[&str]| lines.iter().map(|line| line.to_string()).collect::<Vec<_>>();
         let first = waste_of(&path, &env, &collapse).expect("measured");
-        fs::remove_dir_all(cache_dir(&env)).expect("the first measure is stored");
+        fs::remove_dir_all(dir.join(FOLDER)).expect("the first measure is stored");
         assert_eq!(waste_of(&path, &env, &collapse).map(|again| again.total), Some(first.total));
-        assert!(!std::path::Path::new(&cache_dir(&env)).exists(), "the transcript was measured again");
+        assert!(!dir.join(FOLDER).exists(), "the transcript was measured again");
         let _ = fs::remove_dir_all(&dir);
     }
 }

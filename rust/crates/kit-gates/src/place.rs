@@ -10,6 +10,8 @@ use kit_base::jspath::{self, Style};
 use kit_base::paths::{adopted, git_root};
 use kit_base::served_mark::{claude_home, is_id};
 use kit_base::Env;
+use kit_store::questions::dispatch_target::{is_openable, tree_token};
+use serde_json::json;
 
 const SESSION_VARIABLE: &str = "CLAUDE_CODE_SESSION_ID";
 const TRANSCRIPT_END: &str = ".jsonl";
@@ -53,16 +55,19 @@ fn directory_of(path: &str) -> String {
     nearest.map(|at| at.to_string_lossy().into_owned()).filter(|at| !at.is_empty()).unwrap_or_else(|| path.to_string())
 }
 
-/// The first project a brief names: its `[tree: <root>]`, then each absolute path in order.
-pub fn named_project(env: &Env, text: &str) -> Option<String> {
-    static TREE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\[tree:\s*([^\]]+?)\s*\]").expect("a fixed pattern"));
-    // A path of this machine: from a drive, or from the root. Two slashes at the start name another host.
+/// The paths of this machine a brief names: its `[tree: <root>]`, then each absolute path in order.
+fn named_paths(text: &str) -> Vec<String> {
+    // From a drive, or from the root. Two slashes of either kind at the start name another host.
     static PATH: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r#"(?<![\w.:/\\-])(?:[A-Za-z]:[\\/]|/(?!/))[^\s"'`<>|()\[\]{},;]+"#).expect("a fixed pattern"));
-    let tree = TREE.captures(text).ok().flatten().and_then(|found| Some(found.get(1)?.as_str().to_string()));
+        LazyLock::new(|| Regex::new(r#"(?<![\w.:/\\-])(?:[A-Za-z]:[\\/]|/(?![/\\]))[^\s"'`<>|()\[\]{},;]+"#).expect("a fixed pattern"));
     let paths = PATH.find_iter(text).filter_map(|found| Some(found.ok()?.as_str().to_string()));
+    std::iter::once(tree_token(&json!({ "prompt": text }))).chain(paths).filter(|path| is_openable(path)).collect()
+}
+
+/// The first project a brief names.
+pub fn named_project(env: &Env, text: &str) -> Option<String> {
     let mut seen: Vec<String> = Vec::new();
-    for dir in tree.into_iter().chain(paths).map(|path| directory_of(&path)) {
+    for dir in named_paths(text).iter().map(|path| directory_of(path)) {
         if !seen.contains(&dir) {
             if let Some(root) = project_at(env, &dir) {
                 return Some(root);
@@ -135,6 +140,16 @@ mod tests {
         assert_eq!(session_of(&current_transcript(&env, &dir)), "own");
         env.set(SESSION_VARIABLE, "of-another-project");
         assert_eq!(session_of(&current_transcript(&env, &dir)), "newest");
+    }
+
+    #[test]
+    fn a_path_of_another_host_never_reaches_the_file_system() {
+        for other in [r"\\host\share\repo", "//host/share/repo", r"/\host\share\repo", r"\/host/share/repo", r"\\?\C:\repo", r"\??\UNC\host\share", "/??/UNC/host/share"] {
+            for text in [format!("[tree: {other}]"), format!("[tree: \"{other}\"]"), format!("Read {other} first"), format!("`{other}`"), format!("({other})"), format!("at={other}")] {
+                assert_eq!(named_paths(&text), Vec::<String>::new(), "{text}");
+            }
+        }
+        assert_eq!(named_paths(r"[tree: D:/a] Read C:\b\c.rs, then /home/d."), ["D:/a", "D:/a", r"C:\b\c.rs", "/home/d."]);
     }
 
     #[test]

@@ -19,15 +19,20 @@ pub fn is_worktree_isolation(value: &str) -> bool {
     jstext::trim(value).eq_ignore_ascii_case("worktree")
 }
 
+/// Whether a path read out of a prompt may reach the file system: judged by its text, before any file call.
+pub fn is_openable(path: &str) -> bool {
+    // A path rooted at one `/` stays readable on every system; `?` marks an object-manager spelling.
+    let rooted = path.starts_with('/') && is_local(path, Style::Posix) && !path.starts_with("/\\") && !path.contains('?');
+    rooted || is_local(path, Style::native())
+}
+
 /// The local absolute path the brief's tree tag names, "" otherwise.
-pub(super) fn tree_token(input: &Value) -> String {
+pub fn tree_token(input: &Value) -> String {
     let given = |key: &str| input.get(key).filter(|v| !v.is_null());
     let prompt = given("prompt").or_else(|| given("message")).and_then(Value::as_str).unwrap_or("");
     let Some(found) = TREE.regex().and_then(|tree| tree.captures(prompt)) else { return String::new() };
     let path = pattern!(r#"^["'`]|["'`]$"#).replace_all(jstext::trim(&found[1]), "").into_owned();
-    // A path rooted at one `/` stays readable on every system; `?` marks an object-manager spelling.
-    let rooted = path.starts_with('/') && is_local(&path, Style::Posix) && !path.starts_with("/\\") && !path.contains('?');
-    if rooted || is_local(&path, Style::native()) {
+    if is_openable(&path) {
         path
     } else {
         String::new()

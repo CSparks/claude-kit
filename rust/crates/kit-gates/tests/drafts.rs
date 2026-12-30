@@ -29,6 +29,11 @@ impl Place {
         let temp = TempDir::new(name);
         temp.write("repo/.ai/config.yml", "ids:\n  key: \"DRY\"\n");
         temp.write("repo/.ai/decisions/DRY-D001-kerb.md", "---\nid: DRY-D001\ntitle: Kerbs share meshes across cells\nstatus: decided\n---\n\n**Decision:** Every kerb mesh is shared across cells.\n");
+        // Older than the turn, so none of them is this turn's work.
+        for file in ["repo/.ai/config.yml", "repo/.ai/decisions/DRY-D001-kerb.md"] {
+            let long_ago = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
+            std::fs::File::options().write(true).open(temp.path(file)).and_then(|file| file.set_modified(long_ago)).expect("an old file");
+        }
         let init = std::process::Command::new("git").args(["init", "-q", &temp.path("repo")]).status().expect("git runs");
         assert!(init.success());
         let said = json!({ "type": "user", "timestamp": "2026-12-30T11:59:00.000Z", "message": { "role": "user", "content": "Carry on with the mesher." } });
