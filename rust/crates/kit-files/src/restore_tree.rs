@@ -78,7 +78,8 @@ fn run_typed(call: &Call, typed: &Typed) -> Result<String, String> {
         let steps = plan.write.iter().map(|path| format!("write {path}")).chain(plan.remove.iter().map(|path| format!("remove {path}")));
         return Ok(format!("restore-tree (dry run, nothing changed): {named} {place}: {summary}\n{}\n", shown(steps)));
     }
-    repo.remove(&plan.remove, &emptied(&plan.remove, &folders))?;
+    repo.check_folders(plan.remove.iter().chain(&plan.write).map(String::as_str))?;
+    repo.remove(&plan.remove,&emptied(&plan.remove, &folders))?;
     if is_head {
         repo.unstage(&plan.remove.iter().filter(is_tracked).map(String::as_str).collect::<Vec<_>>())?;
     }

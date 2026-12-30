@@ -8,7 +8,7 @@ use kit_base::{local_files, paths, Env};
 use kit_store::command::Call;
 use kit_store::history_blobs::{blob_id, endings, recorded_blobs};
 
-use crate::on_disk::{holds_a_file, link_on_the_way, relative, remove, remove_if_empty};
+use crate::on_disk::{holds_a_file, is_inside, is_link, link_on_the_way, relative, remove, remove_if_empty};
 use super::plan::Found;
 
 /// Files of one git call, which has to fit a command line.
@@ -70,6 +70,20 @@ impl<'a> Repo<'a> {
         named.iter().map(folder).collect()
     }
 
+    /// Refuses files whose folder is, or lies behind, a link: a change there would land wherever the link leads.
+    pub fn check_folders<'p>(&self, files: impl Iterator<Item = &'p str>) -> Result<(), String> {
+        let above: BTreeSet<&str> = files.filter_map(|file| Some(file.rsplit_once('/')?.0)).collect();
+        above.into_iter().try_for_each(|folder| self.check_folder(folder))
+    }
+
+    fn check_folder(&self, folder: &str) -> Result<(), String> {
+        let full = self.at(folder);
+        if !is_inside(&self.root, &full) {
+            return Err(format!("{folder} is outside the repository {}", self.root));
+        }
+        link_on_the_way(&full, &self.root).map_or(Ok(()), |link| Err(format!("{link} is a link: nothing is changed behind it")))
+    }
+
     pub fn commit(&self, rev: &str) -> Result<String, String> {
         if rev.starts_with('-') {
             return Err(format!("{rev} is not a revision"));
@@ -98,6 +112,7 @@ impl<'a> Repo<'a> {
         let tracked: BTreeSet<&str> = listed(&tracked).collect();
         let others = self.git(&["ls-files", "-z", "--others", "--exclude-standard"], &folders_named)?;
         let head = self.blobs("HEAD", folders)?;
+        self.check_folders(tracked.iter().copied().chain(listed(&others)).chain(target.keys().map(String::as_str)))?;
 
         let mut found = BTreeMap::new();
         let mut unproven: Vec<(&str, Vec<String>)> = Vec::new();
@@ -121,7 +136,8 @@ impl<'a> Repo<'a> {
     /// The ids the bytes on disk can have in git; none for a file too large to judge or one that cannot be read.
     fn stored_forms(&self, path: &str) -> Vec<String> {
         let path = self.at(path);
-        let is_judged = local_files::metadata(&path).is_ok_and(|found| found.len() <= FILE_MAX_BYTES);
+        // A link in the file's place holds the other file's bytes, not its own.
+        let is_judged = !is_link(&path) && local_files::metadata(&path).is_ok_and(|found| found.len() <= FILE_MAX_BYTES);
         let bytes = if is_judged { local_files::read(&path).ok() } else { None };
         bytes.map(|bytes| endings(bytes).iter().take(STORED_FORMS).map(|form| blob_id(form)).collect()).unwrap_or_default()
     }
@@ -164,9 +180,16 @@ impl<'a> Repo<'a> {
         self.restore(args, &words(files))
     }
 
+    /// Each folder is judged again right before its file goes: a link may have taken its place since the plan was made.
     pub fn remove(&self, files: &[String], emptied: &[String]) -> Result<(), String> {
-        files.iter().try_for_each(|file| remove(&self.at(file)).map_err(|why| format!("{file}: {why}")))?;
-        emptied.iter().for_each(|folder| remove_if_empty(&self.at(folder)));
+        for file in files {
+            self.check_folders(std::iter::once(file.as_str()))?;
+            remove(&self.at(file)).map_err(|why| format!("{file}: {why}"))?;
+        }
+        for folder in emptied {
+            self.check_folder(folder)?;
+            remove_if_empty(&self.at(folder));
+        }
         Ok(())
     }
 }

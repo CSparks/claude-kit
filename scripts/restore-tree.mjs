@@ -21,7 +21,7 @@
 
 import { isMain } from './is-main.mjs';
 import { emptiedParents, planRestore, STAGED } from './restore-tree/plan.mjs';
-import { checkout, commitOf, diskFiles, dropStaged, recoverablePaths, removeFiles, repoPaths, sameBytes, trackedFiles, treeBlobs, treeRoot, unrecoverableStaged } from './restore-tree/repo.mjs';
+import { checkFolders, checkout,commitOf, diskFiles, dropStaged, recoverablePaths, removeFiles, repoPaths, sameBytes, trackedFiles, treeBlobs, treeRoot, unrecoverableStaged } from './restore-tree/repo.mjs';
 
 const SHOWN = 20;
 const USAGE = 'usage: restore-tree [--dry-run] <rev> <dir> [<dir> ...]   |   restore-tree [--dry-run] --back <dir> [<dir> ...]';
@@ -43,6 +43,7 @@ function planFor(root, commit, paths, atHead) {
   const target = treeBlobs(root, commit, paths);
   const disk = diskFiles(root, paths);
   const tracked = trackedFiles(root, paths);
+  checkFolders(root, [...disk, ...tracked, ...target.keys()]);
   const touched = [...disk].filter((p) => !target.has(p) || !sameBytes(root, p, target.get(p)));
   const plan = planRestore({ target, disk, tracked, matchesTarget: (p) => sameBytes(root, p, target.get(p)), recoverable: recoverablePaths(root, touched) });
   if (atHead) {
@@ -71,6 +72,7 @@ export function restoreTree(argv, { out = process.stdout, err = process.stderr, 
       out.write(`restore-tree (dry run, nothing changed): ${paths.join(', ')} ${label}: ${summary}\n${shown([...plan.write.map((p) => `write ${p}`), ...plan.remove.map((p) => `remove ${p}`)]).join('\n')}\n`);
       return 0;
     }
+    checkFolders(root, [...plan.remove, ...plan.write]);
     removeFiles(root, plan.remove, emptiedParents(plan.remove, paths));
     if (atHead) dropStaged(root, plan.remove, plan.tracked);
     checkout(root, commit, plan.write, { alsoIndex: atHead });

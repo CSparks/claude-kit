@@ -13,12 +13,14 @@
 //   checkout(root, commit, files, { alsoIndex }) -> git writes the commit's version of each file into the work tree. The index is
 //     untouched, except with alsoIndex (the commit is HEAD): those entries are set to HEAD's too, which is what leaves `git status`
 //     clean for a file git wrote with CRLF line endings (a worktree-only restore leaves its index entry stale and status shows it modified)
-//   removeFiles(root, files, emptiedDirs) -> deletes the files, then the directories they emptied
+//   checkFolders(root, files) -> throws when the folder of a file is, or lies behind, a link: a change there would land elsewhere
+//   removeFiles(root, files, emptiedDirs) -> deletes the files, then the directories they emptied; judges each folder again right before
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, realpathSync, rmSync, rmdirSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { blobId, committedPathContent, headBlobs, variants } from '../../hooks/lib/history-blobs.mjs';
+import { linkOnTheWay } from '../move-lines/guard.mjs';
 
 const CHUNK = 100;
 const BUFFER_BYTES = 256 * 1024 * 1024;
@@ -40,8 +42,20 @@ export function repoPaths(root, cwd, dirs) {
     if (isAbsolute(rel) || rel === '..' || rel.startsWith('../')) throw new Error(`${dir} is outside the repository ${root}`);
     if (!rel) throw new Error('the repository root cannot be restored whole: name the directories');
     if (rel === '.git' || rel.startsWith('.git/')) throw new Error(`${dir} is inside .git`);
+    const link = linkOnTheWay(join(root, rel), root);
+    if (link) throw new Error(`${link} is a link: name the real directory`);
     return rel;
   });
+}
+
+function checkFolder(root, folder) {
+  const link = linkOnTheWay(join(root, folder), root);
+  if (link) throw new Error(`${link} is a link: nothing is changed behind it`);
+}
+
+export function checkFolders(root, files) {
+  const above = new Set(files.filter((file) => file.includes('/')).map((file) => file.slice(0, file.lastIndexOf('/'))));
+  for (const folder of [...above].sort()) checkFolder(root, folder);
 }
 
 export function commitOf(root, rev) {
@@ -72,7 +86,9 @@ export function diskFiles(root, paths) {
   }));
 }
 
-const bytesOf = (root, rel) => variants(root, rel, FILE_MAX_BYTES);
+const isLink = (path) => { try { return lstatSync(path).isSymbolicLink(); } catch { return false; } };
+// A link in the file's place holds the other file's bytes, not its own.
+const bytesOf = (root, rel) => (isLink(join(root, rel)) ? [] : variants(root, rel, FILE_MAX_BYTES));
 
 export const sameBytes = (root, path, id) => bytesOf(root, path).slice(0, 2).map(blobId).includes(id);
 
@@ -113,8 +129,12 @@ export function checkout(root, commit, files, { alsoIndex = false } = {}) {
 }
 
 export function removeFiles(root, files, emptiedDirs) {
-  for (const file of files) rmSync(join(root, file), { force: true });
+  for (const file of files) {
+    checkFolders(root, [file]);
+    rmSync(join(root, file), { force: true });
+  }
   for (const dir of emptiedDirs) {
+    checkFolder(root, dir);
     try { if (existsSync(join(root, dir))) rmdirSync(join(root, dir)); } catch { /* not empty: something else lives there */ }
   }
 }

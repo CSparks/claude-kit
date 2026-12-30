@@ -21,11 +21,15 @@ pub fn is_inside(root: &str, path: &str) -> bool {
     !rel.starts_with("..") && !jspath::is_absolute(Style::native(), &rel)
 }
 
+pub fn is_link(path: &str) -> bool {
+    local(path).and_then(|path| path.symlink_metadata()).is_ok_and(|found| found.is_symlink())
+}
+
 /// A link among `path` and the folders between it and the real folder `root`.
 pub fn link_on_the_way(path: &str, root: &str) -> Option<String> {
     let mut at = path.to_string();
     loop {
-        if local(&at).and_then(|at| at.symlink_metadata()).is_ok_and(|found| found.is_symlink()) {
+        if is_link(&at) {
             return Some(at);
         }
         let parent = jspath::dirname(Style::native(), &at);

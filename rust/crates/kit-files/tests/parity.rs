@@ -164,6 +164,23 @@ fn work_no_commit_holds_is_kept_the_same() {
     assert!(sides.agree("restore-tree", BACK).stderr.contains("a staged change"));
 }
 
+/// The folder `a/sub` is gone and a link to an equal folder outside the repo stands in its place.
+#[test]
+fn a_folder_replaced_by_a_link_leads_no_change_outside_the_repo() {
+    for line in [OLD, BACK, &["--dry-run", "old", "a"], &["old", "a/sub"]] {
+        let sides = history("restore-link");
+        sides.each(|side| {
+            std::fs::rename(side.path("repo/a/sub"), side.path("outside/sub")).expect("moved out");
+            link_folder(&side.path("outside/sub"), &side.path("repo/a/sub"));
+        });
+        let refused = sides.agree("restore-tree", line);
+        assert!(refused.code == 1 && refused.stderr.contains("is a link"), "{line:?}: {refused:?}");
+        for file in ["new.rs", "two words.rs"] {
+            sides.each(|side| assert!(std::path::Path::new(&side.path(&format!("outside/sub/{file}"))).exists(), "{line:?} deleted {file} outside"));
+        }
+    }
+}
+
 #[test]
 fn a_misused_restore_is_refused_the_same() {
     let sides = history("restore-misused");
