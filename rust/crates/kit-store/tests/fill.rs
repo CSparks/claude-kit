@@ -239,6 +239,21 @@ fn a_store_nobody_registered_stays_out_of_the_machines_database() {
 }
 
 #[test]
+fn the_snapshot_in_a_published_copy_is_no_store() {
+    let mut machine = Machine::new("snapshot");
+    machine.env.set("CLAUDE_KIT_RUNTIME", &machine.home.join("runtime").to_string_lossy());
+    machine.write("zz", "tickets/ZZ-T1-a.md", &ticket("ZZ-T1", "done"));
+    for copy in ["runtime/current", "runtime/abcdef1"] {
+        machine.write(copy, "config.yml", "ids:\n  key: ZZ\n");
+        machine.write(copy, "tickets/ZZ-T1-a.md", &ticket("ZZ-T1", "todo"));
+        let kit = machine.home.join(copy).to_string_lossy().into_owned();
+        hydrate(&machine.env, &kit, &Wanted::default()).expect("a fill");
+        assert!(matches!(hydrate(&machine.env, &kit, &Wanted::default()), Ok(Filled::Level { reparsed: 0, deleted: 0, .. })), "{copy} fills the database each time");
+        assert_eq!(machine.statuses(), ["ZZ-T1 done tickets/ZZ-T1-a.md"]);
+    }
+}
+
+#[test]
 fn frontmatter_an_older_kit_left_out_is_read_in() {
     let machine = Machine::new("fronts");
     machine.write("zz", "decisions/ZZ-D2-a.md", "---\nid: ZZ-D2\namends: ZZ-D1#1\n---\n");

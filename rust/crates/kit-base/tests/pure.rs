@@ -147,6 +147,8 @@ fn excluded_roots_hold_what_is_under_them() {
 fn published_copies_and_users_are_found_from_the_environment() {
     let env = Env::from_pairs([("CLAUDE_KIT_RUNTIME", "/r"), ("KIT_USER", "  ")]);
     assert!(runtime_path::is_sealed_runtime("/r/abcdef1/scripts", "/", &env));
+    assert!(runtime_path::is_sealed_runtime("/r/current", "/", &env));
+    assert!(!runtime_path::is_sealed_runtime("/r/currents", "/", &env));
     assert!(!runtime_path::is_sealed_runtime("/r/.verify-abcdef1", "/", &env));
     assert!(!runtime_path::is_sealed_runtime("/r", "/", &env));
     assert_eq!(kit_base::identity::resolve_user(&env, Some(" sam ")), "sam");

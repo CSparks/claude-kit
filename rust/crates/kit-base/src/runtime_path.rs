@@ -23,17 +23,21 @@ pub fn runtime_root(env: &Env) -> String {
     join(&[&home, "claude-kit-runtime"])
 }
 
+/// The link to the published copy in use.
+const CURRENT: &str = "current";
+
 /// `<runtime>/current` when a published copy is there, else "".
 pub fn runtime_current(env: &Env) -> String {
-    let current = join(&[&runtime_root(env), "current"]);
+    let current = join(&[&runtime_root(env), CURRENT]);
     let probe = join(&[&current, "scripts", "q.mjs"]);
     if std::path::Path::new(&probe).exists() { current } else { String::new() }
 }
 
-/// True when `dir` lies in a published copy, whose `.ai` is a snapshot.
+/// True when `dir` lies in a published copy, named by its commit or by the link to it. Its `.ai` is a snapshot.
 pub fn is_sealed_runtime(dir: &str, cwd: &str, env: &Env) -> bool {
     let style = Style::native();
     let base = jspath::resolve(style, cwd, &[&runtime_root(env)]).to_lowercase() + &style.sep().to_string();
     let here = jspath::resolve(style, cwd, &[dir]).to_lowercase();
-    here.strip_prefix(&base).is_some_and(|rest| is_sealed_copy_name(rest.split(style.sep()).next().unwrap_or("")))
+    let is_copy = |name: &str| name == CURRENT || is_sealed_copy_name(name);
+    here.strip_prefix(&base).is_some_and(|rest| is_copy(rest.split(style.sep()).next().unwrap_or("")))
 }
