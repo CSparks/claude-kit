@@ -2,11 +2,13 @@
 
 mod common;
 
-use std::net::TcpListener;
-use std::thread::sleep;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::thread::{sleep, spawn};
 use std::time::{Duration, Instant};
 
 use common::{Client, Store, PAGE};
+use kit_base::exec::git_try;
 use kit_base::Env;
 use kit_web::resident::Resident;
 use serde_json::Value;
@@ -82,6 +84,40 @@ fn a_port_in_use_is_waited_for_and_the_next_service_gets_it() {
     store.write(LEASE, r#"{"pid":1,"port":1}"#);
     second.leave();
     assert_eq!(lease(&store)["pid"], 1, "the lease of another process stays");
+}
+
+/// The service ends while the page still sends a comment.
+#[test]
+fn a_request_that_runs_when_the_service_leaves_is_answered_and_committed() {
+    let store = Store::new("late");
+    store.fill();
+    let root = store.path("repos/fixture-proj");
+    let git = |args: &[&str]| git_try(args, &root, &Env::from_process()).out;
+    for args in [&["init", "-q"][..], &["config", "user.email", "test@example.com"], &["config", "user.name", "test"], &["add", "."], &["commit", "-qm", "seed"]] {
+        git(args);
+    }
+    let port = TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+    let mut env = env(&store, port);
+    env.set("KIT_API_AUTOCOMMIT", "1");
+    env.set("KIT_API_AUTOCOMMIT_DELAY_MS", "600000");
+    let mut service = Resident::of(&env, &copy(&store, "abc1234")).unwrap();
+    service.look();
+
+    let (client, text) = (Client { port }, r#"{"text":"said at the last moment"}"#);
+    let mut asked = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(asked, "POST /api/projects/TST/tickets/TST-T001/comments HTTP/1.1\r\nhost: {}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n", client.host(), text.len()).unwrap();
+    // Taken after the one above, so that one is being served.
+    client.get("/health");
+    let leaving = spawn(move || service.leave());
+    sleep(LOOK * 4);
+    assert!(!leaving.is_finished(), "it waits for the request");
+    asked.write_all(text.as_bytes()).unwrap();
+    let mut answer = String::new();
+    asked.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 201"), "{answer}");
+    leaving.join().unwrap();
+    assert!(git(&["log", "-1", "--format=%s"]).starts_with("ui: comment TST-T001"), "{}", git(&["log", "--oneline"]));
+    assert!(git(&["show", "HEAD"]).contains("said at the last moment"));
 }
 
 #[test]

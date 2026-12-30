@@ -34,6 +34,7 @@ use kit_store::registry::{read_registry, registry_path};
 use newest::Newest;
 use projects::Project;
 use reply::{Fault, Reply};
+use server::Counted;
 
 /// The port the page has when none is named.
 pub const PORT: u16 = 4319;
@@ -41,6 +42,9 @@ pub const PORT: u16 = 4319;
 const PAGE_ORIGINS: [&str; 2] = ["http://localhost:5173", "http://127.0.0.1:5173"];
 
 const WAKE_TIME: Duration = Duration::from_secs(1);
+/// Above the time a client has to send its request and to take its answer, with room for the write between them.
+const LEAVE_TIME: Duration = Duration::from_secs(30);
+const LEAVE_LOOK: Duration = Duration::from_millis(20);
 
 /// What a web page is served with.
 pub struct Settings {
@@ -56,6 +60,7 @@ pub struct Web {
     settings: Settings,
     port: u16,
     leaving: AtomicBool,
+    /// The requests that run, and the thread that takes them.
     open: Arc<AtomicUsize>,
     last_asked: Mutex<Instant>,
     /// The database has read the stores at least once.
@@ -84,8 +89,11 @@ impl Web {
             commits: commit::Commits::new(&settings.env),
             settings,
         });
-        let own = Arc::clone(&web);
-        std::thread::Builder::new().name("web".into()).spawn(move || own.accept(&listener))?;
+        let (own, accepting) = (Arc::clone(&web), Counted::one_of(&web.open));
+        std::thread::Builder::new().name("web".into()).spawn(move || {
+            let _accepting = accepting;
+            own.accept(&listener);
+        })?;
         Ok(web)
     }
 
@@ -94,12 +102,17 @@ impl Web {
         self.last_asked.lock().unwrap_or_else(PoisonError::into_inner).elapsed()
     }
 
-    /// Takes no further request, gives the port back, ends the open streams and commits what waits for its commit.
+    /// Takes no further request, gives the port back, ends the open streams, lets the requests that still run end and commits
+    /// what waits for its commit. What a request writes after [`LEAVE_TIME`] is committed with that request.
     pub fn leave(&self) {
+        let started = Instant::now();
         self.leaving.store(true, Ordering::SeqCst);
         // The accepting thread waits for a connection: this one shows it that it is to end.
         let _ = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, self.port)), WAKE_TIME);
-        self.commits.flush();
+        while self.open.load(Ordering::SeqCst) > 0 && started.elapsed() < LEAVE_TIME {
+            std::thread::sleep(LEAVE_LOOK);
+        }
+        self.commits.end();
     }
 
     fn touch(&self) {

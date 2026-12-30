@@ -29,7 +29,14 @@ const MOST_BODY: usize = 100 * 1024;
 const PROBES: [&str; 2] = ["/health", "/api/resident"];
 
 /// Counted as long as it lives, however its thread ends.
-struct Counted(Arc<AtomicUsize>);
+pub struct Counted(Arc<AtomicUsize>);
+
+impl Counted {
+    pub fn one_of(open: &Arc<AtomicUsize>) -> Counted {
+        open.fetch_add(1, Ordering::SeqCst);
+        Counted(Arc::clone(open))
+    }
+}
 
 impl Drop for Counted {
     fn drop(&mut self) {
@@ -93,11 +100,11 @@ impl Web {
             if self.leaving.load(Ordering::SeqCst) {
                 return;
             }
-            if self.open.fetch_add(1, Ordering::SeqCst) >= MOST_OPEN {
-                self.open.fetch_sub(1, Ordering::SeqCst);
+            // This thread is counted too.
+            if self.open.load(Ordering::SeqCst) > MOST_OPEN {
                 continue;
             }
-            let (counted, web) = (Counted(Arc::clone(&self.open)), Arc::clone(self));
+            let (counted, web) = (Counted::one_of(&self.open), Arc::clone(self));
             // A client that left ends its own request only.
             let _ = thread::Builder::new().name("web-request".into()).spawn(move || {
                 let _counted = counted;

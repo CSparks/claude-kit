@@ -2,6 +2,7 @@
 //! failure of git is said on the error output: the change stands in the store either way.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -24,12 +25,16 @@ pub struct Commits {
     delay: Duration,
     /// By store folder.
     waiting: Mutex<HashMap<String, Burst>>,
+    /// Held while a commit is made, so that whoever flushes waits for one that already runs.
+    committing: Mutex<()>,
+    /// Nobody waits for a later commit any more: each is made at once.
+    is_ending: AtomicBool,
 }
 
 impl Commits {
     pub fn new(env: &Env) -> Arc<Commits> {
         let delay = env.get(DELAY_ENV).and_then(|text| text.parse().ok()).map_or(DELAY, Duration::from_millis);
-        Arc::new(Commits { env: env.clone(), delay, waiting: Mutex::default() })
+        Arc::new(Commits { env: env.clone(), delay, waiting: Mutex::default(), committing: Mutex::default(), is_ending: AtomicBool::new(false) })
     }
 
     fn waiting(&self) -> MutexGuard<'_, HashMap<String, Burst>> {
@@ -42,12 +47,19 @@ impl Commits {
             return;
         }
         let due = Instant::now() + self.delay;
-        if let Some(burst) = self.waiting().get_mut(ai_dir) {
+        let is_first = {
+            let mut waiting = self.waiting();
+            let burst = waiting.entry(ai_dir.to_string()).or_insert_with(|| Burst { labels: Vec::new(), due });
             burst.labels.push(label.to_string());
             burst.due = due;
+            burst.labels.len() == 1
+        };
+        if self.is_ending.load(Ordering::SeqCst) {
+            return self.flush();
+        }
+        if !is_first {
             return;
         }
-        self.waiting().insert(ai_dir.to_string(), Burst { labels: vec![label.to_string()], due });
         let (own, dir) = (Arc::clone(self), ai_dir.to_string());
         if thread::Builder::new().name("web-commit".into()).spawn(move || own.commit_when_due(&dir)).is_err() {
             self.flush();
@@ -67,18 +79,26 @@ impl Commits {
     }
 
     fn commit_now(&self, dir: &str) {
+        let _turn = self.committing.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(burst) = self.waiting().remove(dir) else { return };
         if let Err(why) = commit(dir, &burst.labels, &self.env) {
             eprintln!("[web] {dir} was not committed: {}", why.trim());
         }
     }
 
-    /// Commits all that waits, now.
-    pub fn flush(&self) {
+    /// Commits all that waits, now, and ends no sooner than a commit that already runs.
+    fn flush(&self) {
         let dirs: Vec<String> = self.waiting().keys().cloned().collect();
         for dir in dirs {
             self.commit_now(&dir);
         }
+        drop(self.committing.lock());
+    }
+
+    /// Commits all that waits; what is wanted from now on is committed at once.
+    pub fn end(&self) {
+        self.is_ending.store(true, Ordering::SeqCst);
+        self.flush();
     }
 }
 
@@ -157,6 +177,11 @@ mod tests {
         commits.want(&ai.to_string_lossy(), "nothing changed");
         commits.flush();
         assert_eq!(git(&root, &["log", "-1", "--format=%s"]), "ui: comment c [no-log: api write]");
+
+        commits.end();
+        fs::write(ai.join("d.md"), "x\n").unwrap();
+        commits.want(&ai.to_string_lossy(), "comment d");
+        assert_eq!(git(&root, &["log", "-1", "--format=%s"]), "ui: comment d [no-log: api write]", "nobody waits any more");
         fs::remove_dir_all(root).unwrap();
     }
 
