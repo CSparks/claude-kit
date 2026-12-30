@@ -1,5 +1,7 @@
 //! Which logs a result record may name.
 
+use kit_base::jspath::Style;
+
 use super::*;
 use crate::scratch::Scratch;
 

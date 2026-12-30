@@ -2,16 +2,16 @@
 //! (hooks/workflow-gate.mjs). A workflow's agents fire no Agent PreToolUse, so the script is the only place the label can be
 //! enforced. A workflow run by name has no script here and passes with a notice; an unreadable script file passes.
 
+use std::io::ErrorKind;
+
 use hook_core::{Answer, Call, Check, Verdict};
-use kit_base::jspath::{self, Style};
+use kit_base::local_path::LocalPath;
 use kit_store::block_triage::triage_footer;
 
 mod code_mask;
 mod own_keys;
-pub mod script_path;
 pub mod workflow_lint;
 
-use script_path::is_network_or_device;
 use workflow_lint::{has_escape, lint_workflow_script, Problem};
 
 pub const CHECK: &dyn Check = &WorkflowGate;
@@ -43,14 +43,22 @@ impl Check for WorkflowGate {
         if let Some(refused) = inline.and_then(|script| judge(script, call)) {
             return Ok(refused);
         }
-        let Some(path) = path else {
+        let Some(path) = path.filter(|path| !path.is_empty()) else {
             return Ok(Answer::pass());
         };
-        if is_network_or_device(path, cfg!(windows)) {
-            return Ok(Answer::refuse(format!("{NOT_READ}\n{}", triage_footer(&call.transcript()))));
+        match read_script(&call.cwd, path) {
+            Script::Elsewhere => Ok(Answer::refuse(format!("{NOT_READ}\n{}", triage_footer(&call.transcript())))),
+            Script::Unreadable => Ok(Answer::pass()),
+            Script::Text(script) => Ok(judge(&script, call).unwrap_or_default()),
         }
-        Ok(read_script(&call.cwd, path).and_then(|script| judge(&script, call)).unwrap_or_default())
     }
+}
+
+enum Script {
+    Text(String),
+    Unreadable,
+    /// Its path, or a link on the way, leads off the local drives.
+    Elsewhere,
 }
 
 /// The refusal of one script, `None` when it passes.
@@ -62,14 +70,14 @@ fn judge(script: &str, call: &Call) -> Option<Answer> {
     (!problems.is_empty()).then(|| Answer::refuse(refusal(&problems, &call.transcript())))
 }
 
-/// The text of the script file, `None` when it cannot be read.
-fn read_script(cwd: &str, path: &str) -> Option<String> {
-    let file = jspath::resolve(Style::native(), cwd, &[path]);
-    // A pipe never ends.
-    if !std::fs::metadata(&file).is_ok_and(|found| found.is_file()) {
-        return None;
+fn read_script(cwd: &str, path: &str) -> Script {
+    let Some(file) = LocalPath::of(path, cwd) else { return Script::Elsewhere };
+    match file.metadata() {
+        // A pipe never ends.
+        Ok(found) if found.is_file() => file.read().map_or(Script::Unreadable, |bytes| Script::Text(String::from_utf8_lossy(&bytes).into_owned())),
+        Err(why) if why.kind() == ErrorKind::PermissionDenied => Script::Elsewhere,
+        _ => Script::Unreadable,
     }
-    Some(String::from_utf8_lossy(&std::fs::read(&file).ok()?).into_owned())
 }
 
 fn refusal(problems: &[Problem], transcript: &str) -> String {

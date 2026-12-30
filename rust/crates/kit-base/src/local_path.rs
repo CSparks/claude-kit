@@ -4,11 +4,14 @@
 //! A path out of a tool's input, a prompt, a transcript, a command line or an option goes through [`LocalPath::of`], and
 //! only the [`LocalPath`] it gives reads the disk. The text that was judged is the text that is opened.
 
+pub mod device_name;
+mod links;
+
 use std::fmt;
 use std::fs::{self, DirEntry, File, Metadata};
 use std::io;
-use std::path::Path;
 
+use self::device_name::is_device_name;
 use crate::jspath::{self, Style};
 
 /// Win32: only `X:\...` or `X:/...`, so every share, device and object-manager spelling is refused. Posix: an absolute
@@ -27,13 +30,25 @@ fn leaves_the_drives(raw: &str) -> bool {
 }
 
 fn judged(raw: &str, cwd: &str, style: Style) -> Option<String> {
-    if raw.is_empty() || leaves_the_drives(raw) || !is_local(cwd, style) {
+    if raw.is_empty() || leaves_the_drives(raw) {
         return None;
     }
-    Some(jspath::resolve(style, cwd, &[raw])).filter(|full| is_local(full, style))
+    Some(jspath::resolve(style, cwd, &[raw])).filter(|full| is_local(full, style) && !names_a_device(full, style))
 }
 
-/// A full path on a local drive. [`LocalPath::of`] is the one way to make it from a text.
+/// Reading a device may never end.
+fn names_a_device(full: &str, style: Style) -> bool {
+    match style {
+        Style::Win32 => full.split('\\').any(is_device_name),
+        Style::Posix => full.starts_with("/dev/") || full.starts_with("/proc/"),
+    }
+}
+
+/// A full path on a local drive that names no device. [`LocalPath::of`] and [`LocalPath::full`] are the ways to make it
+/// from a text. Its file functions first walk the links on the way and fail at one that leads off the local drives.
+///
+/// It guards against a text (a prompt, a file, a web page, a cloned repo) that names a path elsewhere. It does not guard
+/// against a program of the same user that swaps a link between the walk and the opening.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LocalPath(String);
 
@@ -46,7 +61,18 @@ impl LocalPath {
 
     /// `raw` where it is a full path itself.
     pub fn full(raw: &str) -> Option<LocalPath> {
-        is_local(raw, Style::native()).then(|| LocalPath(jspath::resolve(Style::native(), raw, &[])))
+        is_local(raw, Style::native()).then(|| LocalPath::of(raw, raw)).flatten()
+    }
+
+    /// Whether no link on the way leads off the local drives.
+    pub fn stays_local(&self) -> bool {
+        self.walked().is_ok()
+    }
+
+    /// The path, once no link on the way leads off the local drives.
+    fn walked(&self) -> io::Result<&str> {
+        links::check(&self.0, true)?;
+        Ok(&self.0)
     }
 
     /// `below` seen from this folder, judged as any other text.
@@ -62,7 +88,7 @@ impl LocalPath {
 
     /// The path with its links followed; None where it does not exist or a link leads off the local drives.
     pub fn real(&self) -> Option<LocalPath> {
-        LocalPath::full(&jspath::realpath(&self.0)?)
+        LocalPath::full(&jspath::realpath(self.walked().ok()?)?)
     }
 
     pub fn as_str(&self) -> &str {
@@ -79,42 +105,43 @@ impl LocalPath {
     }
 
     pub fn exists(&self) -> bool {
-        Path::new(&self.0).exists()
+        self.metadata().is_ok()
     }
 
     pub fn is_file(&self) -> bool {
-        Path::new(&self.0).is_file()
+        self.metadata().is_ok_and(|found| found.is_file())
     }
 
     pub fn is_dir(&self) -> bool {
-        Path::new(&self.0).is_dir()
+        self.metadata().is_ok_and(|found| found.is_dir())
     }
 
     pub fn metadata(&self) -> io::Result<Metadata> {
-        fs::metadata(&self.0)
+        fs::metadata(self.walked()?)
     }
 
     /// Of a link itself.
     pub fn symlink_metadata(&self) -> io::Result<Metadata> {
+        links::check(&self.0, false)?;
         fs::symlink_metadata(&self.0)
     }
 
     pub fn open(&self) -> io::Result<File> {
-        File::open(&self.0)
+        File::open(self.walked()?)
     }
 
     pub fn read(&self) -> io::Result<Vec<u8>> {
-        fs::read(&self.0)
+        fs::read(self.walked()?)
     }
 
     /// An error for a file that is no UTF-8.
     pub fn read_text(&self) -> io::Result<String> {
-        fs::read_to_string(&self.0)
+        fs::read_to_string(self.walked()?)
     }
 
     /// The entries of the folder that can be read.
     pub fn entries(&self) -> io::Result<impl Iterator<Item = DirEntry>> {
-        Ok(fs::read_dir(&self.0)?.flatten())
+        Ok(fs::read_dir(self.walked()?)?.flatten())
     }
 }
 
@@ -168,11 +195,18 @@ mod tests {
         for raw in ELSEWHERE.into_iter().chain([""]) {
             assert_eq!(judged(raw, r"D:\x", Style::Win32), None, "{raw}");
         }
+        for raw in ["NUL", "a/con.txt", r"C:\a\COM1 \b", "a/lpt\u{b2}:x"] {
+            assert_eq!(judged(raw, r"D:\x", Style::Win32), None, "{raw}");
+            assert!(judged(raw, "/x", Style::Posix).is_some(), "{raw}");
+        }
+        assert!(LocalPath::full(r"C:\a\nul.txt").is_none() && LocalPath::full("a").is_none());
         for cwd in [r"\\host\share", "x", ""] {
             assert_eq!(judged("a", cwd, Style::Win32), None, "from {cwd}");
         }
         assert_eq!(judged("../b", "/a", Style::Posix).as_deref(), Some("/b"));
-        assert_eq!(judged("//host/b", "/a", Style::Posix), None);
+        for raw in ["//host/b", "/dev/zero", "../proc/self/mem"] {
+            assert_eq!(judged(raw, "/a", Style::Posix), None, "{raw}");
+        }
     }
 
     #[test]

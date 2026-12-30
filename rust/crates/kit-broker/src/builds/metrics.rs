@@ -4,9 +4,8 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::LazyLock;
 
-use kit_base::jspath::{self, Style};
-use kit_base::jstext;
-use kit_base::local_path::is_local;
+use kit_base::local_path::LocalPath;
+use kit_base::{jspath, jstext};
 use regex::Regex;
 use serde_json::Value;
 
@@ -52,30 +51,18 @@ fn rows<'a>(result: &'a Value, field: &str) -> &'a [Value] {
     result.get(field).and_then(Value::as_array).map_or(&[], Vec::as_slice)
 }
 
-/// A name Windows opens as a device wherever it stands.
-fn is_device_name(part: &str) -> bool {
-    let stem = part.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
-    let numbered = |prefix: &str| stem.strip_prefix(prefix).is_some_and(|n| n.len() == 1 && n != "0" && n.bytes().all(|b| b.is_ascii_digit()));
-    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || numbered("COM") || numbered("LPT")
-}
-
 /// The end of a log a record names, only for a regular file under the checkout's target folder. Before any file call the
 /// path must be on a local drive and spelled under that folder (`differences.json`).
 fn read_log(log: &str, target_dir: &str) -> Option<Vec<u8>> {
-    let style = Style::native();
-    let device = cfg!(windows) && log.split(['/', '\\']).any(is_device_name);
-    if device || !is_local(log, style) {
-        return None;
-    }
-    let path = jspath::normalize(style, log);
-    if !inside(target_dir, &path) || !std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+    let path = LocalPath::full(log)?;
+    if !inside(target_dir, path.as_str()) || !path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
         return None;
     }
     // A linked folder on the way must not lead out.
-    if !inside(&jspath::realpath(target_dir)?, &jspath::realpath(&path)?) {
+    if !inside(&jspath::realpath(target_dir)?, path.real()?.as_str()) {
         return None;
     }
-    let mut file = std::fs::File::open(&path).ok()?;
+    let mut file = path.open().ok()?;
     let past = file.metadata().ok()?.len().saturating_sub(MAX_LOG_BYTES);
     file.seek(SeekFrom::Start(past)).ok()?;
     let mut bytes = Vec::new();

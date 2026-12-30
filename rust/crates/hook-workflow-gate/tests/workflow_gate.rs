@@ -2,7 +2,6 @@
 
 use hook_core::testing::{TempDir, TestCall};
 use hook_core::Answer;
-use hook_workflow_gate::script_path::is_network_or_device;
 use hook_workflow_gate::workflow_lint::{has_escape, lint_workflow_script, MAX_NESTING};
 use hook_workflow_gate::CHECK;
 use serde_json::{json, Value};
@@ -152,18 +151,14 @@ fn a_regex_after_a_statement_head_opens_no_string() {
 
 #[test]
 fn a_network_or_device_path_is_refused_and_a_local_one_is_not() {
-    for path in ["//server/share/wf.js", "//./pipe/x"] {
-        assert!(is_network_or_device(path, true) && is_network_or_device(path, false), "{path}");
+    let dir = TempDir::new("workflow-far");
+    let cwd = dir.path("");
+    let of_this_system: &[&str] = if cfg!(windows) { &[r"\\server\share\wf.js", r"\??\UNC\server\share\wf.js", r"D:\a\NUL", "con", "COM1:"] } else { &["/dev/zero"] };
+    for path in ["//server/share/wf.js", "//./pipe/x"].iter().chain(of_this_system) {
+        let refused = run(json!({ "scriptPath": path }), &cwd).refusal.expect("a refusal");
+        assert!(refused.starts_with("BLOCKED: Workflow scriptPath is a network or device path"), "{path}: {refused}");
     }
-    for path in [r"\\server\share\wf.js", r"\\?\C:\wf.js", r"D:\a\NUL", "con", "COM1:"] {
-        assert!(is_network_or_device(path, true), "{path}");
-    }
-    assert!(is_network_or_device("/dev/zero", false) && !is_network_or_device("/dev/claude-kit/wf.js", true));
-    for path in ["wf.js", r"D:\dev\wf.js", "/home/a/wf.js", "scripts/console.js", "nul/wf.js"] {
-        assert!(!is_network_or_device(path, true) && !is_network_or_device(path, false), "{path}");
-    }
-    let refused = run(json!({ "scriptPath": "//server/share/wf.js" }), "/repo").refusal.expect("a refusal");
-    assert!(refused.starts_with("BLOCKED: Workflow scriptPath is a network or device path"), "{refused}");
+    assert_eq!(run(json!({ "scriptPath": "scripts/console.js" }), &cwd), Answer::pass());
 }
 
 #[test]
