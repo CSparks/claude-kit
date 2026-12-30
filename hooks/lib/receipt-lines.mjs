@@ -8,7 +8,7 @@ import { commitState } from './landed-commits.mjs';
 
 const SUBJECT_MAX = 100;
 
-export const FILL_LINE = 'UAT / no-test (fill one): <what the maintainer can try as a user, or [no-test: <reason>]>';
+export const FILL_LINE = 'UAT / no-test (fill one): "To try: <what the maintainer can try as a user>" as a line of its own, or "[no-test: <reason>]"';
 
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
