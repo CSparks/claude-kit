@@ -98,13 +98,17 @@ fn event_of(path: &str) -> Option<(Event, Part)> {
 
 /// Has the services end the wait of the call `id`, which nobody waits for any more.
 fn stop(place: &Place, id: &str) {
-    for lease in place.read().into_iter().chain(place.earlier()).filter(Lease::answers) {
+    for lease in place.read().into_iter().chain(place.earlier()) {
         let _ = post(&lease, &format!("/cancel/{id}"));
     }
 }
 
-/// One proved answer to a request without a body.
+/// One proved answer to a request without a body, the one way a token is sent from here. The port of a lease may be another
+/// program's by now, so whatever listens there first proves without the token that it is the one the lease names.
 fn post(lease: &Lease, path: &str) -> io::Result<Value> {
+    if !lease.answers() {
+        return Err(io::Error::other(format!("process {} of the kit does not answer on port {}", lease.pid, lease.port)));
+    }
     let nonce = proof::random()?;
     let headers = [(NONCE_HEADER, nonce.as_str()), (TOKEN_HEADER, lease.token.as_str())];
     let (_, text) = http::send(lease.port, "POST", path, &headers, "", ASK_TIME)?;

@@ -4,6 +4,7 @@
 
 mod doors;
 mod machine;
+mod stand_in;
 
 use std::fs;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -12,8 +13,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use doors::{event, machine, open_door, shared, strict_machine, EVERY_ADDRESS, JSON, LOOPBACK};
-use hook_service::door::spare::is_held;
-use hook_service::http::send;
+use hook_service::door::keep::{live_door, runs};
+use hook_service::door::spare::{is_held, port_of_service, Spare};
+use hook_service::door::DOOR;
+use hook_service::http::{send, TOKEN_HEADER};
 use hook_service::lease::Lease;
 use hook_service::server::MOST_UNPROVED;
 use machine::{kill, Machine, PROGRAM, UNLABELLED, WAIT};
@@ -115,6 +118,37 @@ fn a_service_that_was_started_again_holds_the_port_too() {
     let last = machine.place().read().unwrap();
     machine.place().remove_own(&last);
     kill(last.pid);
+}
+
+/// The leases outlive a crash, and their ports may be any program's then.
+#[test]
+fn a_stranger_on_the_port_of_a_stale_lease_gets_no_token_and_gives_no_port() {
+    let (machine, port) = machine();
+    let (place, env) = (machine.place(), machine.env());
+    place.create().unwrap();
+    let forged = move |post: &stand_in::Post| {
+        let given = if post.path == "/hold" { serde_json::json!(port) } else { "00".into() };
+        stand_in::Answer::of(serde_json::json!({ "pid": 7, "port": given }))
+    };
+    let lease = |pid: u32, at: &TcpListener, token: &str| Lease { pid, port: at.local_addr().unwrap().port(), token: token.into(), root: "kit".into() };
+    let strangers = [port, 0, 0].map(|at| TcpListener::bind((Ipv4Addr::from(LOOPBACK), at)).unwrap());
+    // Its number is another process's by now, here one that even names the door's argument.
+    let mut other = std::process::Command::new("cmd").args(["/d", "/k", "rem", DOOR]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().unwrap();
+    place.write_door(&lease(other.id(), &strangers[0], "token-of-the-door")).unwrap();
+    place.write(&lease(7, &strangers[1], "token-of-an-earlier-service"), WAIT).unwrap();
+    place.write(&lease(7, &strangers[2], "token-of-the-service"), WAIT).unwrap();
+    let asked = strangers.map(|at| stand_in::hooks(at, forged));
+
+    assert!(runs(&place.door().unwrap()), "the command line alone does not tell it from a door");
+    let spare = Spare::default();
+    spare.take(&place, &env);
+    assert!(spare.port().is_none() && !is_held(&place, port) && port_of_service(&place, port).is_none() && live_door(&place, port).is_none());
+    let _ = other.kill();
+    for posts in asked {
+        let posts = posts.lock().unwrap();
+        assert!(!posts.is_empty() && posts.iter().all(|post| post.path == "/health"), "{posts:?}");
+        assert!(posts.iter().flat_map(|post| &post.headers).all(|(name, value)| !name.eq_ignore_ascii_case(TOKEN_HEADER) && !value.contains("token-of")), "{posts:?}");
+    }
 }
 
 /// The door's program is gone, so none comes up.
