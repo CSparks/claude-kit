@@ -2,9 +2,9 @@
 //! the Git install: a bare `bash` on PATH may be the one of WSL, which sees neither drive paths nor the Windows programs.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::LazyLock;
 
+use kit_base::start::hidden;
 use kit_base::Env;
 use regex::Regex;
 
@@ -36,7 +36,7 @@ pub fn program(env: &Env) -> Option<String> {
 
 /// Whether the shell knows `pipefail`, so that a pipeline ends with the exit of its first failing stage. Bash does.
 pub fn applies_pipefail(program: &str) -> bool {
-    cfg!(windows) || Command::new(program).args(["-c", "(set -o pipefail) 2>/dev/null"]).status().is_ok_and(|status| status.success())
+    cfg!(windows) || hidden(program).args(["-c", "(set -o pipefail) 2>/dev/null"]).status().is_ok_and(|status| status.success())
 }
 
 fn quoted(path: &str) -> String {

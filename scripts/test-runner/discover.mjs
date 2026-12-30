@@ -15,7 +15,7 @@ const SKIPPED_DIRS = new Set(['node_modules', '.git', 'target', '.cache', 'frame
 const RETIRED = 'hooks/legacy/';
 
 function tracked(root) {
-  const out = execFileSync('git', ['ls-files', '-z', '--', '*.test.mjs'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 26 });
+  const out = execFileSync('git', ['ls-files', '-z', '--', '*.test.mjs'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 26, windowsHide: true });
   return out.split('\0').filter(Boolean);
 }
 

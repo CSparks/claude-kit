@@ -25,8 +25,8 @@ export const WIRING = {
 
 function build(folder, program) {
   mkdirSync(join(folder, 'bin'), { recursive: true });
-  const tar = execFileSync('git', ['-C', ROOT, 'archive', '--format=tar', 'HEAD', '--', '.', ':(exclude)rust'], { maxBuffer: ARCHIVE_MAX_BYTES });
-  execFileSync('tar', ['-x'], { cwd: folder, input: tar });
+  const tar = execFileSync('git', ['-C', ROOT, 'archive', '--format=tar', 'HEAD', '--', '.', ':(exclude)rust'], { maxBuffer: ARCHIVE_MAX_BYTES, windowsHide: true });
+  execFileSync('tar', ['-x'], { cwd: folder, input: tar, windowsHide: true });
   copyFileSync(program, join(folder, 'bin', basename(program)));
   writeFileSync(join(folder, 'hooks', 'hooks.json'), `${JSON.stringify(WIRING, null, INDENT)}\n`);
 }

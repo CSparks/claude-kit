@@ -97,12 +97,12 @@ export function writeRecord(path, record) {
 }
 
 function repoRoot(cwd) {
-  try { return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return cwd; }
+  try { return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim(); } catch { return cwd; }
 }
 
 export const readRun = (root, id) => { try { return JSON.parse(readFileSync(recordPath(root, id), 'utf8')); } catch { return null; } };
 
-const git = (cwd, args) => { try { return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
+const git = (cwd, args) => { try { return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim(); } catch { return ''; } };
 
 // The checkouts a run started from `cwd`'s tree may have recorded in: its own root, the superprojects above it and the
 // submodules of each (a run started in rapid-game/rust keeps its record under rapid-game, looked up from the demo root).

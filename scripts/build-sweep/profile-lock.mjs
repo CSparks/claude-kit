@@ -48,9 +48,9 @@ export function heldByCargo(profile) {
 }
 
 function startHelper(files, platform) {
-  const options = { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true };
+  const options = { stdio: ['pipe', 'pipe', 'ignore'] };
   if (platform !== 'win32') return spawn('perl', ['-e', POSIX_HELPER, ...files], options);
-  return spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_HELPER], { ...options, env: { ...process.env, [FILES_ENV]: files.join(SEPARATOR) } });
+  return spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_HELPER], { ...options, windowsHide: true, env: { ...process.env, [FILES_ENV]: files.join(SEPARATOR) } });
 }
 
 export function holdProfile(profile, platform = process.platform) {

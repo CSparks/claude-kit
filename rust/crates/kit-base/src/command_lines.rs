@@ -41,7 +41,7 @@ pub fn every() -> Option<Vec<String>> {
 
 #[cfg(not(windows))]
 pub fn every() -> Option<Vec<String>> {
-    let listed = std::process::Command::new("ps").args(["-eo", "args="]).output().ok()?;
+    let listed = crate::start::hidden("ps").args(["-eo", "args="]).output().ok()?;
     listed.status.success().then(|| String::from_utf8_lossy(&listed.stdout).lines().map(str::to_string).collect())
 }
 

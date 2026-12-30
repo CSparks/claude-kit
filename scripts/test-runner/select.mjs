@@ -24,7 +24,7 @@ const MENTION = /[\w.-]+\.(?:mjs|cjs|js)\b/g;
 
 const NEUTRAL_DIR = /^(?:\.ai|docs|research|\.claude-plugin)\//;
 const BUILD_DIR = /^(?:target|\.cache|node_modules)\//;
-const sh = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\0').filter(Boolean);
+const sh = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 1 << 26, windowsHide: true }).split('\0').filter(Boolean);
 
 function sources(root) {
   try { return sh(root, ['ls-files', '-z', '--', '*.mjs', '*.cjs', '*.js']); } catch { return []; }

@@ -84,7 +84,7 @@ if (isMain(import.meta.url)) {
   }
   if (process.argv.includes('--log')) {
     const [{ spawnSync }, { RUST_RUNNER }] = await Promise.all([import('node:child_process'), import('./build-env.mjs')]);
-    const read = spawnSync(RUST_RUNNER, ['log', ...process.argv.slice(2).filter((arg) => arg !== '--log')], { stdio: 'inherit' });
+    const read = spawnSync(RUST_RUNNER, ['log', ...process.argv.slice(2).filter((arg) => arg !== '--log')], { stdio: 'inherit', windowsHide: true });
     if (read.error) console.error(`builds --log: its reader did not start: ${read.error.message} (${RUST_RUNNER})`);
     process.exit(read.status ?? 1);
   }

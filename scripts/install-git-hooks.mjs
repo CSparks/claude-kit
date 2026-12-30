@@ -28,7 +28,7 @@ const GITHOOKS = join(PLUGIN_ROOT, '.githooks');
 
 function gitCmd(args, cwd) {
   try {
-    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim();
   } catch (e) {
     return (e && e.stderr && e.stderr.toString().trim()) || '';
   }

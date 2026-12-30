@@ -47,6 +47,7 @@ if (!repoRoot) {
     repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
     }).trim();
   } catch {
     // Not a git repo or git unavailable — use cwd.

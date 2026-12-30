@@ -3,11 +3,11 @@
 
 use std::io::{ErrorKind, Write};
 use std::path::Path;
-use std::process::Command;
 
 use kit_base::clock::Clock;
 use kit_base::detached::pass_on_nothing;
 use kit_base::jspath::{self, Style};
+use kit_base::start::in_this_console;
 use kit_base::Env;
 use kit_store::command::{Answer, Call, FAILED};
 
@@ -52,7 +52,7 @@ impl Front {
             eprintln!("{name}: \"{words}\" is not in the kit's Rust program yet, so Node runs scripts/{name}.mjs");
         }
         let script = join(&[&call.kit_root, "scripts", &format!("{name}.mjs")]);
-        match Command::new("node").arg(script).args(&call.args).status() {
+        match in_this_console("node").arg(script).args(&call.args).status() {
             Ok(status) => status.code().unwrap_or(FAILED),
             Err(why) => {
                 eprintln!("{name}: node did not start: {why}");

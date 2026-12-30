@@ -45,6 +45,7 @@ pub mod runner;
 pub mod runtime_path;
 pub mod served_mark;
 pub mod short_names;
+pub mod start;
 pub mod stat_cache;
 pub mod shared_run;
 pub mod stdin;

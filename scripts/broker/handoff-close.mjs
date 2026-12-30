@@ -18,7 +18,7 @@ const OPEN_KINDS = new Set(['successor', 'dead']);
 const AUTHOR = 'orchestrator';
 const ID_PREFIX_CHARS = 8;
 
-const commentOn = (root, ticket, text) => execFileSync(process.execPath, [T_CLI, 'comment', ticket, text, '--author', AUTHOR, '--root', root], { cwd: root, stdio: 'ignore' });
+const commentOn = (root, ticket, text) => execFileSync(process.execPath, [T_CLI, 'comment', ticket, text, '--author', AUTHOR, '--root', root], { cwd: root, stdio: 'ignore', windowsHide: true });
 
 export function closeHandoffs(root, agentId, reason, { tickets, run = commentOn } = {}) {
   if (!String(reason || '').trim()) throw new Error('a reason is required: --reason "<why nothing is owed>"');

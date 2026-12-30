@@ -79,7 +79,7 @@ function sessionStartHooks(kit) {
 function hookOutputTokens(kit, name, root) {
   const r = spawnSync(process.execPath, [join(kit, 'hooks', name)], {
     cwd: root, input: JSON.stringify({ hook_event_name: 'SessionStart', cwd: root }), encoding: 'utf8', timeout: HOOK_TIMEOUT_MS,
-    env: { ...process.env, CLAUDE_PLUGIN_ROOT: kit },
+    env: { ...process.env, CLAUDE_PLUGIN_ROOT: kit }, windowsHide: true,
   });
   return estimateTokens(`${r.stdout || ''}${r.stderr || ''}`);
 }

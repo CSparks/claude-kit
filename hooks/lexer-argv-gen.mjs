@@ -49,7 +49,7 @@ const dir = mkdtempSync(join(tmpdir(), 'lexer-argv-'));
 const log = join(dir, 'argv.log');
 const fixture = cases.map((c) => {
   writeFileSync(log, '');
-  spawnSync('bash', ['-c', `${PRELUDE}\n${c.line}`], { cwd: dir, encoding: 'utf8', env: { ...process.env, ARGV_LOG: log.replace(/\\/g, '/') } });
+  spawnSync('bash', ['-c', `${PRELUDE}\n${c.line}`], { cwd: dir, encoding: 'utf8', windowsHide: true, env: { ...process.env, ARGV_LOG: log.replace(/\\/g, '/') } });
   const invocations = [];
   for (const out of readFileSync(log, 'utf8').split('\n')) {
     if (out === '--') invocations.push([]);

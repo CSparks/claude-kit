@@ -28,17 +28,17 @@ export function installedPlugin(name = 'claude-kit@claude-kit', file = join(home
 
 // The version a manifest carries in the COMMITTED tree (the tree a publish exports), or null when HEAD has no such file.
 function manifestVersion(repo, rel) {
-  try { return JSON.parse(execFileSync('git', ['-C', repo, 'show', `HEAD:${rel}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).version; } catch { return null; }
+  try { return JSON.parse(execFileSync('git', ['-C', repo, 'show', `HEAD:${rel}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })).version; } catch { return null; }
 }
 const knownCommit = (repo, sha) => {
-  try { execFileSync('git', ['-C', repo, 'cat-file', '-e', `${sha}^{commit}`], { stdio: 'ignore' }); return true; } catch { return false; }
+  try { execFileSync('git', ['-C', repo, 'cat-file', '-e', `${sha}^{commit}`], { stdio: 'ignore', windowsHide: true }); return true; } catch { return false; }
 };
 
 export function pluginDrift({ repo, installed }) {
   if (!installed || !installed.gitCommitSha) return [];
   if (manifestVersion(repo, MANIFESTS.claude) !== installed.version) return [];
   try {
-    const out = execFileSync('git', ['-C', repo, 'diff', '--name-only', installed.gitCommitSha, 'HEAD', '--', ...PLUGIN_PATHS], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const out = execFileSync('git', ['-C', repo, 'diff', '--name-only', installed.gitCommitSha, 'HEAD', '--', ...PLUGIN_PATHS], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
     return out.split('\n').map((l) => l.trim()).filter(Boolean);
   } catch { return []; }
 }

@@ -12,6 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::env::Env;
+use crate::start::hidden;
 
 const POLL: Duration = Duration::from_millis(5);
 /// How long the output of an ended tree is collected for.
@@ -96,16 +97,10 @@ impl Drain {
 }
 
 fn command(run: &Program, limited: bool) -> Command {
-    let mut command = Command::new(run.program);
+    let mut command = hidden(run.program);
     command.args(run.args).current_dir(run.cwd).env_clear().envs(run.env.iter());
     command.stdin(if run.stdin.is_some() { Stdio::piped() } else { Stdio::null() });
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
     // A group of its own, so the limit can stop everything it starts.
     #[cfg(unix)]
     if limited {

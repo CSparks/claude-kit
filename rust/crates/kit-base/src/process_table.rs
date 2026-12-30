@@ -20,7 +20,7 @@ pub fn rows() -> Option<Vec<Row>> {
 
 #[cfg(not(windows))]
 pub fn rows() -> Option<Vec<Row>> {
-    let listed = std::process::Command::new("ps").args(["-axo", "pid=,ppid=,comm="]).output().ok()?;
+    let listed = crate::start::hidden("ps").args(["-axo", "pid=,ppid=,comm="]).output().ok()?;
     let row = |line: &str| {
         let mut words = line.split_whitespace();
         let (pid, parent) = (words.next()?.parse().ok()?, words.next()?.parse().ok()?);

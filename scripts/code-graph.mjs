@@ -122,7 +122,7 @@ function familyFor(ext) {
 // git is unavailable — caller falls back to a raw FS walk.
 function gitFiles(root) {
   try {
-    const opts = { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] };
+    const opts = { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true };
     const tracked = execFileSync('git', ['ls-files'], opts);
     const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], opts);
     const rels = (tracked + untracked).split(/\r?\n/).filter(Boolean);
@@ -415,7 +415,7 @@ export function entryPoints(root, graph = null) {
 // here is separate from `walk()` because that one is TEXT_EXT-gated and would drop .html. Best-effort.
 function htmlEntryFiles(absRoot) {
   try {
-    const opts = { cwd: absRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] };
+    const opts = { cwd: absRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true };
     try {
       const tracked = execFileSync('git', ['ls-files'], opts);
       const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], opts);

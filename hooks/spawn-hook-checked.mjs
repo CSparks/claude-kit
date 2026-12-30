@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 const didNotRun = (result) => Boolean(result.error) || result.status === null;
 
 export function spawnHookChecked(script, options) {
-  const once = () => spawnSync(process.execPath, [script], options);
+  const once = () => spawnSync(process.execPath, [script], { ...options, windowsHide: true });
   const first = once();
   const result = didNotRun(first) ? once() : first;
   if (didNotRun(result)) throw new Error(`hook ${script} did not run: ${result.error ? result.error.message : `signal ${result.signal}`}`);

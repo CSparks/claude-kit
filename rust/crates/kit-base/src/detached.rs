@@ -1,8 +1,9 @@
 //! Starting a program that outlives its starter.
 
 use std::io;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 
+use crate::start::hidden_with;
 use crate::Env;
 
 #[cfg(unix)]
@@ -50,17 +51,12 @@ pub fn spawn_watched(program: &str, root: &str, more: &[&str], env: &Env) -> io:
 
 /// Runs `program` with these arguments in `dir`, as detached as [`spawn_detached`] does.
 pub fn spawn_in(dir: &str, program: &str, args: &[&str], env: &Env) -> io::Result<Child> {
-    let mut command = Command::new(program);
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    let mut command = hidden_with(program, CREATE_NEW_PROCESS_GROUP);
     command.args(args).current_dir(dir).env_clear().envs(env.iter());
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        command.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
-        keep_own_pipes();
-    }
+    keep_own_pipes();
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     command.spawn()

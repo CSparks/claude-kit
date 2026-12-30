@@ -86,8 +86,8 @@ function start(real, args, env, stdio) {
   const report = (e) => process.stderr.write(`${notBuiltLine(`could not start ${real}: ${e.message}`)}\n`);
   try {
     const child = /\.(cmd|bat)$/i.test(real)
-      ? spawn([`"${real}"`, ...args.map(quoted)].join(' '), { stdio, env, shell: true })
-      : spawn(real, args, { stdio, env });
+      ? spawn([`"${real}"`, ...args.map(quoted)].join(' '), { stdio, env, shell: true, windowsHide: true })
+      : spawn(real, args, { stdio, env, windowsHide: true });
     child.on('error', report);
     return child;
   } catch (e) {

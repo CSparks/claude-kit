@@ -34,7 +34,7 @@ const MS_PER_MINUTE = 60000;
 const EXIT = { OK: 0, REFUSED: 2, USAGE: 64 };
 
 function repoRoot(cwd) {
-  try { return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return cwd; }
+  try { return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim(); } catch { return cwd; }
 }
 
 export function releaseDead({ id, reason, root = repoRoot(process.cwd()), now = Date.now(), quietMs = QUIET_MIN * MS_PER_MINUTE, env = process.env }) {

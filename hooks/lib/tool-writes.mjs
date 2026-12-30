@@ -143,7 +143,7 @@ export function movedWrite(root, rel, session) {
   try {
     const from = session ? stagedRenames(root).get(rel) : '';
     if (!from) return false;
-    const staged = execFileSync('git', ['-C', root, 'cat-file', 'blob', `:${rel}`], { maxBuffer: HASH_MAX_BYTES, stdio: ['ignore', 'pipe', 'ignore'] });
+    const staged = execFileSync('git', ['-C', root, 'cat-file', 'blob', `:${rel}`], { maxBuffer: HASH_MAX_BYTES, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
     if (!staged.length) return false;
     const hash = hashOf(staged);
     return toolWriteEntries(root, from).some((e) => e.c === true && e.h === hash && writerSession(e.w) === session);

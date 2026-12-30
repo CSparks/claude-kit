@@ -46,7 +46,7 @@ const REQUIRED = [
   /A commit-and-push sweep commits and pushes all orphaned work worth keeping without a build test; only non-work \(scratch, captures, lock drift\), no-remote repos and stashes stay out/,
   /A push never waits on a full suite or is refused for edits it lacks.*checks that coverage exists and compiles nothing.*new functionality ships with its covering test/,
   /On a RapidGame project an asset varies only through its declared dials.*editor's random and in the game alike.*seed scatters only fine irregularity.*any violation is a process failure/,
-  /There shouldn't be ANY windows: the kit, tests too, opens none/,
+  /Routine usage of the kit processes should not open windows; other apps, games and what he asks to see may/,
   /kit is Rust only.*`\.mjs` is a process failure.*add none/,
 ];
 const RULE_MAX_CHARS = 200;

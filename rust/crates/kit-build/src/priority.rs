@@ -1,7 +1,7 @@
 //! The CPU priority a build runs at: below normal, and lowest while a game runs. A priority given at the start holds for
 //! everything the program starts, so the whole build has it.
 
-use std::process::{Child, Command};
+use std::process::Child;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
@@ -12,7 +12,6 @@ pub enum Level {
 #[cfg(windows)]
 mod windows {
     use std::os::windows::io::AsRawHandle;
-    use std::os::windows::process::CommandExt;
 
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, GetPriorityClass, SetPriorityClass, ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, HIGH_PRIORITY_CLASS, IDLE_PRIORITY_CLASS,
@@ -52,11 +51,9 @@ mod windows {
         }
     }
 
-    /// Never raises: a process below normal passes its own level on.
-    pub fn start_at(command: &mut Command, level: Level) {
-        if number(level) > own_number() {
-            command.creation_flags(class(level));
-        }
+    /// The creation flags of a program that runs at `level`. Never raises: a process below normal passes its own level on.
+    pub fn start_flags(level: Level) -> u32 {
+        if number(level) > own_number() { class(level) } else { 0 }
     }
 
     pub fn lower(child: &Child, level: Level) {
@@ -66,7 +63,7 @@ mod windows {
 }
 
 #[cfg(windows)]
-pub use windows::{lower, own_number, start_at};
+pub use windows::{lower, own_number, start_flags};
 
 #[cfg(not(windows))]
 pub fn own_number() -> i32 {
@@ -74,7 +71,9 @@ pub fn own_number() -> i32 {
 }
 
 #[cfg(not(windows))]
-pub fn start_at(_command: &mut Command, _level: Level) {}
+pub fn start_flags(_level: Level) -> u32 {
+    0
+}
 
 #[cfg(not(windows))]
 pub fn lower(_child: &Child, _level: Level) {}

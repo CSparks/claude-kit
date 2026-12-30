@@ -31,7 +31,7 @@ export function outsideSource(real) {
 
 function trackedReason(dir) {
   try {
-    const out = execFileSync('git', ['ls-files', '--', '.'], { cwd: dir, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] });
+    const out = execFileSync('git', ['ls-files', '--', '.'], { cwd: dir, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
     return out.trim() ? 'git tracks files inside it' : null;
   } catch {
     return 'git could not confirm it is untracked';

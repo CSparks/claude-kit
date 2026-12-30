@@ -27,7 +27,7 @@ export const QUESTION_GATES = [
 /** Runs hooks/<script> as its own process with `input` on stdin: { script, code, out, err }; a spawn failure reads as a pass. */
 export function runGate(script, input, { cwd, env }) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [join(HOOKS, script)], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [join(HOOKS, script)], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     let out = '';
     let err = '';
     child.stdout.on('data', (d) => { out += d; });

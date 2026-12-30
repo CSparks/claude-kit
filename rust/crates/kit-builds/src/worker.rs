@@ -4,12 +4,13 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use kit_base::clock::Clock as System;
 use kit_base::guarded_delete::remove_folder_beneath;
+use kit_base::start::hidden;
 use kit_base::tree_stop::{in_own_group, StoppedTree};
 use kit_base::{exec, process_table, Env};
 use kit_broker::builds::build_run::shim_dir;
@@ -181,16 +182,10 @@ impl Worker<'_> {
 
     fn start(&mut self) -> bool {
         let Ok((out, errors)) = self.out.try_clone().and_then(|out| Ok((out, self.out.try_clone()?))) else { return false };
-        let mut command = Command::new(&self.shell);
+        let mut command = hidden(&self.shell);
         command.arg("-c").arg(&self.script).current_dir(self.text("cwd")).env_clear().envs(self.env.iter());
         command.stdin(Stdio::null()).stdout(out).stderr(errors);
         in_own_group(&mut command);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
         match command.spawn() {
             Ok(child) => {
                 self.record.set("pid", child.id());

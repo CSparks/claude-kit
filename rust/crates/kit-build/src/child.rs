@@ -1,11 +1,12 @@
 //! Starting cargo and waiting for it. An interrupt from the console reaches cargo itself; this process then waits for cargo
 //! to end and passes its exit code on.
 
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, ExitStatus, Stdio};
 
+use kit_base::start::in_this_console_with;
 use kit_base::Env;
 
-use crate::priority::{start_at, Level};
+use crate::priority::{start_flags, Level};
 use crate::waiting::not_built;
 
 /// Where a program's output goes.
@@ -20,7 +21,7 @@ pub enum Output {
 
 /// The program, `None` with the reason said when it cannot start.
 pub fn start(program: &str, args: &[String], env: &Env, level: Option<Level>, output: Output) -> Option<Child> {
-    let mut command = Command::new(program);
+    let mut command = in_this_console_with(program, level.map_or(0, start_flags));
     command.args(args).env_clear().envs(env.iter());
     match output {
         Output::Inherit => {}
@@ -34,9 +35,6 @@ pub fn start(program: &str, args: &[String], env: &Env, level: Option<Level>, ou
             }
             command.stdout(file);
         }
-    }
-    if let Some(level) = level {
-        start_at(&mut command, level);
     }
     interrupts::pass_to_child();
     match command.spawn() {

@@ -88,14 +88,14 @@ function deploy(cfg, id, build) {
   if (!game) throw new Error(`unknown game '${id}' — see deck-deploy list`);
   console.log(`[deck-deploy] ${id}: ${build ? "build + " : ""}push → ${cfg.host}`);
   const r = spawnSync("wsl", ["-e", "bash", "-s"], {
-    input: deployScript(cfg, id, game, build), stdio: ["pipe", "inherit", "inherit"],
+    input: deployScript(cfg, id, game, build), stdio: ["pipe", "inherit", "inherit"], windowsHide: true,
   });
   console.log(`[deck-deploy] ${id}: ${r.status === 0 ? "deployed" : `FAILED (exit ${r.status})`}`);
   return r.status === 0;
 }
 
 const head = (repo) =>
-  execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8", windowsHide: true }).trim();
 
 // Foreground watcher: before each redeploy the Deck must answer, else it stops (UNREACHABLE) so
 // the maintainer is told rather than the watcher retrying a build into an offline device. A

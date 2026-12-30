@@ -19,8 +19,9 @@ const TIME_LIMIT_HOURS = 6;
 const JOB_FLAG = '--scheduled';
 const plistPath = () => join(homedir(), 'Library', 'LaunchAgents', `${LAUNCHD_LABEL}.plist`);
 
+// The task scheduler gives Node a console window; under a headless console host there is none.
 export const windowsRegisterScript = () => `
-$action = New-ScheduledTaskAction -Execute $env:SWEEP_NODE -Argument ('"' + $env:SWEEP_SCRIPT + '" ${JOB_FLAG}')
+$action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument ('--headless "' + $env:SWEEP_NODE + '" "' + $env:SWEEP_SCRIPT + '" ${JOB_FLAG}')
 $trigger = New-ScheduledTaskTrigger -Once -At '00:${RUN_MINUTE}' -RepetitionInterval (New-TimeSpan -Hours 1)
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours ${TIME_LIMIT_HOURS})
 Register-ScheduledTask -TaskName '${TASK_NAME}' -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
@@ -39,7 +40,7 @@ export const launchdPlist = (node, script) => `<?xml version="1.0" encoding="UTF
 `;
 
 const powershell = (script, env) =>
-  execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8', env: { ...process.env, ...env } }).trim();
+  execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8', windowsHide: true, env: { ...process.env, ...env } }).trim();
 
 export function installSchedule(script) {
   if (process.platform === 'win32') {
@@ -74,7 +75,7 @@ export function uninstallSchedule() {
 export function isScheduled() {
   const forced = process.env.CLAUDE_KIT_SWEEP_SCHEDULED;
   if (forced !== undefined) return forced === '1';
-  if (process.platform === 'win32') return spawnSync('schtasks', ['/Query', '/TN', TASK_NAME], { stdio: 'ignore' }).status === 0;
+  if (process.platform === 'win32') return spawnSync('schtasks', ['/Query', '/TN', TASK_NAME], { stdio: 'ignore', windowsHide: true }).status === 0;
   if (process.platform === 'darwin') return existsSync(plistPath());
   return false;
 }

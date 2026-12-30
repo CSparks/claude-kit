@@ -57,7 +57,7 @@ async function main() {
   // t.mjs emits "status: <id> <from> → <to>" to stdout and warnings to stderr.
   // Pass both through directly so the calling orchestrator sees them.
   try {
-    execFileSync(args[0], args.slice(1), { stdio: 'inherit' });
+    execFileSync(args[0], args.slice(1), { stdio: 'inherit', windowsHide: true });
   } catch (e) {
     // execFileSync throws when the child exits non-zero. The child already wrote its
     // error to stderr — re-emit a one-liner so the caller has a clear entry point.

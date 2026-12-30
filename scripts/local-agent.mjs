@@ -18,7 +18,7 @@
 // Exit: 0 done (or patch passed), 1 failed after revisions, 2 usage, 75 no free slot.
 
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +32,7 @@ const EX_NO_ROUTER = 69;
 const ROUTER_WAIT_MS = 120_000;
 const ROUTER_PROBE_MS = 3_000;
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
+const START_HIDDEN = `Start-Process -WindowStyle Hidden -FilePath cmd.exe -ArgumentList '/c', ('"' + $env:RIG_START + '"')`;
 
 function parseArgs(argv) {
   const opts = { test: [] };
@@ -57,7 +58,8 @@ async function routerUp() {
 /** True once the router answers; starts it through the rig's start-server.cmd when it is down. */
 async function ensureRouter(rigDir) {
   if (await routerUp()) return true;
-  spawn('cmd.exe', ['/c', join(rigDir, 'start-server.cmd')], { detached: true, stdio: 'ignore' }).unref();
+  // The server outlives this script with a hidden console; a detached program has none, so what it starts would open a window.
+  spawnSync('powershell', ['-NoProfile', '-Command', START_HIDDEN], { stdio: 'ignore', windowsHide: true, env: { ...process.env, RIG_START: join(rigDir, 'start-server.cmd') } });
   const deadline = Date.now() + ROUTER_WAIT_MS;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, ROUTER_PROBE_MS));
@@ -68,12 +70,12 @@ async function ensureRouter(rigDir) {
 
 function runAgent({ invocation, repo, prompt }) {
   const { command, args, env } = invocation;
-  const r = spawnSync(command, args, { cwd: repo, input: prompt, env: { ...process.env, ...env }, encoding: 'utf8', maxBuffer: MAX_OUTPUT_BYTES });
+  const r = spawnSync(command, args, { cwd: repo, input: prompt, env: { ...process.env, ...env }, encoding: 'utf8', maxBuffer: MAX_OUTPUT_BYTES, windowsHide: true });
   return { code: r.status, message: r.stdout || '', stderr: `${r.stderr || ''}${r.error ? String(r.error) : ''}` };
 }
 
 function node(args, input, cwd) {
-  const r = spawnSync(process.execPath, args, { cwd, input, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, args, { cwd, input, encoding: 'utf8', windowsHide: true });
   return { code: r.status, out: `${r.stdout || ''}${r.stderr || ''}`.trim() };
 }
 

@@ -91,7 +91,7 @@ export function namedShas(text) {
 
 function git(args, cwd) {
   try {
-    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: GIT_TIMEOUT_MS });
+    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: GIT_TIMEOUT_MS, windowsHide: true });
   } catch {
     return ''; // not a repo, git missing, timeout — fail-open to no output
   }
@@ -131,7 +131,7 @@ function importersOf(repoRoot, file) {
   try {
     const out = execFileSync(
       'node', [graphScript(), repoRoot, '--query', 'importers-of', file],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: GRAPH_TIMEOUT_MS },
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: GRAPH_TIMEOUT_MS, windowsHide: true },
     );
     const arr = JSON.parse(out);
     return Array.isArray(arr) ? arr : [];
