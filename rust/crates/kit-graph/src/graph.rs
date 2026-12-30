@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::sync::LazyLock;
 
+use kit_base::file_memo::{stamp_from, FileMemo};
 use kit_base::jspath::slashed;
 use kit_base::local_path::LocalPath;
 use kit_q::ctx::Ctx;
@@ -19,6 +20,11 @@ use crate::extract::{extensions, read, File, Symbol, RUST};
 use crate::resolve::{is_in_crate, Resolver};
 use crate::sources::{sources, Sources};
 
+/// Room for a few projects, each with its framework.
+const MOST_KEPT_FILES: usize = 30_000;
+/// What each file says, kept by the resident service from one question to the next. The path in it is the one it was first
+/// asked by.
+static READ: FileMemo<File> = FileMemo::holding(MOST_KEPT_FILES);
 const UNREADABLE: &str = "unreadable";
 /// The names of the files an application starts from.
 const ENTRY_NAMES: [&str; 7] = ["index.html", "main.ts", "main.tsx", "main.js", "main.jsx", "index.tsx", "index.jsx"];
@@ -101,8 +107,10 @@ impl Graph {
         let one = |path: &String| {
             let gone = |reason: String| Stale { path: path.clone(), reason };
             let full = root.join(path).ok_or_else(|| gone(UNREADABLE.to_string()))?;
-            let bytes = full.read().map_err(|why| gone(reason(&why, full.as_str())))?;
-            Ok(read(path, &String::from_utf8_lossy(&bytes)))
+            let stamp = full.metadata().ok().and_then(|meta| stamp_from(&meta));
+            let parsed = READ.try_get_at(full.as_str(), stamp, || full.read().map(|bytes| read(path, &String::from_utf8_lossy(&bytes))));
+            let file = parsed.map_err(|why| gone(reason(&why, full.as_str())))?;
+            Ok(File { path: path.clone(), ..file.as_ref().clone() })
         };
         let (mut files, mut stale) = (Vec::new(), Vec::new());
         for found in parallel::map(&listed.code, one) {
