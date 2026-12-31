@@ -2,7 +2,7 @@
 
 use hook_core::testing::TestCall;
 use hook_crate_check::CHECK;
-use hook_file_rules::broken_crates::{culprit_text, Markers};
+use hook_file_rules::broken_crates::Markers;
 use hook_parity::{Pair, Side};
 use kit_store::checkout_holder::{holders_dir, Beat, Claim, Holders};
 use serde_json::{json, Value};
@@ -120,15 +120,19 @@ fn a_break_two_writers_edits_cross_is_put_on_neither() {
     for writer in ["s|a1", "s|a2"] {
         let mine = markers.broken_for(writer, now);
         assert_eq!(mine.first().map(|m| m.candidates.clone()), Some(vec!["s|a1".to_string(), "s|a2".to_string()]), "{writer}");
-        assert!(culprit_text(&mine, now).contains("cannot be told"));
+        assert_eq!(mine[0].editors, ["s|a2"], "the failing file is its own");
     }
-    let stop = call("a1", "ls", "");
-    let stopped = json!({ "hook_event_name": "SubagentStop", "session_id": "s", "cwd": side.repo, "agent_id": "a1" });
-    let mut stopped = TestCall::new(stopped).cwd(&side.repo).build();
-    stopped.env = stop.env.clone();
-    let told = CHECK.run(&stopped).expect("the stop runs").refusal.unwrap_or_default();
-    assert!(told.contains("cannot be told"), "{told}");
-    assert!(markers.broken_for("s|a1", now).is_empty(), "told once");
+    let stop = |agent: &str| {
+        let payload = json!({ "hook_event_name": "SubagentStop", "session_id": "s", "cwd": side.repo, "agent_id": agent });
+        let mut stopped = TestCall::new(payload).cwd(&side.repo).build();
+        stopped.env = passed.env.clone();
+        CHECK.run(&stopped).expect("the stop runs").refusal.unwrap_or_default()
+    };
+    let told = stop("a1");
+    assert!(!told.contains("E0425"), "{told}");
+    let told = stop("a2");
+    assert!(told.contains("E0425") && told.contains("edited by writer s|a2"), "{told}");
+    assert!(markers.broken_for("s|a2", now).is_empty(), "told once");
 }
 
 #[test]

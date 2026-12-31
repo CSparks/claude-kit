@@ -45,6 +45,22 @@ fn each_writer_a_break_may_be_from_is_told_once() {
     assert!(tree.run("S1", "agentThree").refusal.is_none());
 }
 
+#[test]
+fn a_writer_of_the_crate_who_did_not_edit_the_failing_file_hears_one_line() {
+    let tree = tree(true);
+    let mut marker: Value = serde_json::from_str(&fs::read_to_string(&tree.marker).unwrap()).unwrap();
+    marker["writer"] = json!("");
+    marker["candidates"] = json!(["S1|agentOne", "S1|agentTwo"]);
+    marker["editors"] = json!(["S1|agentTwo"]);
+    fs::write(&tree.marker, format!("{marker}\n")).unwrap();
+    let other = tree.run("S1", "agentOne");
+    let line = other.context.unwrap_or_default();
+    assert!(other.refusal.is_none() && line.lines().count() == 1 && line.contains("S1|agentTwo, not by you"), "{line}");
+    assert!(tree.run("S1", "agentOne").context.is_none(), "once");
+    let editor = tree.run("S1", "agentTwo").refusal.unwrap_or_default();
+    assert!(editor.contains("Fix it before any other work"), "{editor}");
+}
+
 fn tree(adopted: bool) -> Tree {
     let dir = TempDir::new("notice");
     dir.write("repo/.git/HEAD", "ref: refs/heads/main\n");

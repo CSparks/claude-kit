@@ -24,10 +24,16 @@ fn clock(iso: &str) -> String {
     iso.chars().skip(11).take(5).collect()
 }
 
+fn writers(ids: &[String]) -> String {
+    ids.iter().map(|id| format!("writer {id}")).collect::<Vec<_>>().join(", ")
+}
+
 fn who(m: &Marker) -> String {
+    if !m.editors.is_empty() {
+        return format!("the failing file was edited by {}", writers(&m.editors));
+    }
     if !m.candidates.is_empty() {
-        let each: Vec<String> = m.candidates.iter().map(|c| format!("writer {c}")).collect();
-        return format!("which edit broke it cannot be told; it was edited by {}", each.join(", "));
+        return format!("which edit broke it cannot be told; it was edited by {}", writers(&m.candidates));
     }
     if m.writer.is_empty() {
         return "last edited by unattributed (no recorded edit accounts for it)".to_string();
@@ -61,16 +67,26 @@ pub fn blocked_text(markers: &[Marker], now_ms: i64) -> String {
                 minutes_ago(&m.since, now_ms),
                 error_of(m),
                 who(m),
-                if m.candidates.is_empty() { "that writer" } else { "those writers" }
+                if m.candidates.is_empty() || m.editors.len() == 1 { "that writer" } else { "those writers" }
             )
         })
         .collect();
     lines.join("\n")
 }
 
+/// The one line for a writer of a crate that broke in a file only others edited.
+pub fn anothers_text(m: &Marker) -> String {
+    format!(
+        "{} does not compile: {}. {}, not by you, so it is not yours to fix; only if you changed something that file uses, tell its writer or your coordinator (KIT-T2666).",
+        slashed(&m.crate_dir),
+        error_of(m),
+        who(m)
+    )
+}
+
 /// What the writer that left the crate broken, or may have, sees.
 pub fn culprit_text(markers: &[Marker], now_ms: i64) -> String {
-    let shared = markers.iter().all(|m| !m.candidates.is_empty());
+    let shared = markers.iter().all(|m| !m.candidates.is_empty() && m.editors.is_empty());
     let heading = if shared {
         "A crate your edits may have broken does not compile, and every other writer's cargo check and launch check fails on it (KIT-T1245):"
     } else {

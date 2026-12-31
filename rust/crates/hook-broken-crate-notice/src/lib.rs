@@ -20,7 +20,7 @@ mod unlinked;
 mod untold;
 
 use hook_core::{Answer, Call, Check, Verdict};
-use hook_file_rules::broken_crates::{culprit_text, Markers};
+use hook_file_rules::broken_crates::{anothers_text, culprit_text, Markers};
 use kit_base::paths;
 use kit_store::exclusions::{exclude_footer, path_excluded};
 use kit_store::tickets::js_text::date_parse;
@@ -83,7 +83,7 @@ impl BrokenCrateNotice {
         }
         let transcript = call.transcript();
         let mut due = Vec::new();
-        let mut dropped = Vec::new();
+        let (mut dropped, mut anothers) = (Vec::new(), Vec::new());
         for marker in mine {
             let since = date_parse(&marker.since).unwrap_or(call.clock.now_ms);
             let lost = unlanded::of(&transcript, &marker.crate_dir, since - BEFORE_BREAK_MS);
@@ -98,11 +98,17 @@ impl BrokenCrateNotice {
                 markers.mark_told(&marker, key);
                 dropped.push(format!("Edits of yours that did not land (refused, or dropped when a message arrived); send each again if the change still needs it: {}", lost.files.join(", ")));
             }
-            due.push(marker);
+            // An edit of its own that never landed can be the cause wherever the error shows.
+            if marker.is_anothers(&writer) && refusal.is_none() {
+                anothers.push(anothers_text(&marker));
+            } else {
+                due.push(marker);
+            }
         }
         if due.is_empty() {
-            return Ok(Answer::pass());
+            return Ok(if anothers.is_empty() { Answer::pass() } else { Answer::pass().context(anothers.join("\n")) });
         }
+        dropped.append(&mut anothers);
         dropped.insert(0, culprit_text(&due, call.clock.now_ms));
         Ok(Answer::refuse(format!("\n{}\n{}", dropped.join("\n"), exclude_footer(CHECK_ID, &transcript))))
     }

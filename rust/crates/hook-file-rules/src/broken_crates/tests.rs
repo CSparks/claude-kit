@@ -105,13 +105,46 @@ fn two_writers_since_the_last_pass_are_both_named_as_possible() {
     let (f, tree) = crossing(&[("s|a", "one.rs", 20), ("s|b", "two.rs", 30)]);
     let marker = failed_in(&f, &tree, "two.rs");
     assert_eq!((marker.writer.as_str(), marker.candidates.clone()), ("", vec!["s|a".to_string(), "s|b".to_string()]));
-    assert!(blocked_text(std::slice::from_ref(&marker), TEST_NOW_MS).contains("cannot be told"));
     for writer in ["s|a", "s|b"] {
         let mine = f.markers.broken_for(writer, TEST_NOW_MS);
-        assert!(culprit_text(&mine, TEST_NOW_MS).contains("cannot be told"), "{writer}");
         f.markers.mark_told(&mine[0], writer);
         assert!(f.markers.broken_for(writer, TEST_NOW_MS).is_empty(), "{writer} is told once");
     }
+}
+
+#[test]
+fn the_editor_of_the_failing_file_is_named_and_the_others_are_not_the_cause() {
+    let (f, tree) = crossing(&[("s|a", "one.rs", 20), ("s|b", "two.rs", 30)]);
+    let marker = failed_in(&f, &tree, "two.rs");
+    assert_eq!(marker.editors, ["s|b"]);
+    assert_eq!(f.markers.read(TEST_NOW_MS), [marker.clone()], "it is kept");
+    assert!(marker.is_anothers("s|a") && !marker.is_anothers("s|b"));
+    let blocked = blocked_text(std::slice::from_ref(&marker), TEST_NOW_MS);
+    assert!(blocked.contains("the failing file was edited by writer s|b") && blocked.contains("tell that writer") && !blocked.contains("s|a"), "{blocked}");
+    let own = culprit_text(std::slice::from_ref(&marker), TEST_NOW_MS);
+    assert!(own.contains("A crate you edited last") && own.contains("Fix it before any other work") && !own.contains("cannot be told"), "{own}");
+    let other = anothers_text(&marker);
+    assert!(other.contains("edited by writer s|b, not by you") && other.lines().count() == 1, "{other}");
+}
+
+#[test]
+fn an_error_in_a_file_no_writer_since_the_pass_edited_is_still_put_to_all() {
+    let (f, tree) = crossing(&[("s|a", "one.rs", 20), ("s|b", "one.rs", 30)]);
+    let marker = failed_in(&f, &tree, "two.rs");
+    assert!(marker.editors.is_empty() && !marker.is_anothers("s|a"));
+    assert!(blocked_text(std::slice::from_ref(&marker), TEST_NOW_MS).contains("cannot be told"));
+    assert!(culprit_text(std::slice::from_ref(&marker), TEST_NOW_MS).contains("cannot be told"));
+}
+
+/// Two writers hold edits of a crate and one of them made the example that fails.
+#[test]
+fn an_example_that_fails_is_its_editors() {
+    let (f, tree) = crossing(&[("s|b", "two.rs", 30)]);
+    f.temp.write("tree/a/examples/arrive.rs", "t");
+    f.turns.append_record(&tree, "toolwrites", &json!({ "w": "s|a", "p": "a/examples/arrive.rs", "ts": 40, "c": true }));
+    let output = "error[E0425]: cannot find value `x`\n --> examples/arrive.rs:99:1\nerror: could not compile `a` (example \"arrive\") due to 1 previous error\n";
+    let marker = marked(&f, &tree, "examples/arrive.rs", output);
+    assert_eq!((marker.candidates.len(), marker.editors), (2, vec!["s|a".to_string()]));
 }
 
 #[test]

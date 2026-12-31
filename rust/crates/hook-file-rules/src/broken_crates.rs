@@ -25,7 +25,7 @@ use crate::pattern::{lazy, lazy_around, slashed};
 
 pub use attribute::{mark_broken, Failure};
 pub use foreign::judged;
-pub use messages::{blocked_text, broken_lines, culprit_text, left_broken_note, LeftBroken};
+pub use messages::{anothers_text, blocked_text, broken_lines, culprit_text, left_broken_note, LeftBroken};
 
 const DIR_NAME: &str = "broken-crates";
 const EXPIRES_MS: i64 = 2 * 60 * 60 * 1000;
@@ -52,6 +52,8 @@ pub struct Marker {
     pub others: Vec<String>,
     /// The writers it cannot be told between, with `writer` empty.
     pub candidates: Vec<String>,
+    /// Those of the candidates who edited the failing file, when any did.
+    pub editors: Vec<String>,
 }
 
 /// SHA-1 of a file's bytes, empty when there is none to read.
@@ -80,6 +82,7 @@ impl Marker {
             hash: text("hash"),
             others: list("others"),
             candidates: list("candidates"),
+            editors: list("editors"),
         })
     }
 
@@ -108,7 +111,15 @@ impl Marker {
         if !self.candidates.is_empty() {
             map.insert("candidates".into(), self.candidates.clone().into());
         }
+        if !self.editors.is_empty() {
+            map.insert("editors".into(), self.editors.clone().into());
+        }
         Value::Object(map)
+    }
+
+    /// Whether the error lies in a file that others among the candidates edited and `writer` did not.
+    pub fn is_anothers(&self, writer: &str) -> bool {
+        !self.editors.is_empty() && !self.editors.iter().any(|e| e == writer)
     }
 
     /// Whether `writer` broke the crate or may have.

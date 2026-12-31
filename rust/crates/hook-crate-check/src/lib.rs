@@ -357,7 +357,8 @@ impl Watch<'_> {
             checks.extend(live);
             unverified = unverified_by(&checks);
         }
-        let left = self.markers.broken_for(&self.writer, now);
+        let mut left = self.markers.broken_for(&self.writer, now);
+        left.retain(|m| !m.is_anothers(&self.writer));
         if unverified.is_empty() && left.is_empty() {
             return None;
         }
