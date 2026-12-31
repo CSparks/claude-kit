@@ -222,6 +222,9 @@ pub struct MessageEdits {
     pub later: Vec<Map<String, Value>>,
     /// What every other call asks for, sent before or after this one, apart from those that failed.
     pub others: Vec<Map<String, Value>>,
+    /// The files of the calls sent before this one that failed, whoever turned them down: a check, or the harness, which
+    /// runs no hook for a call it refuses itself.
+    pub refused: Vec<String>,
 }
 
 /// The reach of the look for the other edits of a message.
@@ -263,7 +266,9 @@ pub fn message_edits(path: &str, tool_use_id: &str) -> Option<MessageEdits> {
     let failed = |id: &String| results.iter().any(|block| text(block, "tool_use_id") == id && block.get("is_error").and_then(Value::as_bool) == Some(true));
     let others = ids.iter().zip(&inputs).filter(|(id, _)| *id != tool_use_id && !failed(id)).map(|(_, input)| input.clone()).collect();
     let later = ids.iter().zip(inputs).skip(behind).filter(|(id, _)| waiting(id)).map(|(_, input)| input).collect();
-    Some(MessageEdits { message, files, landed, pending, later, others })
+    let ahead = ids.iter().zip(&files).take_while(|(id, _)| *id != tool_use_id);
+    let refused = ahead.filter(|(id, _)| failed(id)).map(|(_, file)| file.clone()).collect();
+    Some(MessageEdits { message, files, landed, pending, later, others, refused })
 }
 
 /// The non-blank lines of the file's last 16 KiB.
