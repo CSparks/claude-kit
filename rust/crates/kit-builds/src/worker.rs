@@ -26,8 +26,9 @@ use crate::describe::{CANCELLED, QUEUED_TIMEOUT, TIMEOUT};
 use crate::folders::{built_folders, Queue};
 use crate::limit::{note_waiting, waiting_since, Clock};
 use crate::live::Live;
+use crate::owner::Owner;
 use crate::record::{join, waiting_dir, Record};
-use crate::usage::WINDOW_END_ENV;
+use crate::usage::{MOST_QUEUED_S, WINDOW_END_ENV};
 use crate::{rebuilt, shell, stale_link};
 
 const QUEUED_ENV: &str = "CLAUDE_KIT_RUN_QUEUED_FILE";
@@ -65,6 +66,7 @@ struct Worker<'a> {
     script: String,
     out: File,
     clock: Clock,
+    owner: Owner,
     ticked: Instant,
     shown_wait_s: i64,
     child: Option<Child>,
@@ -90,7 +92,7 @@ fn environment(record: &Record, path: &str, kit_root: &str, env: &Env) -> Env {
     env.set(run_end::NOTE_ENV, &run_end::note_path(path));
     env.set(QUEUED_ENV, &format!("{path}.queued"));
     env.set(WAITING_ENV, &waiting_dir(record));
-    env.set(MOST_WAIT_ENV, &record.shown("limitS"));
+    env.set(MOST_WAIT_ENV, &MOST_QUEUED_S.to_string());
     let window_s = record.whole("windowS");
     if window_s > 0 {
         env.set(WINDOW_END_ENV, &(record.time("startedAt") / MS_PER_SECOND + window_s).to_string());
@@ -113,7 +115,8 @@ impl Worker<'_> {
         let _ = self.out.seek(SeekFrom::End(0)).and_then(|_| self.out.write_all(text.as_bytes()));
     }
 
-    /// Looks at the limit and for a cancel note, and stops the command for either.
+    /// Looks at the limit, for a cancel note and, while the run waits, whether anybody still wants it, and stops the command
+    /// for any of them.
     fn tick(&mut self) {
         if self.stopped.is_some() {
             return;
@@ -121,6 +124,10 @@ impl Worker<'_> {
         self.ticked = Instant::now();
         let is_waiting = waiting_since(&waiting_dir(&self.record)).is_some();
         let is_over = self.clock.tick(now_ms(), is_waiting);
+        if let Some(why) = is_waiting.then(|| self.owner.left(now_ms())).flatten() {
+            // A note that cannot be written is written at the next look.
+            let _ = run_end::ask_to_end(self.path, why);
+        }
         self.stopped = run_end::asked_by(self.path).map(Stopped::By).or_else(|| (is_over && self.ends_at_limit()).then_some(Stopped::AtLimit));
         if self.stopped.is_some() {
             self.stop_command();
@@ -352,6 +359,7 @@ pub fn work(path: &str, kit_root: &str, env: &Env) -> i32 {
         script: shell::script(record.text("command"), kit_root),
         out,
         clock: Clock::new(record.whole("limitS"), now_ms()),
+        owner: Owner::new(record.text("writer"), &env),
         ticked: Instant::now(),
         shown_wait_s: 0,
         child: None,

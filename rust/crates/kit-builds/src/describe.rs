@@ -5,6 +5,7 @@ use kit_broker::finished_log::FINISHED_LOG;
 
 use crate::limit::waiting_since;
 use crate::record::{join, waiting_dir, Record};
+use crate::usage::MOST_QUEUED_S;
 
 pub const CANCELLED: &str = "cancelled";
 pub const TIMEOUT: &str = "timeout";
@@ -55,9 +56,8 @@ fn running(record: &Record, now_ms: i64) -> String {
         lines.push(format!("  waiting for {folder} (not counted in the limit)"));
     } else if let Some(since) = waiting_since(&waiting_dir(record)) {
         lines.push(format!(
-            "  queued for cores for {} s: a build of this run waits up to {} s for cores, not counted in the limit (`builds` shows the queue and its reason now)",
-            seconds(since, now_ms),
-            record.shown("limitS")
+            "  queued for cores for {} s: it keeps its place for up to {MOST_QUEUED_S} s, after this call and your turn end too, not counted in the limit: do not send it again (`builds` shows the queue and its reason now)",
+            seconds(since, now_ms)
         ));
     }
     let log = join(&[record.text("root"), "target", "broker", FINISHED_LOG]);

@@ -72,6 +72,30 @@ fn a_run_past_its_limit_is_stopped() {
     assert!(log.contains(" timeout"), "{log}");
 }
 
+/// A command that says it waits for cores, as a build in the queue does, and starts at last.
+const QUEUED: &str = "mkdir -p \"$CLAUDE_KIT_RUN_WAITING_DIR\"; note=\"$CLAUDE_KIT_RUN_WAITING_DIR/$(cat /proc/$$/winpid 2>/dev/null || echo $$)\"; \
+    printf waiting > \"$note\"; sleep 6; printf running > \"$note\"; echo \"started, may queue $CLAUDE_KIT_BUILD_MAX_WAIT_S s\"";
+
+#[test]
+fn a_queued_run_keeps_its_place_past_its_limit() {
+    let at = Checkout::new("queued");
+    let ran = at.builds(&["--run", QUEUED, "--out", "target/x.txt", "--limit", "4", "--timeout", "60"]);
+    assert_eq!((ran.code, at.output("target/x.txt").as_str()), (Some(0), "started, may queue 7200 s\n"), "{}{}", ran.out, ran.err);
+}
+
+#[test]
+fn the_queued_run_of_a_stopped_agent_leaves_the_queue() {
+    let at = Checkout::new("stopped");
+    let transcript = at.0.join("claude/projects/p/s1/subagents/agent-a1.jsonl");
+    std::fs::create_dir_all(transcript.parent().expect("a folder")).expect("made");
+    std::fs::write(&transcript, "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"[Request interrupted by user]\"}]}}\n").expect("written");
+    let an_hour_ago = std::time::SystemTime::now() - Duration::from_secs(3600);
+    std::fs::File::options().write(true).open(&transcript).expect("opened").set_modified(an_hour_ago).expect("dated");
+    let ran = at.builds(&["--run", QUEUED, "--out", "target/x.txt", "--timeout", "60"]);
+    assert!(ran.out.contains("cancelled by the kit, as its agent was stopped and not resumed") && !at.output("target/x.txt").contains("started"), "{}{}", ran.out, ran.err);
+    assert!(at.builds(&["--ended", "1"]).out.contains("cancelled"));
+}
+
 #[test]
 fn runs_that_build_one_folder_take_turns() {
     let at = Checkout::new("folder");

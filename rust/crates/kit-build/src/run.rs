@@ -34,6 +34,8 @@ use crate::waiting::{clear_waiting, gave_up, mark_waiting, not_built, note_give_
 use crate::window_gate::{await_edits, edits_on_their_way, wait_for_admitted, QUIET_MS, START_WAIT_MS};
 
 const DEFAULT_MAX_WAIT_S: i64 = 280;
+/// The most a build waits for another writer to mend a broken source, however long it may queue for cores.
+const MOST_ON_BROKEN_S: i64 = 1200;
 const CARGO_FAILED: i32 = 101;
 pub const WRITER_ENV: &str = "CLAUDE_KIT_BUILD_WRITER";
 /// `off` lets every build compile alone, as in the Node runner.
@@ -256,7 +258,8 @@ pub fn run_gated(build: &Build) -> i32 {
         if !known.own {
             eprintln!("{}\n[build-budget] another writer's source: this build waits for it to be written, holding no cores", known.said);
             let began = now_ms();
-            let written = known_break::await_write(&scope.scope, &flags, &writer, told.since_ms + max_wait_s * 1000, machine.place());
+            let until_ms = (told.since_ms + max_wait_s * 1000).min(began + MOST_ON_BROKEN_S * 1000);
+            let written = known_break::await_write(&scope.scope, &flags, &writer, until_ms, machine.place());
             on_broken_ms += now_ms() - began;
             if written {
                 continue;

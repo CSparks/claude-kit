@@ -4,8 +4,11 @@
 pub const DEFAULT_LIMIT_S: i64 = 1200;
 /// The most a run with a reason may ask for.
 pub const MAX_LIMIT_S: i64 = 7200;
+/// How long a build of a run keeps its place in the queue, whatever the run's limit is.
+pub const MOST_QUEUED_S: i64 = 7200;
 /// Tells a command the end of the caller's wait, in whole seconds since 1970.
 pub const WINDOW_END_ENV: &str = "CLAUDE_KIT_RUN_WINDOW_END";
+const SECONDS_PER_HOUR: i64 = 3600;
 pub const FORM: &str = "builds --run \"<command>\" --out <file> --timeout N --tool-timeout N";
 const EXAMPLE: &str = "builds --run \"cd crates/foo && cargo test -p foo 2>&1 | tail -30\" --out crates/foo/target/test.txt --timeout 170 --tool-timeout 180";
 
@@ -13,7 +16,7 @@ fn notes() -> [String; 3] {
     [
         "--out is target/<file> relative to the directory you run in, or a file under the session scratchpad.".to_string(),
         "A cd, a pipe and a redirect go INSIDE the quoted command; nothing follows the call. When it ends, read the --out file.".to_string(),
-        format!("A run is stopped after {DEFAULT_LIMIT_S} s. A run known to be longer (a full suite the maintainer approved) adds --limit N --why \"<reason>\", N at most {MAX_LIMIT_S}; the reason is recorded on the run, in finished.log and in builds --result."),
+        format!("A run is stopped after {DEFAULT_LIMIT_S} s. A run known to be longer (a full suite the maintainer approved) adds --limit N --why \"<reason>\", N at most {MAX_LIMIT_S}; the reason is recorded on the run, in finished.log and in builds --result. Time in the build queue does not count: a run keeps its place there for {} h after its call and its agent's turn ended, and leaves it when its agent is stopped for good or its session is closed.", MOST_QUEUED_S / SECONDS_PER_HOUR),
     ]
 }
 

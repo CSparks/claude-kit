@@ -30,7 +30,7 @@ impl Checkout {
     pub fn builds_as(&self, writer: &str, args: &[&str]) -> Said {
         let mut command = Command::new(PROGRAM);
         command.arg("builds").args(args).current_dir(self.0.join("sub"));
-        for (name, folder) in [("CLAUDE_KIT_BUILD_SLOT_DIR", "slots"), ("CLAUDE_KIT_RUNTIME", "runtime"), ("CLAUDE_KIT_CACHE_DIR", "cache")] {
+        for (name, folder) in [("CLAUDE_KIT_BUILD_SLOT_DIR", "slots"), ("CLAUDE_KIT_RUNTIME", "runtime"), ("CLAUDE_KIT_CACHE_DIR", "cache"), ("CLAUDE_HOME", "claude")] {
             command.env(name, self.0.join(folder));
         }
         command.env_remove("CLAUDECODE").env_remove("CLAUDE_CODE_SESSION_ID").env_remove("CARGO_LOG").env(WRITER_ENV, writer);
