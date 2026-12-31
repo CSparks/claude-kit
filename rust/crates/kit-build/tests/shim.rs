@@ -41,10 +41,12 @@ fn a_build_is_this_programs_unless_the_budget_file_names_node() {
     }
     assert!(at.log().iter().any(|line| line["event"] == "end"));
     at.write("budget.json", &serde_json::json!({ "runner": { (game.as_str()): "node" } }).to_string());
-    for args in [["cargo", "check"], ["cargo", "clean"], ["cargo", "rustc"]] {
+    for args in [["cargo", "check"], ["cargo", "rustc"]] {
         let (said, code) = by_shim(&at, &game, &args);
         assert!(said.contains(NODE_STARTED) && code == Some(64), "{args:?}: {said}");
     }
+    let (said, code) = by_shim(&at, &game, &["cargo", "clean"]);
+    assert!(!said.contains(NODE_STARTED) && code == Some(0), "a clean is judged here: {said}");
 }
 
 /// `run` ends as cargo, or the tool that starts it, ends on a word it does not know, which it names as it got it.

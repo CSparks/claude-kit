@@ -101,12 +101,6 @@ fn of_node(cwd: &str, env: &Env) -> Option<&'static str> {
 }
 
 fn carry_out(kit: &Kit, tool: &str, real: &str, args: &[String], judged: &Judged, cwd: &str, env: &Env) -> i32 {
-    if tool == CARGO {
-        if let Some(refused) = clean_refusal(args, cwd, real, env) {
-            eprintln!("{refused}");
-            return EXIT_REFUSED;
-        }
-    }
     if !judged.compiles || env.non_empty(HELD_ENV).is_some() {
         return run_untouched(real, args, env);
     }
@@ -161,9 +155,14 @@ pub fn main(mut args: Vec<String>) -> i32 {
         eprintln!("{}", not_built(&format!("{tool}: not found on PATH")));
         return EXIT_NOT_FOUND;
     };
+    // Asked ahead of the choice of a runner: the Node one refuses every clean.
+    if let Some(refused) = (tool == CARGO).then(|| clean_refusal(args, &cwd, &real, &env)).flatten() {
+        eprintln!("{refused}");
+        return EXIT_REFUSED;
+    }
     let judged = judge(tool, args, &cwd);
     // What a build that holds cores starts runs untouched, whichever runner took them.
-    let is_free = judged.sub == CLEAN || (judged.compiles && env.non_empty(HELD_ENV).is_none());
+    let is_free = (judged.sub == CLEAN && !cfg!(windows)) || (judged.compiles && env.non_empty(HELD_ENV).is_none());
     if let Some(why) = of_node(&cwd, &env).filter(|_| by_shim && is_free) {
         if kit.node.is_empty() {
             kit.node = shim_path::find_real(NODE, &env, None, &cwd).unwrap_or_default();

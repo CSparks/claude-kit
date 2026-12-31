@@ -1,24 +1,35 @@
-//! Whether a cargo command line is a clean, and the folders that clean deletes. Cargo itself is asked for both, with the
-//! settings of the command line, so nothing is judged that cargo would not use.
+//! Whether a cargo command line is a clean, and the folders that clean deletes.
+//!
+//! Only the forms listed here are read. A line in another form that is a clean, or may become one, is refused with the plain
+//! spelling, so a form cargo takes and this file does not know costs a retype and deletes nothing. The aliases and the folders
+//! are cargo's own answers.
 
 use kit_base::runner::{run_program, Program};
 use kit_base::Env;
 use serde_json::Value;
 
-use crate::command::subcommand_at;
-
 pub const CLEAN: &str = "clean";
-const DRY_RUN: [&str; 2] = ["--dry-run", "-n"];
-const TELLS_ONLY: [&str; 4] = ["--help", "-h", "--version", "-V"];
+/// How a clean is written so that it is read here.
+pub const PLAIN: &str = "cargo [+toolchain] clean [-p <package>] [--release] [--target-dir <folder>] [--config <key=value>], run in the folder of the workspace";
 /// Cargo runs these itself whatever a project's alias of the same name says.
-const BUILT_IN: [&str; 21] = [
-    "bench", "build", "check", "doc", "fetch", "fix", "generate-lockfile", "init", "install", "metadata", "new", "package", "publish", "run",
-    "rustc", "rustdoc", "search", "test", "tree", "uninstall", "update",
+const BUILT_IN: [&str; 23] = [
+    "bench", "build", "check", "doc", "fetch", "fix", "generate-lockfile", "help", "init", "install", "metadata", "new", "package", "publish",
+    "run", "rustc", "rustdoc", "search", "test", "tree", "uninstall", "update", "version",
 ];
 const CONFIG: &str = "--config";
 const TARGET_DIR: &str = "--target-dir";
 const TARGET_DIR_ENV: &str = "CARGO_TARGET_DIR";
 const MANIFEST: &str = "--manifest-path";
+/// Options any cargo command takes, alone and with a value.
+const ALONE: [&str; 5] = ["--verbose", "--quiet", "--offline", "--locked", "--frozen"];
+const VALUED: [&str; 2] = [CONFIG, "--color"];
+/// Those of a clean.
+const CLEAN_ALONE: [&str; 4] = ["--release", "-r", "--doc", "--workspace"];
+const CLEAN_VALUED: [&str; 6] = ["-p", "--package", "--profile", "--target", TARGET_DIR, MANIFEST];
+const DELETES_NOTHING: [&str; 4] = ["--dry-run", "-n", "--help", "-h"];
+/// Ahead of a command: options that only tell, and those whose value is known to be one word.
+const TELLS: [&str; 5] = ["--version", "-V", "--list", "--help", "-h"];
+const ONE_WORD: [&str; 3] = ["-C", "-Z", "--explain"];
 /// How cargo ends its answer when no alias is set.
 const NOT_SET: &str = "config value `alias` is not set";
 const LIMIT_MS: u64 = 20_000;
@@ -42,36 +53,81 @@ pub struct Cargo<'a> {
     pub env: &'a Env,
 }
 
-/// The words ahead of a bare `--`.
-fn own(args: &[String]) -> &[String] {
-    &args[..args.iter().position(|arg| arg == "--").unwrap_or(args.len())]
+fn is_alone(word: &str) -> bool {
+    let is_short = |letters: &str| !letters.is_empty() && letters.bytes().all(|letter| letter == b'v' || letter == b'q');
+    ALONE.contains(&word) || word.strip_prefix('-').is_some_and(is_short)
 }
 
-/// The toolchain, folder, `-Z` and, where `configs`, `--config` words of a command line, as written.
-fn settings(args: &[String], configs: bool) -> Vec<&str> {
-    let mut found = Vec::new();
-    let mut rest = own(args).iter().map(String::as_str);
-    while let Some(arg) = rest.next() {
-        let is_config = arg.starts_with(CONFIG);
-        if is_config && !configs {
-            if arg == CONFIG {
-                rest.next();
+/// Whether `word` is one of `options` with its value behind a `=`.
+fn is_joined(word: &str, options: &[&str]) -> bool {
+    word.split_once('=').is_some_and(|(name, value)| name.starts_with("--") && options.contains(&name) && !value.is_empty())
+}
+
+/// Every place where the command of a line may stand, and the words ahead of it that are not plainly read. Behind an option
+/// nobody knows here the next word is taken for its value and for none.
+fn commands(line: &[String], takes_toolchain: bool) -> (Vec<usize>, Vec<&str>) {
+    let (mut found, mut unread, mut seen, mut next) = (Vec::new(), Vec::new(), vec![false; line.len()], vec![0]);
+    while let Some(at) = next.pop() {
+        let Some(word) = line.get(at).map(String::as_str).filter(|_| !std::mem::replace(&mut seen[at], true)) else { continue };
+        if is_alone(word) || is_joined(word, &VALUED) || (at == 0 && takes_toolchain && word.starts_with('+')) {
+            next.push(at + 1);
+        } else if VALUED.contains(&word) {
+            next.push(at + 2);
+        } else if !word.starts_with(['-', '+']) {
+            found.push(at);
+        } else {
+            unread.push(word);
+            if ONE_WORD.contains(&word) {
+                next.push(at + 2);
+            } else if TELLS.contains(&word) || word.starts_with("-C") || word.starts_with("-Z") {
+                next.push(at + 1);
+            } else {
+                next.extend([at + 1, at + 2]);
             }
-        } else if [CONFIG, "-Z", "-C"].contains(&arg) {
-            found.push(arg);
-            found.extend(rest.next());
-        } else if arg.starts_with(['+']) || ["--config=", "-Z", "-C"].iter().any(|start| arg.starts_with(start)) {
-            found.push(arg);
+        }
+    }
+    (found, unread)
+}
+
+/// Whether a clean with these options deletes; an error names the first word that is not read here.
+fn deletes(options: &[String]) -> Read<bool> {
+    let mut deletes = true;
+    let mut rest = options.iter().map(String::as_str);
+    while let Some(word) = rest.next() {
+        let takes_value = VALUED.contains(&word) || CLEAN_VALUED.contains(&word);
+        let is_read = if takes_value {
+            rest.next().is_some_and(|value| !value.is_empty() && !value.starts_with('-'))
+        } else {
+            is_alone(word) || CLEAN_ALONE.contains(&word) || DELETES_NOTHING.contains(&word) || is_joined(word, &VALUED) || is_joined(word, &CLEAN_VALUED)
+        };
+        if !is_read {
+            return Err(format!("`{word}` is not read here on a clean"));
+        }
+        deletes &= !DELETES_NOTHING.contains(&word);
+    }
+    Ok(deletes)
+}
+
+fn toolchain(line: &[String]) -> Option<&str> {
+    line.first().map(String::as_str).filter(|word| word.starts_with('+'))
+}
+
+/// The toolchain and the `--config` words of a line that is plainly read.
+fn settings(line: &[String]) -> Vec<&str> {
+    let mut found: Vec<&str> = toolchain(line).into_iter().collect();
+    for (at, word) in line.iter().enumerate() {
+        if word == CONFIG {
+            found.extend(line[at..].iter().take(2).map(String::as_str));
+        } else if is_joined(word, &[CONFIG]) {
+            found.push(word);
         }
     }
     found
 }
 
 /// The value of an option written `--name value` or `--name=value`.
-fn value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
-    let own = own(args);
-    let after = |at: usize| own.get(at + 1).map_or("", String::as_str);
-    own.iter().enumerate().find_map(|(at, arg)| if arg == name { Some(after(at)) } else { arg.strip_prefix(name)?.strip_prefix('=') })
+fn value<'a>(line: &'a [String], name: &str) -> Option<&'a str> {
+    line.iter().enumerate().find_map(|(at, word)| if word == name { line.get(at + 1).map(String::as_str) } else { word.strip_prefix(name)?.strip_prefix('=') })
 }
 
 /// The words of an alias, as cargo splits them.
@@ -100,11 +156,11 @@ impl Cargo<'_> {
     }
 
     /// The aliases of the config files. Cargo expands aliases before it reads `--config`, so those say nothing here.
-    fn aliases(&self, args: &[String]) -> Read<Value> {
+    fn aliases(&self, line: &[String]) -> Read<Value> {
         let mut env = self.env.clone();
         // `cargo config` answers a stable cargo only so.
         env.set("RUSTC_BOOTSTRAP", "1");
-        let asked = [settings(args, false).as_slice(), &["-Z", "unstable-options", "config", "get", "alias", "--format", "json"]].concat();
+        let asked: Vec<&str> = toolchain(line).into_iter().chain(["-Z", "unstable-options", "config", "get", "alias", "--format", "json"]).collect();
         match self.ask(&asked, &env) {
             Err(why) if why.contains(NOT_SET) => Ok(Value::Null),
             answer => answer.map(|mut read| read["alias"].take()),
@@ -113,50 +169,73 @@ impl Cargo<'_> {
 
     /// The words that alias `name` stands for; an environment variable goes before the files.
     fn alias(&self, name: &str, files: &Value) -> Read<Option<Vec<String>>> {
-        let variable = format!("CARGO_ALIAS_{}", name.replace(['-', '.'], "_").to_uppercase());
-        if let Some(line) = self.env.get(&variable) {
-            return Ok(words(&line.into()));
+        if !name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_') {
+            return Err(format!("`{name}` is no plain name of a command"));
         }
-        let Some(alias) = files.get(name) else { return Ok(None) };
-        words(alias).map(Some).ok_or_else(|| format!("the alias `{name}` is no list of words"))
+        let file = files.get(name);
+        let unread = || format!("the alias `{name}` is not one line of words");
+        match self.env.get(&format!("CARGO_ALIAS_{}", name.replace('-', "_").to_uppercase())) {
+            Some(_) if file.is_some_and(|alias| !alias.is_string()) => Err(unread()),
+            Some(line) => Ok(words(&line.into())),
+            None => file.map(|alias| words(alias).ok_or_else(unread)).transpose(),
+        }
     }
 
-    /// The command line with its aliases written out when it is a clean that deletes, `None` when it is none.
+    /// The command line with its alias written out when it is a clean that deletes, `None` when it is none. An error tells why a
+    /// line that is a clean or may become one is not read.
     pub fn clean(&self, args: &[String]) -> Read<Option<Vec<String>>> {
         let mut line = args.to_vec();
         let mut files = None;
         let mut seen: Vec<String> = Vec::new();
-        while let Some(at) = subcommand_at(&line) {
-            let name = line[at].clone();
-            if name == CLEAN {
-                let deletes = !own(&line).iter().any(|arg| DRY_RUN.contains(&arg.as_str()) || TELLS_ONLY.contains(&arg.as_str()));
-                return Ok(deletes.then_some(line));
+        // Where the words of the last alias stand.
+        let mut own = 0..0;
+        loop {
+            let (found, unread) = commands(&line, seen.is_empty());
+            if let Some(alias) = seen.last().filter(|_| found.is_empty() || found.iter().any(|at| !own.contains(at))) {
+                return Err(format!("the alias `{alias}` names no command"));
             }
-            if BUILT_IN.contains(&name.as_str()) {
+            if found.iter().any(|at| line[*at] == CLEAN) {
+                if let Some(word) = unread.first() {
+                    return Err(format!("`{word}` is not read here on a clean"));
+                }
+                let at = found[0];
+                if let Some(alias) = seen.last() {
+                    if seen.len() > 1 || at != own.start || line[own].iter().any(|word| word.starts_with(CONFIG)) {
+                        return Err(format!("the alias `{alias}` is more than a plain clean"));
+                    }
+                }
+                return Ok(deletes(&line[at + 1..])?.then_some(line));
+            }
+            if found.iter().all(|at| BUILT_IN.contains(&line[*at].as_str())) {
                 return Ok(None);
             }
+            // A `-Z` changes no alias; anything else may name another folder, whose aliases nobody asked for.
+            if let Some(word) = unread.iter().find(|word| found.len() > 1 || !word.starts_with("-Z")) {
+                return Err(format!("`{word}` is not read here ahead of a command"));
+            }
+            let at = found[0];
+            let name = line[at].clone();
             if seen.contains(&name) {
                 return Err(format!("the alias `{name}` stands for itself"));
             }
             if files.is_none() {
-                files = Some(self.aliases(&line[..at])?);
+                files = Some(self.aliases(args)?);
             }
             let Some(words) = self.alias(&name, files.as_ref().unwrap_or(&Value::Null))? else { return Ok(None) };
+            own = at..at + words.len();
             line.splice(at..=at, words);
             seen.push(name);
         }
-        Ok(None)
     }
 
     /// The folders that `line`, a clean as [`Cargo::clean`] gives it, deletes.
     pub fn folders(&self, line: &[String]) -> Read<Folders> {
         let mut env = self.env.clone();
-        let named = value(line, TARGET_DIR);
         // The option and the variable go before every config, and are taken from the same folder.
-        if let Some(dir) = named {
+        if let Some(dir) = value(line, TARGET_DIR) {
             env.set(TARGET_DIR_ENV, dir);
         }
-        let mut asked = settings(line, true);
+        let mut asked = settings(line);
         asked.extend(["metadata", "--no-deps", "--offline", "--format-version", "1"]);
         if let Some(manifest) = value(line, MANIFEST) {
             asked.extend([MANIFEST, manifest]);
@@ -183,24 +262,30 @@ mod tests {
         text.split(' ').map(str::to_string).collect()
     }
 
-    #[test]
-    fn the_settings_of_a_line_are_found_in_every_spelling() {
-        let args = line("+nightly -C a --config b=1 -Zx clean --config=c=2 --target-dir d -Z y -- --config e=3");
-        assert_eq!(settings(&args, true), ["+nightly", "-C", "a", "--config", "b=1", "-Zx", "--config=c=2", "-Z", "y"]);
-        assert_eq!(settings(&args, false), ["+nightly", "-C", "a", "-Zx", "-Z", "y"]);
-        assert_eq!((value(&args, TARGET_DIR), value(&line("clean --target-dir=t"), TARGET_DIR), value(&args, MANIFEST)), (Some("d"), Some("t"), None));
+    /// The answer with no cargo there to ask.
+    fn unasked(text: &str) -> Read<Option<Vec<String>>> {
+        Cargo { program: "no-such-program", cwd: "D:/", env: &Env::from_pairs([("", "")]) }.clean(&line(text))
     }
 
     #[test]
     fn an_everyday_command_asks_cargo_nothing() {
-        let env = Env::from_pairs([("", "")]);
-        let cargo = Cargo { program: "no-such-program", cwd: "D:/", env: &env };
-        for args in ["build", "test -p clean", "--config a=1 check", "clean --dry-run", "clean -p x -n", "clean --help", "--version"] {
-            assert_eq!(cargo.clean(&line(args)), Ok(None), "{args}");
+        let plain = ["build", "+nightly test -p clean", "--config a=1 check", "-vq run -- clean", "clean --dry-run", "clean -p x -n", "clean --help", "--version", "--list", "--explain E0308", "help clean"];
+        let odd = ["-Zbuild-std build --target x", "-C dir test -p x", "-Cdir check", "+nightly -Z x doc", "--help build"];
+        for text in plain.into_iter().chain(odd) {
+            assert_eq!(unasked(text), Ok(None), "{text}");
         }
-        for args in ["clean", "-q clean -p help", "clean --target-dir version"] {
-            assert_eq!(cargo.clean(&line(args)), Ok(Some(line(args))), "{args}");
+    }
+
+    #[test]
+    fn a_clean_is_read_in_its_plain_forms_and_in_no_other() {
+        for text in ["clean", "+nightly -q --offline clean -p help -r", "--config a=1 clean --config=b=2 --target-dir version", "clean --profile dev --manifest-path=x --color never"] {
+            assert_eq!(unasked(text), Ok(Some(line(text))), "{text}");
         }
-        assert!(cargo.clean(&line("wipe")).is_err());
+        for text in ["-C a clean", "-Ca clean", "-qC a clean", "-qC build clean", "-vZfoo clean", "-Z a clean", "-- clean", "--new x clean", "clean -Zfoo", "clean -pgame", "clean -qr", "clean x", "clean --", "clean --target", "clean -p -r", "clean --package= a"] {
+            assert!(unasked(text).is_err_and(|why| why.contains("is not read here")), "{text}");
+        }
+        for text in ["a.b", "-C a wipe", "-qC build wipe", "--new x wipe", "wipe"] {
+            assert!(unasked(text).is_err(), "{text}");
+        }
     }
 }

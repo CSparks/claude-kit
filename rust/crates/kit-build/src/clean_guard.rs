@@ -26,7 +26,7 @@ use kit_store::tool_writes::{same_writer_id, writer_agent, writer_id, writer_ses
 use regex::Regex;
 use serde_json::{json, Value};
 
-use crate::clean_line::{Cargo, Read};
+use crate::clean_line::{Cargo, Read, PLAIN};
 use crate::machine::now_ms;
 use crate::refusals::{comparable, source_root};
 use crate::run::WRITER_ENV;
@@ -193,7 +193,10 @@ fn refusal(why: &[String]) -> String {
 pub fn clean_refusal(args: &[String], cwd: &str, cargo: &str, env: &Env) -> Option<String> {
     let line = match (Cargo { program: cargo, cwd, env }).clean(args) {
         Ok(line) => line?,
-        Err(why) => return Some(refusal(&[format!("Cannot tell whether this command is a clean, so it is not run: {why}")])),
+        Err(why) => {
+            let ways = [format!("Write a clean so: {PLAIN}."), "Write any other command with its options behind it: cargo <command> <options>.".to_string()];
+            return Some(refusal(&[[format!("Cannot tell whether this command is a clean, or of which folder, so it is not run: {why}")].as_slice(), &ways].concat()));
+        }
     };
     let writer = env.get(WRITER_ENV).unwrap_or("");
     let session = Some(writer_session(writer)).filter(|session| !session.is_empty()).or_else(|| env.non_empty(SESSION_ENV)).unwrap_or("");
