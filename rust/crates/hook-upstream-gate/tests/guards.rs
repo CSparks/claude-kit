@@ -72,6 +72,13 @@ fn a_push_is_judged_by_the_address_git_would_push_to() {
         refused_for("git push", "stranger/fork");
         side.git(&["config", "--unset", key]);
     }
+    // The branch's own push setting comes before the general one, that before its fetch setting; the last value counts.
+    side.git(&["config", "remote.pushDefault", "origin"]);
+    side.git(&["config", "branch.main.remote", stranger]);
+    assert_eq!(refusal(&side, "Bash", "git push"), "");
+    side.git(&["config", "branch.main.pushRemote", "origin"]);
+    side.git(&["config", "--add", "branch.main.pushRemote", stranger]);
+    refused_for("git push", "stranger/fork");
 }
 
 #[test]

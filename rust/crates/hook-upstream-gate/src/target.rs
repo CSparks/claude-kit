@@ -12,6 +12,8 @@ use crate::policy::{is_own_slug, pattern};
 
 const GH_REMOTE_RANK: [&str; 3] = ["upstream", "github", "origin"];
 const PUSH_OPTS_WITH_VALUE: [&str; 4] = ["-o", "--push-option", "--receive-pack", "--exec"];
+/// The settings that say where a bare push goes, section and name in lower case as git prints them.
+const DEFAULT_REMOTE_KEYS: &str = r"^(remote\.pushdefault|branch\..*\.(pushremote|remote))$";
 /// Names the repository when no word of the line does.
 const REPO_OPT: &str = "--repo";
 /// One slow git fits in the gate's own 15 s with time to say so; past those the gate refuses at its limit.
@@ -108,15 +110,15 @@ impl Repo<'_> {
     /// Where a bare `git push` goes, "" when nothing says.
     fn default_remote(&mut self) -> String {
         let branch = self.git(&["branch", "--show-current"]).trim().to_string();
-        let mut config = |key: &str| self.git(&["config", "--get", key]).trim().to_string();
-        let mut found = if branch.is_empty() { String::new() } else { config(&format!("branch.{branch}.pushRemote")) };
-        if found.is_empty() {
-            found = config("remote.pushDefault");
-        }
-        if found.is_empty() && !branch.is_empty() {
-            found = config(&format!("branch.{branch}.remote"));
-        }
-        found
+        let set = self.git(&["config", "-z", "--get-regexp", DEFAULT_REMOTE_KEYS]);
+        // Of a key set twice the last one counts, as for git.
+        let config = |key: &str| {
+            let values = set.split('\0').filter_map(|entry| entry.split_once('\n')).filter(|(name, _)| *name == key);
+            values.last().map_or(String::new(), |(_, value)| value.trim().to_string())
+        };
+        let of_branch = |name: &str| if branch.is_empty() { String::new() } else { config(&format!("branch.{branch}.{name}")) };
+        let ranked = [of_branch("pushremote"), config("remote.pushdefault"), of_branch("remote")];
+        ranked.into_iter().find(|found| !found.is_empty()).unwrap_or_default()
     }
 
     /// The `gh repo set-default` choice: `owner/repo`, a remote's name, or "".

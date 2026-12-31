@@ -5,23 +5,27 @@
 //! A command that names no `gh` or `git` with `create`, `comment` or `push` leaves before any file access. Git is
 //! started for a submission alone: its remotes, config and history answer, global and system scope included.
 
-use std::cell::RefCell;
+use std::panic::resume_unwind;
 use std::sync::LazyLock;
+use std::thread::ScopedJoinHandle;
 
 use hook_core::{Answer, Budget, Call, Check, Verdict};
 use hook_file_rules::gitlinks::gitlink_paths_by;
 use hook_file_rules::push_drift::{drift_message, submodule_drift};
 use hook_file_rules::push_hooks::{push_hook_status, wire_command, HookStatus};
 use hook_file_rules::push_pins::{unpushed_pin_message, unpushed_pins_in};
-use kit_base::jspath::slashed;
+use kit_base::jspath::{join, slashed, Style};
+use kit_base::local_files::exists;
 use kit_base::paths::git_root;
 use kit_shell::shell_segments::{segments, shell_of_tool, AMBIGUOUS_MESSAGE};
 use kit_store::exclusions::{exclude_footer, marker_excluded_lines, path_excluded};
 use regex::Regex;
 
+mod asked;
 mod policy;
 mod target;
 
+use asked::Asked;
 use policy::{is_own_slug, leads_submission, policy_token, runs_submission, submissions, without_token, Found, CLAUDE_TRAILER, PUSH};
 use target::read_git;
 
@@ -203,17 +207,10 @@ impl Gate<'_> {
     /// A push of a superproject whose submodule pointers name an unpushed commit, or not the one checked out.
     fn submodules(&self, command: &str, dirs: &[&str]) -> Option<String> {
         let env = &self.call.env;
-        // The first read that failed: its empty answer would otherwise read as nothing to judge.
-        let failed: RefCell<Option<String>> = RefCell::new(None);
-        let ask = |dir: &str, args: &[&str]| {
-            read_git(args, dir, env).unwrap_or_else(|why| {
-                failed.borrow_mut().get_or_insert(why);
-                String::new()
-            })
-        };
+        let asked = Asked::new(env);
+        let ask = |dir: &str, args: &[&str]| asked.ask(dir, args);
         let unread = |check: &str| {
-            let why = failed.borrow();
-            why.as_ref().map(|why| {
+            asked.failure().map(|why| {
                 format!("\nBLOCKED: the submodule pointers of this push could not be checked, and a push that cannot be checked is refused (KIT-T1363): {why}\n{}", self.footer(check))
             })
         };
@@ -228,6 +225,12 @@ impl Gate<'_> {
             .filter(|(_, links)| !links.is_empty())
             .collect();
         for (top, links) in &repos {
+            for path in links {
+                let sub = join(Style::native(), &[top, path]);
+                if exists(&join(Style::native(), &[&sub, ".git"])) {
+                    asked.ask_ahead(&[(top, &["ls-tree", "HEAD", "--", path]), (&sub, &["rev-parse", "HEAD"]), (&sub, &["remote"])]);
+                }
+            }
             let mut pins = unpushed_pins_in(top, links, &ask, env);
             pins.retain(|pin| !path_excluded(top, PIN_CHECK_ID, &pin.path));
             if !pins.is_empty() {
@@ -259,11 +262,16 @@ impl Gate<'_> {
         }
         let found = submissions(command, shell_of_tool(self.call.payload.tool_name()), &self.call.cwd, &self.call.env);
         let mut notes = String::new();
-        let mut refusal = if marked { None } else { self.policy(command, &found, &mut notes) };
-        if refusal.is_none() {
-            let dirs: Vec<&str> = found.iter().filter(|s| s.kind == PUSH).map(|s| s.dir.as_str()).collect();
-            refusal = self.wiring(&dirs).or_else(|| self.submodules(command, &dirs));
-        }
+        let dirs: Vec<&str> = found.iter().filter(|s| s.kind == PUSH).map(|s| s.dir.as_str()).collect();
+        // Side by side, for the time git takes on a loaded machine; the first refusal in this order is the answer.
+        let refusal = std::thread::scope(|scope| {
+            let wiring = scope.spawn(|| self.wiring(&dirs));
+            let submodules = scope.spawn(|| self.submodules(command, &dirs));
+            let policy = if marked { None } else { self.policy(command, &found, &mut notes) };
+            // A crash there is the check's own, which refuses the push.
+            let ended = |part: ScopedJoinHandle<Option<String>>| part.join().unwrap_or_else(|crash| resume_unwind(crash));
+            policy.or_else(|| ended(wiring)).or_else(|| ended(submodules))
+        });
         match refusal {
             Some(text) => Answer::refuse(notes + &text),
             None if notes.is_empty() => Answer::pass(),
