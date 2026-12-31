@@ -7,6 +7,7 @@ use std::io;
 
 use kit_base::Env;
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 
 use crate::children::shown;
 use crate::export::persist;
@@ -20,6 +21,7 @@ const WORKSPACE: &str = "rust/Cargo.toml";
 const BIN: &str = "bin";
 /// In a published copy, the size each program was put there with.
 const SIZES: &str = "program-sizes.json";
+const DIGESTS: &str = "program-sha256.json";
 const EXE: &str = std::env::consts::EXE_SUFFIX;
 
 pub struct Programs {
@@ -45,11 +47,15 @@ impl Programs {
         Ok(programs)
     }
 
-    /// Those that `tree` does not hold whole: gone, empty, or of another size than the one that was put there.
+    /// Old copies may lack manifests. An existing but invalid manifest requires repair.
     pub fn missing(&self, tree: &str) -> Vec<&str> {
-        // A tree sealed before the sizes were kept has none.
-        let sizes: BTreeMap<String, u64> = fs::read(join(&[tree, SIZES])).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
-        let is_whole = |file: &str| size_of(tree, file).is_some_and(|size| size > 0 && sizes.get(file).is_none_or(|put| *put == size));
+        let sizes = manifest::<u64>(tree, SIZES);
+        let digests = manifest::<String>(tree, DIGESTS);
+        let is_whole = |file: &str| {
+            let Some(size) = size_of(tree, file).filter(|size| *size > 0) else { return false };
+            sizes.as_ref().is_none_or(|map| map.get(file) == Some(&size)) &&
+                digests.as_ref().is_none_or(|map| map.get(file).is_some_and(|expected| digest(tree, file).is_ok_and(|actual| &actual == expected)))
+        };
         self.files.iter().map(String::as_str).filter(|file| !is_whole(file)).collect()
     }
 
@@ -83,12 +89,50 @@ impl Programs {
             }
         }
         let sizes: BTreeMap<&str, u64> = self.files.iter().filter_map(|file| Some((file.as_str(), size_of(tree, file)?))).collect();
+        let mut hashes = BTreeMap::new();
+        for file in sizes.keys() {
+            hashes.insert(file, digest(tree, file).map_err(|why| format!("cannot verify {file}: {why}"))?);
+        }
+        place(tree, DIGESTS, |fresh| fs::write(fresh, format!("{}\n", json!(hashes)))).map_err(|why| format!("cannot record program digests: {why}"))?;
         place(tree, SIZES, |fresh| fs::write(fresh, format!("{}\n", json!(sizes)))).map_err(|why| format!("the sizes of the programs in {bin} cannot be recorded: {why}"))
     }
 }
 
+fn manifest<T: serde::de::DeserializeOwned>(tree: &str, name: &str) -> Option<BTreeMap<String, T>> {
+    match fs::read(join(&[tree, name])) {
+        Err(why) if why.kind() == io::ErrorKind::NotFound => None,
+        Ok(bytes) => Some(serde_json::from_slice(&bytes).unwrap_or_default()),
+        Err(_) => Some(BTreeMap::new()),
+    }
+}
+
+fn digest(tree: &str, file: &str) -> io::Result<String> {
+    let mut hash = Sha256::new();
+    io::copy(&mut fs::File::open(join(&[tree, BIN, file]))?, &mut hash)?;
+    Ok(format!("{:x}", hash.finalize()))
+}
+
 fn size_of(tree: &str, file: &str) -> Option<u64> {
     fs::metadata(join(&[tree, BIN, file])).ok().map(|found| found.len())
+}
+
+#[test]
+fn same_size_damage_requires_a_new_program() {
+    let root = std::env::temp_dir().join(format!("kit-damage-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let dir = root.to_str().unwrap();
+    let programs = Programs { files: vec!["probe".into()], packages: vec![] };
+    fs::write(root.join("probe"), b"abc").unwrap();
+    programs.put(dir, dir, ["probe"].into_iter()).unwrap();
+    assert!(programs.missing(dir).is_empty());
+    fs::write(root.join("bin/probe"), b"bad").unwrap();
+    let missing = programs.missing(dir);
+    fs::remove_file(root.join(DIGESTS)).unwrap();
+    assert!(programs.missing(dir).is_empty(), "legacy size manifest");
+    fs::write(root.join(SIZES), "{").unwrap();
+    assert_eq!(programs.missing(dir), vec!["probe"]);
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(missing, vec!["probe"]);
 }
 
 #[test]
