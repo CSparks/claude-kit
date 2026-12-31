@@ -94,11 +94,11 @@ fn a_secret_in_a_command_never_reaches_the_log_or_a_hold_record() {
     let commands: Vec<&str> = log.iter().filter(|line| line["event"] != "end").map(|line| line["command"].as_str().unwrap()).collect();
     assert!(!kept.contains(SECRET), "a ticket or hold record holds a secret");
     assert!(!log.iter().any(|line| line.to_string().contains(SECRET)), "the log holds a secret");
+    // A clean takes no cores and has no line.
     let expected = [
         "cargo test --lib --config registries.mine.token=***",
         "cargo test --lib one -- --skip API_KEY=***",
         "cargo test --lib one -- --skip https://***@host/x --skip keys::press",
-        "cargo clean --dry-run --token ***",
     ];
     assert_eq!(commands, expected);
     assert!(kept.contains("\"round\":") && kept.contains("--skip keys::press"), "the records were read");
