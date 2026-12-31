@@ -2,7 +2,7 @@
 id: KIT-T2537
 title: A sent message and a stop of every agent arrive together over Remote Control: the records name Remote Control only
 type: bug
-status: todo
+status: review
 priority: high
 milestone:
 labels: []
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-29T06:39:39Z
-updated: 2026-12-29T06:39:39Z
+updated: 2026-12-31T17:33:31Z
 ---
 
 ## Description
@@ -47,5 +47,12 @@ Run the next session with Claude Code's debug log on, or note which button or ge
 ## Notes
 Checked as possible duplicates and judged different work (--not-dup): KIT-T1471
 
+Recovery built 2026-12-31 (rust/crates/hook-riders/src/accidental_stop.rs, check accidental-stop on UserPromptSubmit). It reads the end of the session transcript: the interruption, the harness line that names Remote Control and the finish notices of the ended agents, all written before the message reaches the hooks. A message of his whose hooks start within 3 s of such a stop brings the order to resume every ended agent that turn, by id and task, once a stop. A stop alone, a message later than that, a stop at the keyboard and a stop that ended no agent say nothing. Run over the 8 real stops of session d8e82047 (rows copied, message 2 s after): all 8 named every agent. His messages came 0.4 to 1.5 s after the stop. The Interrupt hook event was NOT used and its reason and via were NOT read: listening to it takes a line in hooks/hooks.json, which agents may not write. The transcript names Remote Control, which is what via would have told. Claims and builds: nothing of the kit releases a claim or cancels a build at such a stop (no SubagentStop comes; claims lapse after 5 minutes of silence), so resumed at once an agent has both. When KIT-T2495 is built it has to leave this case out. Tests: hook-riders/tests/accidental_stop.rs, 6.
+
+Correction, same day: the window is 5 s, not 3 s, measured on the clock of the prompt hooks. At the first of the 8 real stops the message came 0.4 s after the stop and its hooks ran only 3.05 s after it (the other seven 1.3 to 1.9 s), so 3 s would have missed it. Tests now 7.
+
+Live since runtime 7d086a47. Not yet seen on a real slip in the live runtime.
+
 ## History
 - [2026-12-29 06:39] (created) bug — A sent message and a stop of every agent arrive together over Remote Control: the records name Remote Control only
+- [2026-12-31 17:33] (status) todo → review
