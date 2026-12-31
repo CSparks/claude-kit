@@ -85,7 +85,8 @@ impl Programs {
         for file in files {
             let source = join(&[from, file]);
             if exists(&source) {
-                place(&bin, file, |fresh| fs::copy(&source, fresh).map(drop)).map_err(|why| format!("{source} cannot be copied into {bin}: {why}"))?;
+                place(&bin, file, |fresh| copy_program(&source, fresh, |a, b| fs::copy(a, b)))
+                    .map_err(|why| format!("{source} cannot be copied into {bin}: {why}"))?;
             }
         }
         let sizes: BTreeMap<&str, u64> = self.files.iter().filter_map(|file| Some((file.as_str(), size_of(tree, file)?))).collect();
@@ -106,9 +107,22 @@ fn manifest<T: serde::de::DeserializeOwned>(tree: &str, name: &str) -> Option<BT
     }
 }
 
+fn copy_program(source: &str, fresh: &str, copy: impl FnOnce(&str, &str) -> io::Result<u64>) -> io::Result<()> {
+    let expected = digest_path(source)?;
+    copy(source, fresh)?;
+    if digest_path(fresh)? != expected {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "the program copy differs from its source"));
+    }
+    Ok(())
+}
+
 fn digest(tree: &str, file: &str) -> io::Result<String> {
+    digest_path(&join(&[tree, BIN, file]))
+}
+
+fn digest_path(path: &str) -> io::Result<String> {
     let mut hash = Sha256::new();
-    io::copy(&mut fs::File::open(join(&[tree, BIN, file]))?, &mut hash)?;
+    io::copy(&mut fs::File::open(path)?, &mut hash)?;
     Ok(format!("{:x}", hash.finalize()))
 }
 
@@ -128,6 +142,21 @@ fn place(folder: &str, file: &str, make: impl Fn(&str) -> io::Result<()>) -> io:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corrupt_copy_never_replaces_a_program() {
+        let root = std::env::temp_dir().join(format!("kit-copy-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("source");
+        fs::write(&source, b"abc").unwrap();
+        fs::write(root.join("probe"), b"old").unwrap();
+        let result = place(root.to_str().unwrap(), "probe", |fresh| {
+            copy_program(source.to_str().unwrap(), fresh, |_, dest| fs::write(dest, b"bad").map(|_| 3))
+        });
+        let kept = fs::read(root.join("probe")).unwrap();
+        fs::remove_dir_all(root).unwrap();
+        assert!(result.is_err() && kept == b"old");
+    }
 
     #[test]
     fn same_size_damage_requires_a_new_program() {
