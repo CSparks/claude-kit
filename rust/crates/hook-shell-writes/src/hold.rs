@@ -31,6 +31,9 @@ const CHECK_ID: &str = "checkout-holder";
 const BUDGET_MS: u32 = 100;
 /// A writer id no build carries, so the queued builds of every writer count.
 const NO_WRITER: &str = "-";
+/// Commands that put in source no check has read, which `source-shell-write` reports once they ran.
+const PATCHERS: [&str; 2] = ["git apply", "git am"];
+const BY_EDIT: &str = " Better not: a patch put in by git counts as source written by hand (check-id source-shell-write). Make its changes with Edit and Write, or land a backed-up patch with land-patch.";
 
 pub struct ShellHold;
 
@@ -83,11 +86,17 @@ impl<'a> ShellWaiter<'a> {
     fn refuse(&self, after: &str, hold: &Value) -> String {
         let roots: Vec<&str> = self.seen.trees.iter().map(|tree| tree.root.as_str()).collect();
         format!(
-            "BLOCKED: a cargo build compiles files of {} {after}, so `{}` was not run (check-id {CHECK_ID}): {}. Run it again.",
+            "BLOCKED: a cargo build compiles files of {} {after}, so `{}` was not run (check-id {CHECK_ID}): {}. Run it again.{}",
             roots.join(" and "),
             self.verbs(),
-            describe_hold(hold, self.now).replace(['\r', '\n'], " ")
+            describe_hold(hold, self.now).replace(['\r', '\n'], " "),
+            self.better_way()
         )
+    }
+
+    /// What to do instead of a command whose result another check then reports (KIT-T2651).
+    fn better_way(&self) -> &'static str {
+        if self.seen.verbs.iter().any(|verb| PATCHERS.contains(&verb.as_str())) { BY_EDIT } else { "" }
     }
 
     fn wait_out(mut self, hold: Value) -> Answer {
@@ -102,7 +111,8 @@ impl<'a> ShellWaiter<'a> {
                 self.unmark();
                 // The command sent again goes ahead of a build that asks meanwhile.
                 self.close(REFUSED_WINDOW_S);
-                let text = format!("BLOCKED: the build has ended; run it again (check-id {CHECK_ID}): `{}` can discard work written during the wait.", self.verbs());
+                let better = self.better_way();
+                let text = format!("BLOCKED: the build has ended; run it again (check-id {CHECK_ID}): `{}` can discard work written during the wait.{better}", self.verbs());
                 (outcome::RUN_AGAIN, Answer::refuse(text))
             }
             End::Free => (if self.marks() { outcome::RAN } else { outcome::RAN_UNMARKED }, Answer::pass()),

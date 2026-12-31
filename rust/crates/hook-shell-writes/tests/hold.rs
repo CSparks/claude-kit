@@ -132,6 +132,7 @@ fn every_rewriting_command_is_held() {
         let text = HOLD.run(&game.call("PreToolUse", command, "h-1", 0)).unwrap().refusal;
         let text = text.unwrap_or_else(|| panic!("{command} is not held"));
         assert_eq!(text.lines().count(), 1, "{text}");
+        assert_eq!(text.contains("with Edit and Write"), command.ends_with("p.patch"), "only a patch goes another way: {text}");
     }
     assert!(game.marked().is_empty());
 }
