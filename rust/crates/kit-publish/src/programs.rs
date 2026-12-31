@@ -60,14 +60,14 @@ impl Programs {
             return Ok(());
         }
         let manifest = join(&[tree, WORKSPACE]);
-        let mut args = vec!["build", "--release", "--manifest-path", &manifest];
+        let mut args = vec!["build", "--locked", "--release", "--manifest-path", &manifest];
         args.extend(self.packages.iter().flat_map(|package| ["-p", package.as_str()]));
         let mut env = env.clone();
         env.set("CARGO_TARGET_DIR", target_dir);
         let failed = |why: String| format!("the release build of {} failed ({why})", self.packages.join(" and "));
         match shown("cargo", &args, cwd, &env) {
             Ok(0) => self.put(&join(&[target_dir, "release"]), tree, self.files.iter().map(String::as_str)),
-            Ok(code) => Err(failed(format!("cargo ended with {code}"))),
+            Ok(code) => Err(failed(format!("cargo build --locked ended with {code}. Check the Cargo diagnostics above and ensure the committed lockfile is current."))),
             Err(why) => Err(failed(why)),
         }
     }
@@ -89,6 +89,25 @@ impl Programs {
 
 fn size_of(tree: &str, file: &str) -> Option<u64> {
     fs::metadata(join(&[tree, BIN, file])).ok().map(|found| found.len())
+}
+
+#[test]
+fn stale_lockfile_stops_native_publication() {
+    let tree = std::env::temp_dir().join(format!("kit-publish-locked-{}", std::process::id()));
+    fs::create_dir_all(tree.join("rust/src")).unwrap();
+    fs::write(tree.join("rust/Cargo.toml"), "[package]\nname='testkit'\nversion='0.2.0'\nedition='2021'\n[workspace]\n").unwrap();
+    fs::write(tree.join("rust/src/main.rs"), "fn main() {}").unwrap();
+    let lock = tree.join("rust/Cargo.lock");
+    let old = "version = 3\n[[package]]\nname='testkit'\nversion='0.1.0'\n";
+    fs::write(&lock, old).unwrap();
+    let programs = Programs { files: vec![format!("testkit{EXE}")], packages: vec!["testkit".into()] };
+    let mut env = Env::from_process();
+    env.set("CARGO_NET_OFFLINE", "true");
+    let dir = tree.to_str().unwrap();
+    let result = programs.build(dir, tree.join("target").to_str().unwrap(), dir, &env);
+    let unchanged = fs::read_to_string(lock).unwrap() == old;
+    fs::remove_dir_all(tree).unwrap();
+    assert!(unchanged && result.is_err_and(|message| message.contains("--locked")));
 }
 
 /// Puts what `make` writes at `folder/file`: under another name until it is whole and on the disk itself, so neither a run
