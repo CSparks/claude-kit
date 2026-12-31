@@ -49,16 +49,21 @@ impl Judged {
     }
 }
 
-fn subcommand(args: &[String]) -> &str {
-    let mut rest = args.iter();
-    while let Some(arg) = rest.next() {
+/// Where the subcommand stands in a command line.
+pub fn subcommand_at(args: &[String]) -> Option<usize> {
+    let mut rest = args.iter().enumerate();
+    while let Some((at, arg)) = rest.next() {
         if VALUE_FLAGS.contains(&arg.as_str()) {
             rest.next();
         } else if !arg.starts_with(['+', '-']) {
-            return arg;
+            return Some(at);
         }
     }
-    ""
+    None
+}
+
+fn subcommand(args: &[String]) -> &str {
+    subcommand_at(args).map_or("", |at| &args[at])
 }
 
 /// What cargo's short name `name` stands for.

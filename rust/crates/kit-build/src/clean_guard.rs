@@ -2,7 +2,8 @@
 //!
 //! Users of a folder are read from the kit's own records: the holders and file claims of the checkout, its superproject and
 //! its submodules, their `builds --run` records still running, and the builds and test runs that hold cores. A target folder
-//! outside every source tree is used only by a running build that records it. A record that cannot be read refuses the clean.
+//! outside every source tree is used only by a running build that records it. A record that cannot be read refuses the clean,
+//! as do an alias and a folder that cargo does not tell.
 //!
 //! Not seen: a cargo started without the shim, a program run from the folder by hand, and a session that wrote nothing in the
 //! checkout inside the holder window, holds no cores and has no `builds --run` going.
@@ -16,9 +17,6 @@ use kit_base::{local_files, Env};
 use kit_broker::builds::detached_run::runs_dir;
 use kit_broker::slots::build_slot_dir::slot_dir;
 use kit_broker::slots::build_slot_store::{live_holds, UNREADABLE};
-use kit_broker::slots::build_width::target_dir_of;
-use kit_broker::slots::cargo_metadata_read::workspace_args;
-use kit_broker::slots::cargo_scope_dirs::compiled_scope;
 use kit_broker::slots::iso_time::date_parse;
 use kit_broker::slots::queue_order::text;
 use kit_store::agent_claims::{describe_writer, same_writer};
@@ -28,17 +26,15 @@ use kit_store::tool_writes::{same_writer_id, writer_agent, writer_id, writer_ses
 use regex::Regex;
 use serde_json::{json, Value};
 
+use crate::clean_line::{Cargo, Read};
 use crate::machine::now_ms;
 use crate::refusals::{comparable, source_root};
 use crate::run::WRITER_ENV;
 
 const SESSION_ENV: &str = "CLAUDE_CODE_SESSION_ID";
-const DRY_RUN: [&str; 2] = ["--dry-run", "-n"];
 const RUNNING: &str = "running";
 const MS_PER_S: f64 = 1000.0;
 static SUBMODULE_PATH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?mR)^\s*path\s*=\s*(.+?)\s*$").expect("fixed pattern"));
-
-type Read<T> = Result<T, String>;
 
 fn said(error: Error) -> String {
     error.to_string()
@@ -49,15 +45,15 @@ fn real(path: &str, cwd: &str) -> String {
     comparable(&jspath::realpath(&full).unwrap_or(full))
 }
 
-/// The folder the clean deletes, and the checkouts whose live writers may be using it.
-#[derive(Default)]
+/// The folders the clean deletes, and the checkouts whose live writers may be using them.
 struct Reach {
-    target: String,
+    folders: Vec<String>,
     trees: Vec<String>,
 }
 
 struct Clean<'a> {
-    args: &'a [String],
+    /// The command line with its aliases written out.
+    line: &'a [String],
     cwd: &'a str,
     cargo: &'a str,
     env: &'a Env,
@@ -90,23 +86,23 @@ impl Clean<'_> {
     }
 
     fn reach(&self) -> Read<Reach> {
-        let named = target_dir_of(self.args, self.env, "", self.cwd);
-        if !named.is_empty() {
-            let trees = if source_root(&named).is_some() { self.related(self.checkout_of(&named)?)? } else { Vec::new() };
-            return Ok(Reach { target: named, trees });
+        let found = Cargo { program: self.cargo, cwd: self.cwd, env: self.env }.folders(self.line)?;
+        let folders: Vec<String> = found.deleted.iter().map(|folder| jspath::resolve(Style::native(), self.cwd, &[folder])).collect();
+        let mut trees = Vec::new();
+        if !found.is_named {
+            trees = self.related(self.checkout_of(&found.workspace)?)?;
+            if self.within(self.cwd, &found.workspace) {
+                trees.extend(self.related(self.checkout_of(self.cwd)?)?);
+            }
         }
-        let at = workspace_args(self.args, self.cwd);
-        let sources = if at.manifest.is_empty() { at.cwd } else { jspath::dirname(Style::native(), &at.manifest) };
-        let mut trees = self.related(self.checkout_of(&sources)?)?;
-        let target = compiled_scope(self.args, self.cwd, self.cargo, self.env).target_dir;
-        if !target.is_empty() && source_root(&target).is_some() {
-            trees.extend(self.related(self.checkout_of(&target)?)?);
+        for folder in folders.iter().filter(|folder| source_root(folder).is_some()) {
+            trees.extend(self.related(self.checkout_of(folder)?)?);
         }
-        Ok(Reach { target, trees })
+        Ok(Reach { folders, trees })
     }
 
     fn users(&self, caller: &str) -> Read<Vec<String>> {
-        let Reach { target, trees } = self.reach()?;
+        let Reach { folders, trees } = self.reach()?;
         let (session, agent, now) = (writer_session(caller), writer_agent(caller), now_ms());
         let is_callers = |writer: &str| !writer.is_empty() && !session.is_empty() && same_writer_id(writer, caller);
         let holders = Holders { dir: holders_dir(self.env) };
@@ -138,8 +134,9 @@ impl Clean<'_> {
                 continue;
             }
             // A hold with no target folder on record is matched by its working folder alone.
-            let on_target = !target.is_empty() && (self.within(text(&hold, "targetDir"), &target) || (!text(&hold, "targetDir").is_empty() && self.within(&target, text(&hold, "targetDir"))));
-            if !is_callers(text(&hold, "writer")) && (on_target || trees.iter().any(|tree| self.within(text(&hold, "cwd"), tree))) {
+            let built = text(&hold, "targetDir");
+            let is_deleted = !built.is_empty() && folders.iter().any(|folder| self.within(built, folder) || self.within(folder, built));
+            if !is_callers(text(&hold, "writer")) && (is_deleted || trees.iter().any(|tree| self.within(text(&hold, "cwd"), tree))) {
                 names.push(format!("{}, running pid {} \"{}\"", writer_name(text(&hold, "writer")), hold["pid"], text(&hold, "label")));
             }
         }
@@ -191,14 +188,16 @@ fn refusal(why: &[String]) -> String {
     [head].into_iter().chain(why.iter().cloned()).chain(tail.map(str::to_string)).collect::<Vec<_>>().join("\n")
 }
 
-/// Why `cargo <args>`, a clean, may not run; `None` when it may. `cargo` is the real one, asked for the target folder.
+/// Why `cargo <args>` may not run: it is a clean, whatever alias it goes by, of a folder in use, or nobody can tell. `None` when
+/// it may. `cargo` is the real one, asked for the aliases and the folders.
 pub fn clean_refusal(args: &[String], cwd: &str, cargo: &str, env: &Env) -> Option<String> {
-    if args.iter().any(|arg| DRY_RUN.contains(&arg.as_str())) {
-        return None;
-    }
+    let line = match (Cargo { program: cargo, cwd, env }).clean(args) {
+        Ok(line) => line?,
+        Err(why) => return Some(refusal(&[format!("Cannot tell whether this command is a clean, so it is not run: {why}")])),
+    };
     let writer = env.get(WRITER_ENV).unwrap_or("");
     let session = Some(writer_session(writer)).filter(|session| !session.is_empty()).or_else(|| env.non_empty(SESSION_ENV)).unwrap_or("");
-    match (Clean { args, cwd, cargo, env }).users(&writer_id(session, writer_agent(writer))) {
+    match (Clean { line: &line, cwd, cargo, env }).users(&writer_id(session, writer_agent(writer))) {
         Ok(users) if users.is_empty() => None,
         Ok(users) => Some(refusal(&[vec!["In use by:".to_string()], users.iter().map(|name| format!("  {name}")).collect()].concat())),
         Err(why) => Some(refusal(&[format!("Cannot tell whether another session is using this folder, so it is not cleaned: {why}")])),

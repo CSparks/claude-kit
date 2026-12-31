@@ -18,6 +18,7 @@ use kit_store::command::Call;
 
 use crate::child::{exit_code, start, Output};
 use crate::clean_guard::clean_refusal;
+use crate::clean_line::CLEAN;
 use crate::command::{judge, Judged, CARGO, TOOLS};
 use crate::machine::now_ms;
 use crate::{job_pool, log_reader};
@@ -36,7 +37,6 @@ pub const SWEEP: &str = "sweep";
 /// `node` gives a call to the Node runner, whatever the budget file says.
 pub const RUNNER_ENV: &str = "CLAUDE_KIT_BUILD_RUNNER";
 const NODE: &str = "node";
-const CLEAN: &str = "clean";
 const DEPTH_ENV: &str = "CLAUDE_KIT_SHIM_DEPTH";
 const MAX_DEPTH: i64 = 6;
 const NODE_RUNNER: &str = "scripts/broker/build-run.mjs";
@@ -101,7 +101,7 @@ fn of_node(cwd: &str, env: &Env) -> Option<&'static str> {
 }
 
 fn carry_out(kit: &Kit, tool: &str, real: &str, args: &[String], judged: &Judged, cwd: &str, env: &Env) -> i32 {
-    if judged.sub == CLEAN {
+    if tool == CARGO {
         if let Some(refused) = clean_refusal(args, cwd, real, env) {
             eprintln!("{refused}");
             return EXIT_REFUSED;
