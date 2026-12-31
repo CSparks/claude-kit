@@ -12,6 +12,7 @@ use kit_base::local_files::{exists, is_file};
 use kit_base::local_path::leads_away;
 use kit_base::paths::{adopted, git_root};
 use kit_base::Env;
+use kit_shell::hits::git_calls::commit_calls;
 use kit_shell::shell_cwd::payload_start_dir;
 use kit_shell::shell_segments::shell_of_tool;
 use kit_store::cache::say_once;
@@ -30,6 +31,7 @@ use tree_changes::turns_of;
 
 use crate::claims::{claim_submodule_pin, Writer};
 use crate::commits::{commits, Spec, Typed};
+use crate::named_folder::{is_unwritten, REFUSAL};
 use crate::parse::{from_root, message, pathspec_files, plain_commit_paths, same_command_adds, Add, EVERYTHING, WHOLE_TREE};
 use crate::pins::{restored_message, unnamed_message, Pins};
 use crate::repo::{unanswered, Repo, HEAD, STAGED};
@@ -394,7 +396,11 @@ fn lifts_foreign(cited: &str) -> bool {
 /// The answer when the judgement ran out of time or crashed: a commit of an adopted repo waits.
 pub fn unjudged(call: &Call) -> Answer {
     let start = payload_start_dir(call.payload.value(), &call.cwd);
-    let commits = commits(call.payload.command(), shell_of_tool(call.payload.tool_name()), start, &call.env);
+    let (command, shell) = (call.payload.command(), shell_of_tool(call.payload.tool_name()));
+    if is_unwritten(command, shell) {
+        return Answer::refuse(REFUSAL);
+    }
+    let commits = commit_calls(command, shell, start, &call.env);
     if !commits.iter().any(|found| adopted(&git_root(&found.dir, &call.env))) {
         return Answer::pass();
     }
@@ -414,6 +420,9 @@ pub fn judge(call: &Call) -> Answer {
     let env = &call.env;
     let command = call.payload.command();
     let shell = shell_of_tool(call.payload.tool_name());
+    if is_unwritten(command, shell) {
+        return Answer::refuse(REFUSAL);
+    }
     let start = payload_start_dir(call.payload.value(), &call.cwd);
     let typed = same_command_adds(command, shell, start, env);
     let commits = commits(command, shell, start, env);

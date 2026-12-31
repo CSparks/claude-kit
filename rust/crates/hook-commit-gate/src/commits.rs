@@ -11,7 +11,6 @@ use kit_shell::inert::shell_variables::{expand_variables, preceding_values};
 use kit_shell::shell_segments::{dequoted, segments};
 use regex::Regex;
 
-use crate::named_folder::{acts_in, with_printed_folders_whole};
 use crate::parse::VALUE_OPTIONS;
 
 /// More paths than this from one word count as not known.
@@ -170,7 +169,6 @@ fn replaced(command: &str, shell: &str, env: &Env, calls: &[GitCall]) -> Vec<Git
 
 /// The different commits of a command started in `start`.
 pub fn commits(command: &str, shell: &str, start: &str, env: &Env) -> Vec<Typed> {
-    let command = &*with_printed_folders_whole(command);
     let calls = commit_calls(command, shell, start, env);
     let replaced = replaced(command, shell, env, &calls);
     let is_power = shell == "powershell";
@@ -182,16 +180,14 @@ pub fn commits(command: &str, shell: &str, start: &str, env: &Env) -> Vec<Typed>
     // Of the commits in a folder the line does not name, only one that comes first is judged, in the folder it left.
     let judged = calls.into_iter().zip(replaced).enumerate().filter(|(at, (call, _))| *at == 0 || !call.is_elsewhere);
     for (_, (call, replaced)) in judged {
-        for dir in acts_in(&call.options, &call.stands_in, env) {
-            let (spec, included) = if call.unparsed {
-                (Spec::Unread, Vec::new())
-            } else {
-                spec_of(&words_of(if is_power { &replaced } else { &call }), &|word| paths_of(word, &dir, &given))
-            };
-            let commit = Typed { dir, spec, included, words: replaced.args.clone() };
-            if !typed.contains(&commit) {
-                typed.push(commit);
-            }
+        let (spec, included) = if call.unparsed {
+            (Spec::Unread, Vec::new())
+        } else {
+            spec_of(&words_of(if is_power { &replaced } else { &call }), &|word| paths_of(word, &call.dir, &given))
+        };
+        let commit = Typed { dir: call.dir, spec, included, words: replaced.args };
+        if !typed.contains(&commit) {
+            typed.push(commit);
         }
     }
     typed
