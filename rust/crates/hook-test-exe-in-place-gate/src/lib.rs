@@ -1,12 +1,15 @@
 //! PreToolUse (Bash|PowerShell): a CMake test program is run from a copy, never where the build put it
 //! (hooks/test-exe-in-place-gate.mjs, KIT-T1802).
 //!
-//! A command that names no path and no `.exe` leaves before any file access.
+//! A command that names no path and no `.exe` leaves before any file access. A program written into or deleted from
+//! `target/debug` is judged by [`asked_writes`].
+
+mod asked_writes;
 
 use hook_core::{Answer, Budget, Call, Check, Verdict};
 use kit_base::jspath::{self, Style};
 use kit_base::local_files::exists;
-use kit_base::paths::{adopted, git_root_of_file_checked};
+use kit_base::paths::{adopted, git_root, git_root_of_file_checked};
 use kit_broker::slots::broker_dir::broker_dir;
 use kit_broker::slots::wait_limits::{HARNESS_FOREGROUND_S, MAX_FOREGROUND_WAIT_S};
 use kit_shell::judges::in_place_test_runs::{in_place_test_runs, Run};
@@ -18,6 +21,8 @@ pub const CHECK: &dyn Check = &TestExeInPlace;
 pub struct TestExeInPlace;
 
 const ID: &str = "test-exe-in-place";
+/// The permission mode whose questions the agent's call waits for.
+const AUTO_MODE: &str = "auto";
 const BUILD_RUNNER: &str = if cfg!(windows) { "kit-build.exe" } else { "kit-build" };
 
 /// Every command that runs a program by path holds one of these.
@@ -60,6 +65,12 @@ impl Check for TestExeInPlace {
         let command = call.payload.command();
         if !names_a_program(command) {
             return Ok(Answer::pass());
+        }
+        if let Some(path) = asked_writes::written_program(command).filter(|_| call.payload.permission_mode() == AUTO_MODE) {
+            let root = git_root(&call.cwd, &call.env);
+            if adopted(&root) && !path_excluded(&root, asked_writes::ID, &path.replace('\\', "/")) {
+                return Ok(Answer::refuse(asked_writes::message(&path, &exclude_footer(asked_writes::ID, &call.transcript()))));
+            }
         }
         for run in in_place_test_runs(command, &call.cwd, shell_of_tool(call.payload.tool_name()), &call.env) {
             let root = git_root_of_file_checked(&run.exe, &call.env)?;

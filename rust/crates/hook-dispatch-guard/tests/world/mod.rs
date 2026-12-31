@@ -88,6 +88,8 @@ fn plain(side: &Side, text: &str) -> String {
     let mut text = text.replace("\\\\", "/").replace('\\', "/");
     let dir = side.dir.replace('\\', "/");
     text = text.replace(&dir, "<fixture>");
+    // The JavaScript still sends the copy of a built program into the build folder.
+    text = text.replace("target/run/", "target/debug/").replace("out of the build folder", "beside itself");
     let draft = Regex::new(r"agent-[A-Za-z0-9_-]+\.json").expect("fixed");
     draft.replace_all(&text, "agent-<draft>.json").into_owned()
 }

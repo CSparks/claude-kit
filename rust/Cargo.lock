@@ -1409,6 +1409,7 @@ dependencies = [
  "kit-broker",
  "kit-shell",
  "kit-store",
+ "regex",
  "serde_json",
 ]
 

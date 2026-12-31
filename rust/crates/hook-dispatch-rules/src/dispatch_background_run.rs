@@ -30,10 +30,10 @@ pub fn background_run_block(prompt: &str, footer: &str) -> Option<String> {
             "BLOCKED: this brief tells the agent to run a program in the background without the built exe.",
             "  The broker-wait gate refuses `cargo run` and `cargo test` in the background, and a subagent cannot idle on a background job (KIT-D115).",
             "",
-            "The one sanctioned long-run form (docs/wait-rule.md): build in the foreground (one call), copy the BUILT exe beside itself",
-            "(target/debug/<name>-<tag>.exe; Windows locks a running exe, so a run in place blocks every writer's rebuild), start the copy",
+            "The one sanctioned long-run form (docs/wait-rule.md): build in the foreground (one call), copy the BUILT exe out of the build folder",
+            "(target/run/<name>-<tag>.exe; Windows locks a running exe, so a run in place blocks every writer's rebuild), start the copy",
             "in the background, then end the turn; the orchestrator reads the result after the finish notice.",
-            "Fix: name the built exe in the brief, for example \"build with cargo build, copy target/debug/<name>.exe to target/debug/<name>-run1.exe, start the copy in the background and end your turn\".",
+            "Fix: name the built exe in the brief, for example \"build with cargo build, copy target/debug/<name>.exe to target/run/<name>-run1.exe, start the copy in the background and end your turn\".",
             "",
             footer,
         ]

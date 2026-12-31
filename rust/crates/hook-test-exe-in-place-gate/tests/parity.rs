@@ -62,6 +62,26 @@ fn a_published_kit_names_its_own_program_which_passes() {
 }
 
 #[test]
+fn a_write_claude_code_asks_about_is_refused_under_auto_mode_in_a_kit_project() {
+    let dir = TempDir::new("asked-writes");
+    dir.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n");
+    dir.write("repo/.git/HEAD", "ref: refs/heads/main\n");
+    dir.write("repo/.git/objects/.keep", "");
+    dir.write("repo/.git/refs/.keep", "");
+    dir.write("plain/a.txt", "");
+    let ask = |folder: &str, mode: &str, command: &str| {
+        let payload = json!({ "hook_event_name": "PreToolUse", "session_id": "S1", "permission_mode": mode, "tool_name": "Bash", "tool_input": { "command": command } });
+        TestCall::new(payload).cwd(&dir.path(folder)).run(CHECK).expect("runs").refusal.unwrap_or_default()
+    };
+    let copy = "cp target/debug/examples/a.exe target/debug/examples/a-r2.exe";
+    let refused = ask("repo", "auto", copy);
+    assert!(refused.contains("build-folder-program") && refused.contains("target/debug/examples/a-r2.exe") && refused.contains("target/run/"), "{refused}");
+    assert_eq!(ask("repo", "auto", "mkdir -p target/run && cp target/debug/examples/a.exe target/run/a-r2.exe"), "");
+    assert_eq!(ask("repo", "bypassPermissions", copy), "", "a mode that asks nothing");
+    assert_eq!(ask("plain", "auto", copy), "", "no project of the kit");
+}
+
+#[test]
 fn an_ordinary_command_is_left_at_once() {
     let dir = TempDir::new("test-exe");
     for command in ["git status", "cargo test -p x", "ls -la src/", "echo done"] {

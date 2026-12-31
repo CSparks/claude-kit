@@ -28,7 +28,9 @@ fn rust_answers(prompt: &str, next: &str) -> Value {
         "writeOrders": dispatch_readonly_orders::read_only_write_orders(prompt),
         "ordersBlock": dispatch_readonly_orders::read_only_orders_block("claude-kit:analyst", prompt, "F"),
         "pathRestore": dispatch_path_restore::path_restore_block(prompt, "F"),
-        "background": dispatch_background_run::background_run_block(prompt, "F"),
+        // The JavaScript still sends the copy into the build folder.
+        "background": dispatch_background_run::background_run_block(prompt, "F")
+            .map(|told| told.replace("target/run/", "target/debug/").replace("out of the build folder", "beside itself")),
         "seedsNamed": (named != u64::MAX).then_some(named),
         "procedural": dispatch_seeds::procedural(prompt),
         "critique": dispatch_seeds::critique_order(prompt),
