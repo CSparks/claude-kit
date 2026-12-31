@@ -1,19 +1,24 @@
-//! A `git add` or `git commit` names its folder by a literal path or is refused: what the shell would make of anything
-//! else is not guessed.
+//! A `git add` or `git commit` names its folder by `-C` and a literal path or is refused: what the shell would make of
+//! anything else is not guessed.
+
+mod raw_line;
 
 use kit_shell::lead_command_walk::{command_runs, MAX_NESTING};
 use kit_shell::shell_segments::{blind_segments, segments};
 
 use crate::parse::GIT_VALUE_OPTIONS;
 
-const FOLDER_FLAGS: [&str; 3] = ["-C", "--git-dir", "--work-tree"];
+const FOLDER_FLAG: &str = "-C";
+/// Name a repository apart from its folder; refused with any value.
+const REPOSITORY_FLAGS: [&str; 2] = ["--git-dir", "--work-tree"];
 const ACTS: [&str; 3] = ["add", "stage", "commit"];
-/// Characters the shell may read as more than themselves.
+/// Characters the shell may read as more than themselves, and a backslash before what ends a word.
 const EXPANDS: [char; 8] = ['$', '`', '*', '?', '[', ']', '{', '}'];
+const ESCAPED_ENDS: [&str; 3] = ["\\ ", "\\\"", "\\'"];
 /// Brackets inside brackets past this many are read as plain text.
 const MOST_BRACKETS: usize = 64;
 
-pub const REFUSAL: &str = "\nBLOCKED: this git add or commit names its folder (-C, --git-dir, --work-tree) by something other than a literal path, so it cannot be told which repository it is for (KIT-T2680). Write the full path out:\n  git -C '<full path>' commit ...\nA folder the same command makes: make it in one call and commit in the next.\n";
+pub const REFUSAL: &str = "\nBLOCKED: this command runs git add or git commit and names a repository by something other than a literal path after -C, so it cannot be told which one it is for (KIT-T2680). Use -C with the full path written out, no variable, pattern or substitution in it:\n  git -C '<full path>' commit ...\n--git-dir, --work-tree, GIT_DIR and GIT_WORK_TREE are refused with any value. A folder the same command makes: make it in one call and commit in the next. A message that quotes such a command goes in a file: -F <file>. Another git call of the line with such a folder goes in a call of its own.\n";
 
 /// Splits a command into its words, quotes kept. A quoted text, a substitution and a bracketed group are each one word or
 /// part of one.
@@ -113,19 +118,15 @@ fn is_git(word: &str) -> bool {
     plain.rsplit(['/', '\\']).next() == Some("git") || plain.replace('\\', "") == "git"
 }
 
-/// `nested`: the command is itself the text of another, whose shell may have read a variable inside single quotes.
-fn is_literal(path: &str, nested: bool) -> bool {
-    let single = path.strip_prefix('\'').and_then(|rest| rest.strip_suffix('\'')).filter(|inside| !inside.contains('\''));
-    if let Some(inside) = single {
-        return !nested || !inside.contains(['$', '`']);
-    }
-    let is_quoted = path.starts_with('"');
-    let has_escaped_space = path.contains("\\ ");
-    !path.contains(EXPANDS) && !has_escaped_space && (is_quoted || !path.contains('(') && !path.starts_with(['~', '@']))
+/// Whether no shell reads the path as anything else, whatever quotes stand round it.
+fn is_literal(path: &str) -> bool {
+    let is_quoted = path.starts_with(['"', '\'']);
+    let is_escaped = ESCAPED_ENDS.iter().any(|end| path.contains(end));
+    !path.contains(EXPANDS) && !is_escaped && (is_quoted || !path.contains('(') && !path.starts_with(['~', '@']))
 }
 
 /// Whether the words after a `git` add or commit in a folder not written out.
-fn acts_in_unwritten(words: &[String], nested: bool) -> bool {
+fn acts_in_unwritten(words: &[String]) -> bool {
     let mut words = words.iter();
     let mut is_unwritten = false;
     while let Some(word) = words.next() {
@@ -134,24 +135,21 @@ fn acts_in_unwritten(words: &[String], nested: bool) -> bool {
             let sub = flag.replace('\\', "").to_lowercase();
             return is_unwritten && ACTS.contains(&sub.trim_end_matches([')', '}']));
         }
-        let (name, value) = match word.split_once('=').filter(|_| flag.starts_with("--")) {
-            Some((name, value)) => (plain(name), value),
-            None if GIT_VALUE_OPTIONS.contains(&flag.as_str()) => (flag, words.next().map_or("", String::as_str)),
-            None => continue,
-        };
-        is_unwritten |= FOLDER_FLAGS.contains(&name.as_str()) && !is_literal(value, nested);
+        let takes_next = GIT_VALUE_OPTIONS.contains(&flag.as_str());
+        let value = if takes_next { words.next().map_or("", String::as_str) } else { "" };
+        is_unwritten |= flag == FOLDER_FLAG && !is_literal(value) || REPOSITORY_FLAGS.iter().any(|name| flag.starts_with(name));
     }
     false
 }
 
-fn reads_unwritten(text: &str, shell: &str, nested: bool) -> bool {
+fn reads_unwritten(text: &str, shell: &str) -> bool {
     let escape = if shell == "powershell" { '`' } else { '\\' };
     let read = |text: &str| {
         let text: Vec<char> = text.chars().collect();
         let mut reader = Reader { text: &text, escape, inner: Vec::new() };
         let found = reader.commands().iter().any(|words| {
             let mut gits = words.iter().enumerate().filter(|(_, word)| is_git(word));
-            gits.any(|(at, _)| acts_in_unwritten(&words[at + 1..], nested))
+            gits.any(|(at, _)| acts_in_unwritten(&words[at + 1..]))
         });
         (found, reader.inner)
     };
@@ -161,105 +159,23 @@ fn reads_unwritten(text: &str, shell: &str, nested: bool) -> bool {
 
 fn walk(command: &str, shell: &str, depth: usize) -> bool {
     let read = segments(command, shell);
-    let nested = depth > 0;
-    if reads_unwritten(&read.text, shell, nested) {
+    if reads_unwritten(&read.text, shell) {
         return true;
     }
     let parts = if read.ambiguous() { blind_segments(command) } else { read.parts };
     parts.iter().any(|part| {
-        reads_unwritten(&part.text, shell, nested)
+        reads_unwritten(&part.text, shell)
             || depth < MAX_NESTING && command_runs(&part.text, shell).iter().any(|run| walk(&run.text, run.shell, depth + 1))
     })
 }
 
-/// Whether a `git add` or `git commit` of the command names its folder by anything but a literal path.
+/// Whether a command that adds or commits names a repository for git by anything but `-C` and a literal path.
 pub fn is_unwritten(command: &str, shell: &str) -> bool {
     let bare = command.replace(['"', '\'', '`', '\\'], "");
-    bare.to_lowercase().contains("git") && FOLDER_FLAGS.iter().any(|flag| bare.contains(flag)) && walk(command, shell, 0)
+    let names = |flag: &&str| bare.contains(*flag);
+    let is_named = names(&FOLDER_FLAG) || REPOSITORY_FLAGS.iter().any(names);
+    raw_line::is_unwritten(command) || is_named && walk(command, shell, 0)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_folder_not_written_out_is_found_wherever_the_call_stands() {
-        let missed = |commands: &[&'static str], shell: &str| -> Vec<&'static str> { commands.iter().copied().filter(|command| !is_unwritten(command, shell)).collect() };
-        let bash = [
-            "git -C $R commit -m x",
-            "git -C \"$R\" add a",
-            "git -C \"${R:-a b}\" stage a",
-            "git -C a -C $R commit",
-            "git --git-dir=$R/.git commit",
-            "git --git-dir \"$R/.git\" --work-tree a commit",
-            "git --work-tree=\"$R\" add a",
-            // One word, whatever stands inside it.
-            "git -C $(pwd) commit",
-            "git -C $( pwd ) commit",
-            "git -C $(git rev-parse --show-toplevel) commit",
-            "git -C \"$(git rev-parse --show-toplevel)\" commit",
-            "git -C $(cd x; pwd) commit",
-            "git -C \"$(cd \"a b\" && pwd)\" commit",
-            "git -C $(echo ')' '(') commit",
-            "git -C `cd x; pwd` commit",
-            "git -C \"`pwd`\" commit",
-            "echo '$(' && git -C $(pwd) commit",
-            "(cd x; git -C $(cd y; pwd) commit)",
-            "X=$(git -C $R commit -m x)",
-            "X=\"$(git -C $R commit -m x)\"",
-            // What the shell expands without a `$`.
-            "git -C ~/a commit",
-            "git -C rep* commit",
-            "git -C rep? commit",
-            "git -C 're'p* commit",
-            "git -C 'a'$R'b' commit",
-            "git -C [r]epo commit",
-            "git -C {a,b} commit",
-            "git -C @(a|b) commit",
-            // Words another reading of the line would cut elsewhere.
-            "git -C my\\ repo commit",
-            "git -C \\\n $R commit",
-            "git -c a=$(echo b c) -C $R commit",
-            "\"git\" \"-C\" $R \"commit\"",
-            "git.exe -C $R com\\mit",
-            "true # don't\ngit -C $R commit",
-            // Single quotes keep nothing from the shell around them.
-            "bash -c \"git -C '$R' commit\"",
-            "bash -c 'git -C $R commit'",
-            "ls | xargs -I{} git -C {} commit -m x",
-            // A text inside a substitution is not told from a command there.
-            "git commit -m \"$(cat <<'EOF'\ndon't\ngit -C $R commit\nEOF\n)\"",
-        ];
-        assert_eq!(missed(&bash, "bash"), [""; 0]);
-        let power = ["git -C $R commit", "git -C (Get-Location) commit", "git -C (Join-Path a b) commit", "git -C \"$R\" add a", "git -C `\n $R commit"];
-        assert_eq!(missed(&power, "powershell"), [""; 0]);
-    }
-
-    #[test]
-    fn a_literal_folder_and_a_call_that_does_not_act_are_left_alone() {
-        let bash = [
-            "git commit -am x",
-            "git -C a commit -m \"$(date)\"",
-            "git -C 'a $b `c` (d) *' commit",
-            "git -C \"C:/Program Files (x86)/a\" commit",
-            "git -C D:/a/b add \"$F\"",
-            "git --git-dir=a/.git --work-tree='a' commit",
-            "git commit -C $SHA",
-            "git -C $R status && git commit -m x",
-            "git -C \"$(pwd)\" log --grep commit",
-            "git -C $R remote add origin x",
-            "git commit -m 'as git -C $R commit does'",
-            "git commit -F - <<'EOF'\ngit -C $R commit\nEOF",
-            "git commit -m \"$(cat <<'EOF'\ndon't (use\ngit -C a commit\nEOF\n)\"",
-            "true # git -C $R commit",
-        ];
-        let found: Vec<&str> = bash.into_iter().filter(|command| is_unwritten(command, "bash")).collect();
-        assert_eq!(found, [""; 0]);
-        assert!(!is_unwritten("git -C D:\\a\\b commit -m $m", "powershell"));
-    }
-
-    #[test]
-    fn many_brackets_are_read_to_the_end() {
-        assert!(!reads_unwritten(&format!("git -C a commit {}", "(".repeat(100_000)), "bash", false));
-    }
-}
+mod cases;

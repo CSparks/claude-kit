@@ -4,7 +4,7 @@
 use hook_commit_gate::CHECK;
 use tree_changes::testing::Repo;
 
-const UNWRITTEN: &str = "something other than a literal path";
+const UNWRITTEN: &str = "something other than a literal path after -C";
 
 fn changed() -> Repo {
     let repo = Repo::new();
@@ -27,7 +27,9 @@ fn a_folder_that_is_not_a_literal_path_is_refused() {
         "git -C $(git rev-parse --show-toplevel) commit -am x".to_string(),
         "git -C \"`pwd`\" commit -am x".to_string(),
         "git -C 're'p* commit -am x".to_string(),
-        "git --git-dir=$R/.git --work-tree=$R commit -am x".to_string(),
+        "git --git-dir=.git --work-tree=. commit -am x".to_string(),
+        "GIT_DIR=.git git commit -am x".to_string(),
+        "ls | xargs -I % git -C % commit -am x".to_string(),
         "git -C $R add src/a.mjs".to_string(),
         "bash -c \"git -C '$R' commit -am x\"".to_string(),
     ];
@@ -41,7 +43,7 @@ fn a_folder_that_is_not_a_literal_path_is_refused() {
 #[test]
 fn a_literal_folder_is_judged_by_its_own_root() {
     let repo = changed();
-    let other = repo.dir.path("other $x");
+    let other = repo.dir.path("other one");
     std::fs::create_dir_all(&other).expect("a folder outside the repo");
     let slashed = repo.root().replace('\\', "/");
     assert_eq!(judged(&repo, &format!("git -C '{other}' commit -am x")), "");
