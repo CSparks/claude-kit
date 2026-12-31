@@ -213,7 +213,7 @@ fn list(dir: &str, below: &str, found: &mut Vec<String>) {
 }
 
 #[cfg(windows)]
-fn open_to_age(path: &str) -> std::io::Result<File> {
+pub fn open_to_age(path: &str) -> std::io::Result<File> {
     use std::os::windows::fs::OpenOptionsExt;
     const WRITE_ATTRIBUTES: u32 = 0x100;
     const BACKUP_SEMANTICS: u32 = 0x0200_0000;

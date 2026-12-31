@@ -66,9 +66,10 @@ fn the_wiring_of_every_session_today_is_published_and_a_copy_without_its_files_i
     let mut without = live.clone();
     without["modules"] = json!([]);
     assert!(told(&without, "")[0].contains(UNJUDGED));
-    // The same line without Node.
+    // The same line without Node, by the published copy's client: the plugin's own folder may be a checkout, which holds none.
     let mut by_client = live;
-    by_client["hooks"]["SessionStart"][0]["hooks"][0]["command"] = format!("\"{CLIENT}\" loaded").into();
+    by_client["hooks"]["SessionStart"][0]["hooks"][0] =
+        json!({ "type": "command", "command": "${CLAUDE_PLUGIN_DATA}/../../../claude-kit-runtime/current/bin/kit-hook", "args": ["loaded"], "timeout": 60 });
     assert_eq!(told(&by_client, ""), [""; 0]);
     assert_eq!(told(&by_client, "bin/kit-hook"), ["hooks/hooks.json names bin/kit-hook, which the copy does not hold"]);
 }
