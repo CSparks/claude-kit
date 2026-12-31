@@ -121,18 +121,27 @@ pub fn is_folder(path: &str) -> bool {
 /// The entries of a folder, `None` when it cannot be read: in the file system's order on Windows and by name elsewhere, as
 /// Node lists them.
 pub fn listed(dir: &str) -> Option<Vec<Entry>> {
-    let mut found: Vec<Entry> = std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .filter_map(|entry| {
+    collect_entries(std::fs::read_dir(dir).ok()?)
+}
+
+fn collect_entries(entries: impl Iterator<Item = std::io::Result<std::fs::DirEntry>>) -> Option<Vec<Entry>> {
+    let mut found: Vec<Entry> = entries
+        .map(|entry| {
+            let entry = entry.ok()?;
             let kind = entry.file_type().ok()?;
-            Some(Entry { name: entry.file_name().to_string_lossy().into_owned(), is_dir: kind.is_dir(), is_link: kind.is_symlink() })
+            Some(Entry { name: entry.file_name().into_string().ok()?, is_dir: kind.is_dir(), is_link: kind.is_symlink() })
         })
-        .collect();
+        .collect::<Option<_>>()?;
     if !cfg!(windows) {
         found.sort_by(|a, b| a.name.cmp(&b.name));
     }
     Some(found)
+}
+
+#[test]
+fn one_unreadable_entry_invalidates_a_directory() {
+    let failed = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+    assert!(collect_entries(std::iter::once(Err(failed))).is_none());
 }
 
 /// The same, empty for a folder that cannot be read.

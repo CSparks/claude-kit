@@ -134,8 +134,7 @@ impl Clearing<'_> {
         Ok(None)
     }
 
-    /// A whole folder nobody used for weeks: having had each lock proves that no cargo is in it. They are given back before the
-    /// delete, as Windows keeps a locked file.
+    /// Never recursively remove the live name. A build starting after the rename gets a new directory.
     fn clear_folder(&self, item: &Item, idle_since: f64, cleared: &mut Cleared) -> Result<Option<String>, String> {
         let folder = &self.survey.folders[item.folder];
         let look = self.machine.look();
@@ -143,7 +142,17 @@ impl Clearing<'_> {
         if let Some(busy) = in_use(folder, &look).or_else(runs) {
             return Ok(Some(busy));
         }
-        if self.survey.profiles.iter().filter(|profile| profile.folder == item.folder).any(|profile| hold_profile(&profile.path).is_none()) {
+        let root = std::path::Path::new(folder.dir());
+        let inside = self.survey.profiles.iter().filter(|profile| std::path::Path::new(&profile.path).starts_with(root));
+        let mut locks = Vec::new();
+        for profile in inside {
+            if leads_elsewhere(&profile.path, &profile.real) {
+                return Ok(Some(ELSEWHERE.to_string()));
+            }
+            let Some(held) = hold_profile(&profile.path) else { return Ok(Some(NO_LOCK.to_string())) };
+            locks.push(held);
+        }
+        if locks.is_empty() {
             return Ok(Some(NO_LOCK.to_string()));
         }
         if touched_since(&item.paths[0], idle_since) || folder.whole_blocker(self.machine).is_some() {
@@ -152,7 +161,29 @@ impl Clearing<'_> {
         if leads_elsewhere(folder.dir(), &folder.real) {
             return Ok(Some(ELSEWHERE.to_string()));
         }
-        self.take(item.clone(), cleared)?;
+        let aside = root.with_file_name(format!("target-sweep-{}-{}", std::process::id(), now_ms() as i64));
+        if !matches!(aside.try_exists(), Ok(false)) {
+            return Ok(Some("cannot reserve a sibling for clearing".into()));
+        }
+        let Some(path) = aside.to_str() else { return Ok(Some(ELSEWHERE.into())) };
+        // If interrupted after the rename, the next idle pass revalidates the sibling from scratch.
+        let ledger = crate::ledger::Ledger::of(self.machine.env);
+        ledger.remember_folder(path);
+        // Windows refuses a rename with an open descendant, including our own locks.
+        // Unix permits it, so keep every lock until the directory has moved.
+        #[cfg(windows)]
+        drop(locks);
+        if let Err(why) = std::fs::rename(root, &aside) {
+            ledger.forget_folder(path);
+            return Ok(Some(format!("could not isolate idle folder: {why}")));
+        }
+        let mut isolated = item.clone();
+        isolated.paths = vec![path.to_string()];
+        let failed = cleared.failed;
+        self.take(isolated, cleared)?;
+        if cleared.failed == failed {
+            ledger.forget_folder(path);
+        }
         Ok(None)
     }
 

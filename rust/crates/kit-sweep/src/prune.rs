@@ -34,8 +34,24 @@ const CLEARABLE: [(&str, Hash); 5] = [
 
 /// Whether anything at or under `path` was changed at or after `cutoff`.
 pub fn touched_since(path: &str, cutoff: f64) -> bool {
-    let Some(found) = stat(path) else { return false };
-    found.modified_ms >= cutoff || (found.is_dir && entries(path).iter().any(|entry| touched_since(&join(path, &entry.name), cutoff)))
+    inspected_since(path, cutoff, crate::stat::listed)
+}
+
+/// A tree is idle only when every entry could be inspected without following links.
+fn inspected_since(path: &str, cutoff: f64, list: fn(&str) -> Option<Vec<crate::stat::Entry>>) -> bool {
+    let Some(found) = stat(path) else { return true };
+    found.is_link || found.modified_ms >= cutoff || (found.is_dir && list(path).is_none_or(|entries| {
+        entries.iter().any(|entry| inspected_since(&join(path, &entry.name), cutoff, list))
+    }))
+}
+
+#[test]
+fn missing_metadata_prevents_whole_removal() {
+    let missing = std::env::temp_dir().join(format!("kit-unreadable-{}", std::process::id()));
+    assert!(touched_since(missing.to_str().unwrap(), f64::MAX));
+    std::fs::create_dir(&missing).unwrap();
+    assert!(inspected_since(missing.to_str().unwrap(), f64::MAX, |_| None));
+    std::fs::remove_dir(missing).unwrap();
 }
 
 fn walk_size(path: &str) -> u64 {
