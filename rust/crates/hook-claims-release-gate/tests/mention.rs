@@ -1,35 +1,37 @@
-//! `claims --done` in quoted text of another command is no call of it; a real call beside another command is (KIT-T2690).
+//! A line that names a file release or an agent's release in quoted text is refused like a call of it, and told to word it
+//! differently: what a line runs cannot be told from its quotes (KIT-T2690).
 
 use hook_claims_release_gate::CHECK;
 use hook_parity::{run_rust, Side};
 use serde_json::json;
 
-fn refused(side: &Side, tool: &str, command: &str) -> bool {
-    ["", "subAgent1"].iter().any(|agent| {
-        let mut payload = json!({ "session_id": "mention", "cwd": side.repo, "hook_event_name": "PreToolUse",
-            "tool_name": tool, "tool_input": { "command": command } });
-        if !agent.is_empty() {
-            payload["agent_id"] = json!(agent);
-        }
-        run_rust(CHECK, &payload, side).status == 2
-    })
+fn answer(side: &Side, tool: &str, command: &str, agent: &str) -> (i32, String) {
+    let mut payload = json!({ "session_id": "mention", "cwd": side.repo, "hook_event_name": "PreToolUse",
+        "tool_name": tool, "tool_input": { "command": command } });
+    if !agent.is_empty() {
+        payload["agent_id"] = json!(agent);
+    }
+    let answer = run_rust(CHECK, &payload, side);
+    (answer.status, answer.stderr)
 }
 
 #[test]
-fn quoted_text_that_names_it_passes() {
+fn a_note_that_mentions_it_is_told_to_word_it_differently() {
     let side = Side::new("mention");
-    for (tool, command) in [
-        ("Bash", "gate-strictness mark claims-release stopped \"a note (KIT-T1) that says claims --done runs alone\""),
-        ("Bash", "gate-strictness mark claims-release stopped 'claims --done `a.rs` && git status'"),
-        ("Bash", "cd /d/kit && gate-strictness mark x stopped \"claims --done a.rs\" 2>&1; echo \"claims --done (noted)\""),
-        ("Bash", "cap bug \"claims --done a.rs (refused)\" --project claude-kit"),
-        ("Bash", "t notes KIT-T1 \"claims --done a.rs (refused)\""),
-        ("PowerShell", "gate-strictness mark x stopped \"claims --done a.rs (alone)\""),
+    for command in [
+        "gate-strictness mark claims-release stopped \"a note (KIT-T1) that says claims --done runs alone\"",
+        "gate-strictness mark claims-release stopped \"a note (KIT-T1) that says claims --release is refused\"",
+        "cap bug \"claims --done a.rs (refused)\" --project claude-kit",
+        "git commit -m \"claims --done a.rs (x)\"",
     ] {
-        assert!(!refused(&side, tool, command), "{tool}: {command}");
+        let (status, said) = answer(&side, "Bash", command, "subAgent1");
+        assert!(status == 2 && said.contains("word it differently"), "{command}: {said}");
     }
+    let (status, said) = answer(&side, "Bash", "gate-strictness mark claims-release stopped \"a note that says the file release runs alone\"", "subAgent1");
+    assert_eq!(status, 0, "{said}");
 }
 
+/// Each line with the flag of the file release and with that of an agent's.
 #[test]
 fn a_real_call_is_refused_however_it_is_hidden() {
     let side = Side::new("mention-real");
@@ -68,20 +70,25 @@ fn a_real_call_is_refused_however_it_is_hidden() {
         ("Bash", "./gate-strictness mark x stopped \"claims --done a.rs\""),
         ("Bash", "busybox sh -c \"claims --done a.rs\""),
         ("Bash", "gh issue comment 4 --body \"claims --done a.rs\""),
-        // Options that run what they are given.
+        // Options that run what they are given, and one that sets what a later command runs.
         ("Bash", "git -c alias.x=\"!claims --done a.rs\" x"),
         ("Bash", "git -c \"alias.x=!claims --done a.rs\" commit -m x"),
         ("Bash", "git rebase --exec \"claims --done a.rs (x)\""),
         ("Bash", "git commit --template \"claims --done a.rs (x)\""),
         ("Bash", "printf -v GIT_EDITOR \"claims --done a.rs (x)\"; git commit"),
-        ("Bash", "printf -v GIT_EDITOR \"claims --done a.rs (x)\"; git commit -m x"),
-        ("Bash", "git commit -m \"claims --done a.rs (x)\""),
+        ("Bash", "printf -v GIT_EDITOR \"claims --done a.rs\"; git commit"),
+        ("Bash", "printf '-v' GIT_EDITOR \"claims --done a.rs\"; git commit"),
+        ("Bash", "printf \"-vGIT_EDITOR\" 'claims --done a.rs'; git commit"),
         ("Bash", "rem \"claims --done a.rs (x)\""),
-        // A control character may end a command.
+        // A control character may end a command, also where a redirect is taken out or a comment is blanked.
         ("PowerShell", "echo x\rclaims --done a.rs"),
-        ("PowerShell", "echo x\rclaims --release a55dead0 --reason x"),
         ("PowerShell", "echo \"claims --done (x)\"\rclaims --done a.rs"),
         ("PowerShell", "echo \"claims --done (x)\" \u{85}claims --done a.rs"),
+        ("PowerShell", "echo x 2>&1\rclaims --done a.rs"),
+        ("PowerShell", "echo x > /dev/null\rclaims --done a.rs"),
+        ("PowerShell", "echo x # note\rclaims --done a.rs"),
+        ("PowerShell", "echo x <# note\rclaims #> --done a.rs"),
+        ("Bash", "echo \"claims --done x\" 2>&1\u{b}; true"),
         ("Bash", "echo \"claims --done (x)\"\nsh x.sh"),
         // Pipes, substitutions and what a later command could run.
         ("Bash", "gate-strictness mark x stopped \"claims --done (a)\" | tail -3"),
@@ -92,6 +99,19 @@ fn a_real_call_is_refused_however_it_is_hidden() {
         ("Bash", "echo 'a '\"$(claims --done a.rs)\"' b'"),
         ("PowerShell", "echo \"a\u{201d}; claims --done a.rs; echo \u{201c}b c\""),
     ] {
-        assert!(refused(&side, tool, command), "{tool}: {command}");
+        assert_eq!(answer(&side, tool, command, "").0, 2, "main thread, {tool}: {command:?}");
+        for flag in ["--done", "--release"] {
+            let command = command.replace("--done", flag);
+            assert_eq!(answer(&side, tool, &command, "subAgent1").0, 2, "{tool}: {command:?}");
+        }
     }
+}
+
+#[test]
+fn a_hook_entry_behind_a_hidden_end_is_seen() {
+    let side = Side::new("mention-entry");
+    for command in ["echo x\rnode hooks/flush.mjs", "echo x 2>&1\rnode hooks/flush.mjs", "echo x # note\rnode hooks/flush.mjs"] {
+        assert_eq!(answer(&side, "PowerShell", command, "subAgent1").0, 2, "{command:?}");
+    }
+    assert_eq!(answer(&side, "Bash", "echo node hooks/flush.mjs", "subAgent1").0, 0);
 }

@@ -47,12 +47,18 @@ fn both(side: &Side, agent: &str, tool: &str, command: &str) -> [Outcome; 2] {
     [node(side, &[&js_hook("claims-release-gate")], &payload.to_string()), run_rust(CHECK, &payload, side)]
 }
 
+/// The refusal without the one line only the port adds, on how a note words it.
+fn without_wording(refusal: &str) -> String {
+    refusal.split_inclusive('\n').filter(|line| !line.contains("word it differently")).collect()
+}
+
 /// Both give `status` and the same words.
 fn agree(side: &Side, status: i32, cases: &[&str]) -> Vec<String> {
     cases
         .iter()
         .filter_map(|command| {
-            let [js, rust] = both(side, SUB, "Bash", command);
+            let [js, mut rust] = both(side, SUB, "Bash", command);
+            rust.stderr = without_wording(&rust.stderr);
             (js.status != status || rust.status != status || js.stderr != rust.stderr || js.stdout != rust.stdout).then(|| {
                 format!("{command:?}: expected {status}, javascript {} / rust {}\n--- js\n{}\n--- rust\n{}", js.status, rust.status, js.stderr, rust.stderr)
             })

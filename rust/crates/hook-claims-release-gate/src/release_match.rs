@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use kit_shell::shell_segments::{blind_segments, is_wholly_quoted, segments, shell_of_tool, shell_tokens, unquote_spans};
 use regex::Regex;
 
-use crate::plain_line::{names_as_data, prints_or_reads};
+use crate::plain_line::{hides_an_end, prints_or_reads};
 
 const CLAIMS: &str = "claims";
 const STAMP_WORDS: [&str; 8] =
@@ -191,7 +191,7 @@ fn names_flag(command: &str, tool: &str, wanted: fn(&str) -> bool, hard: &[&str]
     let words = words_of(command);
     let named = |one: &str| words.iter().any(|word| word.eq_ignore_ascii_case(one));
     (hard.iter().any(|one| named(one)) || (named(CLAIMS) && words.iter().any(|word| wanted(word))))
-        && !prints_or_reads(&segments(command, shell_of_tool(tool)), &STAMP_WORDS)
+        && (command.contains(hides_an_end) || !prints_or_reads(&segments(command, shell_of_tool(tool)), &STAMP_WORDS))
 }
 
 /// True when a subagent's command must be refused.
@@ -204,10 +204,9 @@ pub fn release_target(command: &str, tool: &str) -> String {
     flag_argument(command, tool, is_release_flag)
 }
 
-/// Whether the line may run claims with `--done`: it names both, and not only in text a program stores or prints.
+/// Whether any command of the line runs claims with `--done`, however it is written.
 pub fn names_done(command: &str, tool: &str) -> bool {
     names_flag(command, tool, |word| word.eq_ignore_ascii_case("--done"), &[])
-        && (command.contains(char::is_control) || !names_as_data(&segments(command, shell_of_tool(tool)), names_claims))
 }
 
 /// The word that follows a flag `wanted` accepts in a plain claims invocation of the line, or "".

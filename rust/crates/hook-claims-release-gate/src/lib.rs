@@ -28,6 +28,7 @@ pub struct ClaimsReleaseGate;
 
 const CHECK_ID: &str = "claims-release";
 const HOOK_RUN_CHECK: &str = "hook-entry-run";
+const NOTE_WORDING: &str = "A note, search or commit message that only mentions these words is refused too, since what a line runs cannot be told from its quotes: word it differently (\"the file release\", \"the release of an agent\"), or put a commit message in a file.";
 
 /// The command lower-cased with the marks a shell drops inside a word taken out, for the first look.
 fn plain(command: &str) -> Cow<'_, str> {
@@ -40,7 +41,7 @@ fn plain(command: &str) -> Cow<'_, str> {
 
 fn release_block(transcript: &str) -> String {
     format!(
-        "\nBLOCKED: `claims --release` is the main thread's verb (KIT-T1287): a subagent cannot declare another agent dead.\nRaise it to the main thread, naming the agent id and why its claims should go.\n{}",
+        "\nBLOCKED: `claims --release` is the main thread's verb (KIT-T1287): a subagent cannot declare another agent dead.\nRaise it to the main thread, naming the agent id and why its claims should go.\n{NOTE_WORDING}\n{}",
         exclude_footer(CHECK_ID, transcript)
     )
 }
@@ -73,7 +74,7 @@ fn done(call: &Call, agent: &str) -> Verdict {
             return Ok(Answer::pass());
         }
         return Ok(Answer::refuse(format!(
-            "\nBLOCKED: `claims --done` runs only as a command of its own (KIT-T2567).\nSend it alone, the files written out and nothing else on the line: claims --done <file> [<file> ...]\n{}",
+            "\nBLOCKED: `claims --done` runs only as a command of its own (KIT-T2567).\nSend it alone, the files written out and nothing else on the line: claims --done <file> [<file> ...]\n{NOTE_WORDING}\n{}",
             exclude_footer(CHECK_ID, &call.transcript())
         )));
     };

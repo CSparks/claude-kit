@@ -4,13 +4,10 @@
 
 use std::sync::LazyLock;
 
-use kit_shell::shell_segments::{is_wholly_quoted, shell_tokens, unquote_spans, Segment, Segments};
+use kit_shell::shell_segments::{shell_tokens, unquote_spans, Segment, Segments};
 use regex::Regex;
 
 pub const PRINTING: [&str; 6] = ["echo", "printf", "q", "t", "cap", "rem"];
-/// Programs that store or print their arguments, run none and set nothing in the shell.
-const DATA_PROGRAMS: [&str; 4] = ["gate-strictness", "cap", "t", "echo"];
-const SIMPLE_JOINS: [&str; 3] = ["start", ";", "&&"];
 const READING: [&str; 7] = ["cd", "cut", "grep", "head", "tail", "tr", "wc"];
 /// What may stand before a step.
 const JOINS: [&str; 6] = ["start",";", "&&", "||", "|", "\n"];
@@ -28,15 +25,14 @@ static NO_FILE_REDIRECT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"[0-9]?>&[12](?:\s|$)|[0-9&]?>\s*/dev/null(?:\s|$)").unwrap_or_else(|error| unreachable!("fixed pattern: {error}"))
 });
 
-/// Whether the text outside single quotes is free of [`ACTIVE`] marks and of control characters, one of which may end a
-/// command, and every quote is closed.
+/// Whether the text outside single quotes is free of [`ACTIVE`] marks and every quote is closed.
 fn is_inert(text: &str) -> bool {
     let mut quote = None;
     for c in text.chars() {
         match quote {
             Some('\'') if c != '\'' => {}
             Some(open) if c == open => quote = None,
-            _ if ACTIVE.contains(&c) || TYPOGRAPHIC_QUOTES.contains(&c) || (c.is_control() && c != '\t') => return false,
+            _ if ACTIVE.contains(&c) || TYPOGRAPHIC_QUOTES.contains(&c) => return false,
             None if matches!(c, '\'' | '"') => quote = Some(c),
             _ => {}
         }
@@ -58,37 +54,22 @@ fn names_stamps(text: &str) -> bool {
     text.replace(['"', '\''], "").to_lowercase().contains(STAMPS)
 }
 
+/// A control character a shell may end a command at where the parsed line no longer shows it. A caller gives no exemption to
+/// a raw command that holds one.
+pub fn hides_an_end(c: char) -> bool {
+    c.is_control() && c != '\n' && c != '\t'
+}
+
+/// `printf` with an option: `-v` sets a variable a later command may run, as `GIT_EDITOR`.
+fn sets_a_variable(tokens: &[String]) -> bool {
+    tokens[0] == "printf" && tokens.get(1).is_some_and(|token| unquote_spans(token).starts_with('-'))
+}
+
 /// The tokens of a step of plain shape, whatever its command.
 fn plain_tokens(step: &Segment) -> Option<Vec<String>> {
     let text = NO_FILE_REDIRECT.replace_all(&step.text, " ");
     let text = text.trim();
-    (JOINS.contains(&step.after) && is_inert(text)).then(|| shell_tokens(text)).filter(|tokens| !tokens.is_empty())
-}
-
-/// One quoted argument of several words with nothing in it for the shell to expand and no other quote PowerShell ends it at.
-fn is_quoted_text(token: &str) -> bool {
-    let single = token.starts_with('\'');
-    is_wholly_quoted(token) && token.contains(char::is_whitespace) && !token.contains(TYPOGRAPHIC_QUOTES) && (single || !token.contains(['$', '`', '\\']))
-}
-
-/// Whether the line is made of simple commands of [`DATA_PROGRAMS`] and `cd`, joined by `;` or `&&`, and `names` something
-/// only inside quoted text one of the programs takes. A program is known by its bare name alone. The caller keeps out a
-/// line with a control character, which a shell may read as the end of a command.
-pub fn names_as_data(line: &Segments, names: fn(&str) -> bool) -> bool {
-    let is_data = |step: &Segment| {
-        let text = NO_FILE_REDIRECT.replace_all(&step.text, " ");
-        let tokens = shell_tokens(text.trim());
-        let (quoted, bare): (Vec<&String>, Vec<&String>) = tokens.iter().partition(|token| is_quoted_text(token));
-        let takes_text = match tokens.first().map_or("", String::as_str) {
-            "cd" => false,
-            name if DATA_PROGRAMS.contains(&name) => true,
-            _ => return false,
-        };
-        SIMPLE_JOINS.contains(&step.after)
-            && bare.iter().all(|token| is_inert(token) && !names(token))
-            && (takes_text || !quoted.iter().any(|token| names(token)))
-    };
-    !line.ambiguous() && !line.parts.is_empty() && line.parts.iter().all(is_data)
+    (JOINS.contains(&step.after) && is_inert(text)).then(|| shell_tokens(text)).filter(|tokens| !tokens.is_empty() && !sets_a_variable(tokens))
 }
 
 /// The whole line is one step that prints.

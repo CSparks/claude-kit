@@ -15,7 +15,7 @@ use kit_shell::shell_segments::{segments, shell_of_tool, shell_tokens, unquote_s
 use regex::Regex;
 
 use crate::heredocs::without_plain_heredocs;
-use crate::plain_line::prints;
+use crate::plain_line::{hides_an_end, prints};
 
 /// The marks that open a group a command runs in, and those that close one.
 const OPENS: [&str; 2] = ["(", "{"];
@@ -228,10 +228,11 @@ pub fn body_runs_entry(body: &str, shell: &str) -> bool {
         || line_runs(body, shell, 0, false)
 }
 
-/// Whether the command runs a hook entry. A part the reader cannot make out is not one.
+/// Whether the command runs a hook entry. A part the reader cannot make out is not one. A control character a shell may end
+/// a command at is read as such an end.
 pub fn hook_run(command: &str, tool: &str) -> bool {
     let shell = shell_of_tool(tool);
-    let stripped = without_plain_heredocs(command, shell);
+    let stripped = without_plain_heredocs(&command.replace(hides_an_end, "\n"), shell);
     stripped.hooked || line_runs(&stripped.text, shell, 0, true)
 }
 
