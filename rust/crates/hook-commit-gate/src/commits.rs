@@ -11,6 +11,7 @@ use kit_shell::inert::shell_variables::{expand_variables, preceding_values};
 use kit_shell::shell_segments::{dequoted, segments};
 use regex::Regex;
 
+use crate::new_repo::is_all_in_new_repo;
 use crate::parse::VALUE_OPTIONS;
 
 /// More paths than this from one word count as not known.
@@ -177,8 +178,10 @@ pub fn commits(command: &str, shell: &str, start: &str, env: &Env) -> Vec<Typed>
         .map(|found| (found[1].to_string(), dequoted(&found[2])))
         .collect();
     let mut typed: Vec<Typed> = Vec::new();
-    // Of the commits in a folder the line does not name, only one that comes first is judged, in the folder it left.
-    let judged = calls.into_iter().zip(replaced).enumerate().filter(|(at, (call, _))| *at == 0 || !call.is_elsewhere);
+    let in_new_repo = is_all_in_new_repo(command, shell);
+    // Of the commits in a folder the line does not name, only one that comes first is judged, in the folder it left; none
+    // when that folder holds a repository the line has just made.
+    let judged = calls.into_iter().zip(replaced).enumerate().filter(|(at, (call, _))| !call.is_elsewhere || *at == 0 && !in_new_repo);
     for (_, (call, replaced)) in judged {
         let (spec, included) = if call.unparsed {
             (Spec::Unread, Vec::new())

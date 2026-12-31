@@ -12,6 +12,7 @@ mod embed_list;
 mod embeds;
 mod gate;
 mod named_folder;
+mod new_repo;
 mod ownership;
 mod parse;
 mod pins;
