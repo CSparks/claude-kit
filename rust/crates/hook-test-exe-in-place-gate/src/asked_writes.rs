@@ -18,14 +18,37 @@ fn is_program(word: &str) -> bool {
     word.to_ascii_lowercase().ends_with(".exe")
 }
 
+/// `path` as named from `folder`, a folder the line went into; a full path stands alone.
+fn below(folder: &str, path: &str) -> String {
+    let is_full = path.starts_with(['/', '\\', '~', '$']) || path.as_bytes().get(1) == Some(&b':');
+    if folder.is_empty() || is_full {
+        return path.to_string();
+    }
+    let mut parts: Vec<&str> = folder.split(['/', '\\']).collect();
+    for part in path.split(['/', '\\']) {
+        match part {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|last| !last.is_empty() && *last != "..") => drop(parts.pop()),
+            _ => parts.push(part),
+        }
+    }
+    parts.join("/")
+}
+
 /// The program in a `target/debug` folder that a command line copies there, moves or deletes.
 pub fn written_program(command: &str) -> Option<String> {
     if !command.to_ascii_lowercase().contains(".exe") {
         return None;
     }
+    let mut folder = String::new();
     command_leads(&without_data_segment_arguments(command)).into_iter().find_map(|lead| {
         let names = lead.args.iter().take_while(|word| !word.contains(['<', '>'])).filter(|word| !word.starts_with('-'));
-        let paths: Vec<&str> = names.map(|word| word.trim_matches(['"', '\'', ')'])).collect();
+        let names = names.map(|word| word.trim_matches(['"', '\'', ')']));
+        if lead.tool == "cd" {
+            folder = names.last().map_or_else(String::new, |to| below(&folder, to));
+            return None;
+        }
+        let paths: Vec<String> = names.map(|name| if BUILD_FOLDER.is_match(name) { name.to_string() } else { below(&folder, name) }).collect();
         let written = match lead.tool.as_str() {
             "rm" | "mv" => &paths[..],
             "cp" => paths.last().map_or(&[][..], std::slice::from_ref),
@@ -56,6 +79,9 @@ mod tests {
             ("git status; rm -f target/debug/deps/a.exe target/debug/deps/b.exe", "target/debug/deps/a.exe"),
             ("rm tests/tmp.rs && rm target/run/a.exe target/debug/deps/b.exe", "target/debug/deps/b.exe"),
             ("mv target/debug/a.exe target/run/a.exe", "target/debug/a.exe"),
+            ("cd /d/dev/x/target/debug/deps; rm a.exe b.exe", "/d/dev/x/target/debug/deps/a.exe"),
+            ("cd D:/dev/x && cd target && cp run/a.exe debug/a.exe", "D:/dev/x/target/debug/a.exe"),
+            ("cd /d/x/target/run && cp ../debug/a.exe ../debug/deps/b.exe", "/d/x/target/debug/deps/b.exe"),
         ] {
             assert_eq!(written_program(command).as_deref(), Some(path), "{command}");
         }
@@ -69,6 +95,8 @@ mod tests {
             "rm target/run/a-r2.exe target/debug/notes.txt",
             "target/debug/a.exe --help",
             "ls target/debug/deps/a.exe",
+            "cd target/debug; cp a.exe ../run/a.exe",
+            "cd target/debug; cp a.exe /d/x/target/run/a.exe; cd ../..; rm target/run/a.exe",
             "cp target/debug/a.d target/debug/b.d; echo a.exe",
             "git commit -m \"rm target/debug/a.exe; cp a.exe target/debug/b.exe\"",
         ] {
