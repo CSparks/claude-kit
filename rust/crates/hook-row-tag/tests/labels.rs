@@ -23,8 +23,16 @@ impl Session {
 
     /// The description the kit wants for `sent`, which is `sent` itself when it asks for nothing.
     fn wanted(&self, transcript: &str, sent: &str) -> String {
-        let payload = json!({ "hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Bash", "transcript_path": self.dir.path(transcript),
+        self.wanted_by("", transcript, sent)
+    }
+
+    /// The same for a call of the subagent `agent`, "" for the main thread.
+    fn wanted_by(&self, agent: &str, transcript: &str, sent: &str) -> String {
+        let mut payload = json!({ "hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Bash", "transcript_path": self.dir.path(transcript),
             "tool_input": { "command": "npm run dev", "description": sent, "run_in_background": true } });
+        if !agent.is_empty() {
+            payload["agent_id"] = agent.into();
+        }
         let kit = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
         let answer = TestCall::new(payload).kit_root(kit).run(CHECK).unwrap();
         let input = answer.changed_input.map_or(Value::Null, Value::Object);
@@ -35,6 +43,19 @@ impl Session {
 #[test]
 fn the_model_is_known_behind_a_long_tool_result() {
     let session = Session::new();
+    assert_eq!(session.wanted("known.jsonl", "Wait once"), "[Opus 5.6] Wait once");
+}
+
+/// The payload names the main transcript for a subagent's call too (KIT-T2663).
+#[test]
+fn the_row_of_a_subagent_carries_its_own_model() {
+    let session = Session::new();
+    let turn = json!({ "type": "assistant", "message": { "model": "claude-sonnet-5-6", "content": [] } });
+    session.dir.write("known/subagents/agent-a1.jsonl", &format!("{turn}\n"));
+    assert_eq!(session.wanted_by("a1", "known.jsonl", "Wait once"), "[Sonnet 5.6] Wait once");
+    session.dir.write("known/subagents/agent-a2.jsonl", "");
+    session.dir.write("known/subagents/agent-a2.meta.json", "{\"model\":\"claude-haiku-4-5\"}");
+    assert_eq!(session.wanted_by("a2", "known.jsonl", "Wait once"), "[Haiku 4.5] Wait once", "it has said nothing yet");
     assert_eq!(session.wanted("known.jsonl", "Wait once"), "[Opus 5.6] Wait once");
 }
 

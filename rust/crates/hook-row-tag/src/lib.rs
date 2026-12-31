@@ -46,10 +46,10 @@ fn sidechain_model(transcript: &str) -> String {
 }
 
 fn owner_tag(call: &Call) -> String {
-    let transcript = call.payload.text("transcript_path");
-    let mut model = latest_assistant_model(transcript);
+    let transcript = call.transcript();
+    let mut model = latest_assistant_model(&transcript);
     if model.is_empty() {
-        model = sidechain_model(transcript);
+        model = sidechain_model(&transcript);
     }
     model
 }
