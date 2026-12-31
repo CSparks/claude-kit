@@ -85,7 +85,7 @@ fn real_path(path: &LocalPath) -> LocalPath {
 }
 
 /// Why a file has no text.
-enum Lacking {
+pub(crate) enum Lacking {
     Missing,
     Fault(String),
 }
@@ -114,9 +114,7 @@ impl Reader<'_> {
             Err(why) => return vec![Row::note(format!("q lines: {why}"))],
         };
         if self.asked.clean_room {
-            let roots = [code_root(self.ctx, &self.ctx.cwd, None), code_root(self.ctx, &dirname(local.as_str()), None)];
-            let refusal = Room::open(self.ctx, &roots.each_ref().map(String::as_str)).map_or_else(Some, |room| room.refuse(&[local.to_string()]));
-            if let Some(refusal) = refusal {
+            if let Some(refusal) = refused_by_room(self.ctx, &local) {
                 return vec![refusal];
             }
         }
@@ -133,7 +131,13 @@ impl Reader<'_> {
     }
 }
 
-fn from_disk(path: &LocalPath) -> Result<Vec<u8>, Lacking> {
+/// The refusal of a file closed to a clean-room agent, by the caller's project or the file's own.
+pub(crate) fn refused_by_room(ctx: &Rc<Ctx>, local: &LocalPath) -> Option<Row> {
+    let roots = [code_root(ctx, &ctx.cwd, None), code_root(ctx, &dirname(local.as_str()), None)];
+    Room::open(ctx, &roots.each_ref().map(String::as_str)).map_or_else(Some, |room| room.refuse(&[local.to_string()]))
+}
+
+pub(crate) fn from_disk(path: &LocalPath) -> Result<Vec<u8>, Lacking> {
     let meta = path.metadata().ok().filter(std::fs::Metadata::is_file).ok_or(Lacking::Missing)?;
     if meta.len() > MAX_FILE_BYTES {
         return Err(Lacking::Fault(format!("{path}: over {} MB; read it with the Read tool by offset", MAX_FILE_BYTES / BYTES_PER_MB)));

@@ -37,6 +37,7 @@ pub mod scan_dir;
 pub mod show;
 pub mod target;
 pub mod text;
+pub mod value;
 pub mod verbs;
 pub mod work;
 

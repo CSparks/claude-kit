@@ -25,6 +25,7 @@ const VERBS: &[Verb] = &[
     ("governing", &[], &[]),
     ("doc-trail", &[], &[]),
     ("lines", &["--count", "-c"], &["--limit", "--range"]),
+    ("value", &[], &["--limit"]),
     ("gates", &[], &["--check", "--check-text"]),
 ];
 

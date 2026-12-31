@@ -11,9 +11,9 @@ use crate::addresses::{fetches, is_remote, may_be_a_file, REMOTE};
 use crate::readings::Readings;
 
 /// The verbs that answer from files and take the switch.
-const SWITCHED: &[&str] = &["code", "sym", "file", "lines"];
-/// The verbs whose answers quote files and take no switch.
-const UNSWITCHABLE: &[&str] = &["fts", "similar"];
+const SWITCHED: &[&str] = &["code", "sym", "file", "lines", "value"];
+/// The verbs whose answers quote files and take no switch; the records of a transcript hold what its tools read.
+const UNSWITCHABLE: &[&str] = &["fts", "similar", "records"];
 const SWITCH: &str = "--clean-room";
 const SHELLS: &[&str] = &["bash", "sh", "powershell", "pwsh", "cmd"];
 const INLINE: &[&str] = &["-c", "-command", "/c", "-lc"];

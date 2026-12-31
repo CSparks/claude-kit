@@ -240,6 +240,11 @@ mod tests {
             assert!(!project.is_read(file), "{file}");
         }
         assert!(project.is_read("open/a.rs") && project.is_read("keys/plain/a.rs"));
+        for (folder, is_open) in [("open", true), ("closed folder", false), ("other", false)] {
+            project.0.write(&format!("shop/{folder}/a.json"), "{\"on\":\"a_value\"}");
+            let told = project.told(&["value", &format!("{folder}/a.json"), "on"]);
+            assert_eq!((told.contains("a_value"), told.contains("clean room: refused")), (is_open, !is_open), "{folder}: {told}");
+        }
     }
 
     #[test]

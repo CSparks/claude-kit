@@ -68,11 +68,13 @@ fn an_unswitched_search_is_refused_and_a_switched_one_passes() {
         "bash -c \"q code voice\"",
         "q code -- --clean-room",
         "q fts voice",
+        "q value src/open.json voice",
+        "q records | wc -l",
         "code-graph --query surface src",
     ] {
         assert!(project.shell(command), "{command}");
     }
-    for command in ["q code voice --clean-room", "q code \"a|b\" --regex --clean-room | wc -l", "q show KIT-T1", "cargo check"] {
+    for command in ["q code voice --clean-room", "q code \"a|b\" --regex --clean-room | wc -l", "q value src/open.json voice --clean-room", "q show KIT-T1", "cargo check"] {
         assert!(!project.shell(command), "{command}");
     }
 }
