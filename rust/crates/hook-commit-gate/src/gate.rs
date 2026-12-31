@@ -54,7 +54,7 @@ pub fn more(count: usize) -> Option<String> {
 }
 
 const TEMP_MAKER: &str = "mktemp";
-const TEMP_REPO_WAY: &str = "\nA commit in a folder the same command makes is judged in the folder the command starts in, where it would land if a step before it failed. For a repository in a temp folder, join every step up to the last commit with &&:\n  d=$(mktemp -d) && cd \"$d\" && git init -q && ... && git commit ...\nor make the folder in one call, then `git -C <its full path> commit` in the next, the path written out.\n";
+const TEMP_REPO_WAY: &str = "\nA commit in a folder the same command makes is judged in the folder the command starts in, however its steps are joined. Make a throwaway repository inside a test or a script file, or make its folder in one call and commit in a call of its own: `git -C <its full path> commit`, the path written out.\n";
 const UNTOLD: &str = "\nWhich files this commit takes cannot be told from the command, so it was judged by every changed file here. Name them after `--`.\n";
 const TREE_ADD_WARNING: &str = "\n⚠ tree-wide `git add` in the shared workflow-data repo (claude-kit-data).\n\n  -A / . stage the WHOLE repo regardless of cwd, so this sweeps every other\n  project's subtree — including a live session's half-written edits — into your commit.\n\n  Add by explicit pathspec instead:\n    git -C <data-repo> add -- projects/<name>\n";
 

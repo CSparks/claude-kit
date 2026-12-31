@@ -100,21 +100,27 @@ fn a_commit_in_a_folder_written_out_is_judged_by_that_folders_own_repo() {
         assert_eq!(judged(&repo, &command), "", "{command}");
     }
     let refused = judged(&repo, "T=$(mktemp -d); cd \"$T\" && git init -q && git commit -m seed");
-    assert!(refused.contains("BLOCKED") && refused.contains("git -C <its full path> commit") && refused.contains("d=$(mktemp -d) && cd"), "{refused}");
+    assert!(refused.contains("BLOCKED") && refused.contains("git -C <its full path> commit") && refused.contains("inside a test or a script file"), "{refused}");
     assert!(!judged(&repo, "git commit -m seed").contains("full path"));
 }
 
-/// A repo whose index moves a submodule pointer no message below names.
+/// The text of a line does not tell which repo a commit behind a folder it makes lands in. The index moves a submodule
+/// pointer no message below names.
 #[test]
-fn a_commit_in_a_repo_the_line_has_just_made_is_not_judged_by_the_pointer_of_the_one_it_started_in() {
+fn a_commit_in_a_repo_the_line_makes_is_judged_in_the_one_it_started_in() {
     let repo = with_rust_folder();
     let pointer = format!("160000,{},sub", kit_base::exec::git(&["rev-parse", "HEAD"], &repo.root(), &repo.env).trim());
     repo.git(&["update-index", "--add", "--cacheinfo", &pointer]);
     let made = "d=$(mktemp -d) && cd \"$d\" && git init -q . && mkdir -p projects && git add -A && git -c user.name=t commit -qm s";
-    assert_eq!(judged(&repo, made), "");
     let root = repo.root().replace('\\', "/");
     for command in [
         "git commit -m s".to_string(),
+        made.to_string(),
+        format!("{made} && env -C '{root}' git commit -m t"),
+        format!("function cd {{ :; }}; {made}"),
+        format!("cd ( ) {{ :; }}; {made}"),
+        format!("{made} && c\\d '{root}' && git commit -m t"),
+        format!("{made} && 'c'd '{root}' && git \"com\"mit -m t"),
         made.replacen(" && cd", "; cd", 1),
         made.replace(" && git -c", "; git -c"),
         format!("{made}; git commit -m t"),
