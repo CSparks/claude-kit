@@ -7,7 +7,7 @@ use kit_base::jstext;
 use kit_broker::build_wrap::shimmed_command;
 use kit_store::dispatch::gate_jobs::read_ladder;
 use kit_store::questions::agent_format::MODEL_UNKNOWN;
-use kit_store::tickets::model_tag::{latest_assistant_model, model_display, strip_model_tag, Definitions};
+use kit_store::tickets::model_tag::{is_known_model, latest_assistant_model, model_display, strip_model_tag, Definitions, Ladder};
 use kit_store::tool_writes::writer_id;
 use serde_json::Value;
 
@@ -54,6 +54,24 @@ fn owner_tag(call: &Call) -> String {
     model
 }
 
+/// `description` with the label of the model shown as `display`, "" for an unknown one. An answer may be asked for with the
+/// model known and judged again with it unknown, or the other way round, so what either gives comes out of both unchanged:
+/// the unknown model rewrites no label, and its own label stands once it is there.
+fn labelled(description: &str, display: &str, ladder: Option<&Ladder>) -> String {
+    let inner = description.strip_prefix('[').and_then(|rest| rest.split_once(']')).map(|(inner, _)| inner);
+    let names_a_model = inner.is_some_and(|inner| is_known_model(inner, ladder));
+    if description.starts_with(MODEL_UNKNOWN) || (display.is_empty() && names_a_model) {
+        return description.to_string();
+    }
+    if display.is_empty() {
+        return format!("{MODEL_UNKNOWN} {description}");
+    }
+    let tag = format!("[{display}]");
+    // The tag it would add is taken off first: a call sent again with the label must come out the same.
+    let bare = description.strip_prefix(tag.as_str()).map_or(description, jstext::trim);
+    format!("{tag} {}", strip_model_tag(bare, ladder))
+}
+
 impl Check for RowTag {
     fn name(&self) -> &'static str {
         "row-tag"
@@ -77,10 +95,7 @@ impl Check for RowTag {
         }
         let ladder = read_ladder(&Definitions { env: &call.env, kit_root: &call.kit_root }).ok();
         let display = model_display(&owner_tag(call), ladder.as_ref());
-        let tag = if display.is_empty() { MODEL_UNKNOWN.to_string() } else { format!("[{display}]") };
-        // The tag it would add is taken off first: a call sent again with the label must come out the same.
-        let bare = description.strip_prefix(tag.as_str()).map_or(description.as_str(), jstext::trim);
-        let label = format!("{tag} {}", strip_model_tag(bare, ladder.as_ref()));
+        let label = labelled(&description, &display, ladder.as_ref());
         let wrapped = (tool != "Monitor")
             .then(|| {
                 let writer = writer_id(call.payload.session_id(), &call.agent());

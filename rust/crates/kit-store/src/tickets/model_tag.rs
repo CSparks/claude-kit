@@ -17,6 +17,9 @@ use crate::frameworks::turn_writes::superproject;
 pub use super::dispatch_ladder::Ladder;
 
 const TRANSCRIPT_TAIL_BYTES: u64 = 256 * 1024;
+/// How far back a turn is looked for, each look this many times longer than the one before.
+const TRANSCRIPT_REACH_BYTES: u64 = 16 * 1024 * 1024;
+const REACH_GROWTH: u64 = 4;
 const DEFINITION_HEAD_UNITS: usize = 4 * 1024;
 const TAG_LABEL_MAX: usize = 40;
 const HARNESS_FAMILIES: &[&str] = &["opus", "sonnet", "haiku", "fable"];
@@ -244,29 +247,36 @@ impl Definitions<'_> {
     }
 }
 
-/// The model of the latest assistant turn of a transcript, "" when indeterminate.
+/// The model of the last assistant row in `rows`, which may open in the middle of one.
+fn last_model(rows: &str) -> Option<String> {
+    let turns = rows.split('\n').rev().filter(|line| line.contains("\"assistant\"")).filter_map(|line| serde_json::from_str::<Value>(jstext::trim(line)).ok());
+    turns.filter(|row| row.get("type").and_then(Value::as_str) == Some("assistant")).find_map(|row| {
+        let model = row.get("message")?.get("model")?.as_str()?;
+        (!model.is_empty() && !model.starts_with('<')).then(|| model.to_string())
+    })
+}
+
+/// The model of the latest assistant turn of a transcript, "" when indeterminate. The harness writes a turn only once its
+/// first call is answered, so the last one written can stand behind a tool result of megabytes: the look goes further
+/// back until it finds one.
 pub fn latest_assistant_model(transcript: &str) -> String {
-    let tail = || -> std::io::Result<Vec<u8>> {
+    let look = || -> std::io::Result<Option<String>> {
         let mut file = local_files::open(transcript)?;
         let size = file.metadata()?.len();
-        file.seek(SeekFrom::Start(size.saturating_sub(TRANSCRIPT_TAIL_BYTES)))?;
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
-        Ok(bytes)
+        let mut reach = TRANSCRIPT_TAIL_BYTES;
+        loop {
+            file.seek(SeekFrom::Start(size.saturating_sub(reach)))?;
+            let mut bytes = Vec::new();
+            file.by_ref().take(reach).read_to_end(&mut bytes)?;
+            let found = last_model(&String::from_utf8_lossy(&bytes));
+            if found.is_some() || reach >= size.min(TRANSCRIPT_REACH_BYTES) {
+                return Ok(found);
+            }
+            reach *= REACH_GROWTH;
+        }
     };
     if transcript.is_empty() {
         return String::new();
     }
-    let Ok(bytes) = tail() else { return String::new() };
-    for line in String::from_utf8_lossy(&bytes).split('\n').rev() {
-        let Ok(row) = serde_json::from_str::<Value>(jstext::trim(line)) else { continue };
-        if row.get("type").and_then(Value::as_str) != Some("assistant") {
-            continue;
-        }
-        let model = row.get("message").and_then(|m| m.get("model")).and_then(Value::as_str);
-        if let Some(model) = model.filter(|m| !m.is_empty() && !m.starts_with('<')) {
-            return model.to_string();
-        }
-    }
-    String::new()
+    look().ok().flatten().unwrap_or_default()
 }

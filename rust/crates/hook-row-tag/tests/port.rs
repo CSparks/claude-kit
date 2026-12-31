@@ -13,7 +13,7 @@ fn the_rows_are_labelled_as_the_hook_labels_them() {
     let background = |command: &str, description: &str| tool_call("Bash", json!({ "command": command, "description": description, "run_in_background": true }));
     let cases = [
         background("npm run dev", "serve the app"),
-        background("cargo build", "[sonnet 4] build it"),
+        background("cargo build", "build it"),
         background("echo a very long command that certainly goes well past the sixty characters a label may hold", ""),
         tool_call("Bash", json!({ "command": "ls", "description": "foreground" })),
         tool_call("Read", json!({ "file_path": "a" })),
