@@ -111,7 +111,7 @@ kit-broker/src/slots/build_slot_store.rs 7
 kit-broker/src/slots/build_write_hold.rs 1
 kit-broker/src/slots/finished_ack.rs 3
 kit-broker/src/slots/grant_turn.rs 2
-kit-broker/src/slots/slot_write.rs 4
+kit-broker/src/slots/slot_write.rs 5
 kit-broker/src/slots/submissions.rs 1
 kit-broker/src/slots/to_compile.rs 1
 kit-broker/src/slots/tree_hold.rs 1
@@ -120,7 +120,7 @@ kit-cache-watch/ 7
 kit-service-link/ 23
 kit-shell/src/judges/search_log.rs 2
 kit-status-line/ 13
-kit-store/src/checkout_holder.rs 12
+kit-store/src/checkout_holder.rs 13
 kit-store/src/folder_names.rs 2
 kit-store/src/git_state.rs 7
 kit-store/src/maintenance_log.rs 2

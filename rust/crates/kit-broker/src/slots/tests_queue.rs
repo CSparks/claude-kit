@@ -119,7 +119,8 @@ fn records_are_written_whole_and_a_deleted_one_stays_deleted() {
     write_record(&root, &path, &live).unwrap();
     assert!(rewrite_record(&root, &path, &json!({ "pid": std::process::id(), "host": hostname(), "jobs": 9 })));
     assert_eq!(live_holds(&root, NOW).unwrap()[0]["jobs"], 9);
-    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1, "nothing is left beside it");
+    let names = |dir: &str| std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect::<Vec<_>>();
+    assert_eq!((names(&root), names(&dir.path("writing"))), (vec!["slot-1".to_string(), "writing".to_string()], vec![]), "nothing half written is left, nor was it in the slot folder itself");
     assert!(discard(&path) && discard(&path));
 }
 

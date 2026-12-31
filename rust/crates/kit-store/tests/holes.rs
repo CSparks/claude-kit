@@ -249,6 +249,19 @@ fn only_a_real_limit_notice_at_the_end_kills_an_agent() {
     assert_eq!(verdict("another", &[&other_error]), None);
 }
 
+/// The registry lies in the Claude home, where a new file is slow to make: its writes leave nothing beside it.
+#[test]
+fn the_registry_writes_nothing_beside_itself() {
+    let dir = Fixture::new("own-files");
+    let holders = Holders { dir: dir.path("home/holders") };
+    holders.beat(&Beat { tree: "D:/one", session: "s", agent: "agent-aaaaaaaa", now_ms: 1, ..Beat::default() });
+    holders.claim_file(&Claim { tree: "D:/one", session: "s", agent: "agent-aaaaaaaa", rel: "f", now_ms: 1, ..Claim::default() });
+    let beside: Vec<_> = std::fs::read_dir(dir.path("home")).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+    assert_eq!(beside, ["holders"]);
+    assert!(walk(&dir.path("home/holders")).iter().all(|file| !file.ends_with(".tmp")));
+    assert_eq!(holders.agent_entries("agent-aa").len(), 2, "its own files are no entries");
+}
+
 #[test]
 fn a_release_stays_in_its_checkouts() {
     let dir = Fixture::new("release");

@@ -199,7 +199,7 @@ pub(crate) fn refusal(file: &LocalPath, input: &Map<String, Value>, later: impl 
     let mut places = Vec::new();
     for item in gone {
         // Declared elsewhere in the crate: it moved.
-        if others.iter().any(|(_, text)| declared(text).iter().any(|other| other.name == item.name)) {
+        if others.iter().any(|(_, text)| text.contains(&item.name) && declared(text).iter().any(|other| other.name == item.name)) {
             continue;
         }
         let redefined = item.function && std::iter::once(&next).chain(others.iter().map(|(_, text)| text)).any(|text| defines_fn(text, &item.name));

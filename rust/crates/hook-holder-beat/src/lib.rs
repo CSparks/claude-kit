@@ -330,7 +330,7 @@ impl<'a> Edit<'a> {
             unmark_admitted(&self.file, writer, self.at());
             return Ok(late);
         }
-        self.claim(writer);
+        self.call.env.timed("beat.admit.claim", || self.claim(writer));
         Ok(None)
     }
 
@@ -397,8 +397,10 @@ impl<'a> Edit<'a> {
         if is_gate_dry_run(&self.call.env) {
             return Ok(None);
         }
-        mark_admitted(&self.file, writer, self.at())?;
-        self.mark_the_message(writer)?;
+        self.call.env.timed("beat.holders.mark", || {
+            mark_admitted(&self.file, writer, self.at())?;
+            self.mark_the_message(writer)
+        })?;
         let hold = self.holding()?;
         if hold.is_some() {
             self.unmark_waiting(writer);

@@ -35,9 +35,15 @@ pub fn discard(path: &str) -> bool {
     .is_ok()
 }
 
-/// Puts `record` at `path`; `dir` is the slot folder, where the half-written file stands meanwhile.
+/// The folder of the slot folder where half-written files stand. A new file in the slot folder itself takes several times
+/// as long, that near to the Claude home (KIT-T2599).
+const WRITING: &str = "writing";
+
+/// Puts `record` at `path`, under the slot folder `dir`.
 pub fn write_record(dir: &str, path: &str, record: &Value) -> io::Result<()> {
-    let beside = jspath::join(Style::native(), &[dir, &format!("tmp-{}-{}", std::process::id(), jspath::basename(Style::native(), path))]);
+    let writing = jspath::join(Style::native(), &[dir, WRITING]);
+    let beside = jspath::join(Style::native(), &[&writing, &format!("tmp-{}-{}", std::process::id(), jspath::basename(Style::native(), path))]);
+    std::fs::create_dir_all(&writing)?;
     std::fs::write(&beside, jstext::to_json(record))?;
     tried(|| std::fs::rename(&beside, path)).inspect_err(|_| {
         discard(&beside);

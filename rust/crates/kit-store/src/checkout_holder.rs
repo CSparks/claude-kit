@@ -25,6 +25,9 @@ const AGENT_CLAIM_WINDOW_MS: i64 = 2 * 60 * 60 * 1000;
 const MAX_CLAIMS: usize = 500;
 const MIN_AGENT_PREFIX: usize = 8;
 const CLAIMS_DIR: &str = "_claims";
+const WRITES_DIR: &str = "_writes";
+/// The folders of the registry that are no checkout's.
+const OTHER_DIRS: [&str; 2] = [CLAIMS_DIR, WRITES_DIR];
 /// How long a claim waits for its turn, which one rewrite of a small file holds.
 const TURN_WAIT: Duration = Duration::from_secs(1);
 const TURN_RETRY: Duration = Duration::from_millis(1);
@@ -221,14 +224,21 @@ impl Holders {
         join(&[&self.tree_dir(tree), &file_name(session)])
     }
 
-    /// Written whole beside the registry and moved over the old file: two writers of one entry never mix their bytes,
-    /// and no reader meets half of one. The temporary file stays outside the folders the readers list.
+    /// The folder of the registry for its own files, which no reader lists. Beside the registry they would lie in the
+    /// Claude home itself, where a new file takes about 16 ms and here one (KIT-T2599).
+    fn own_file(&self, name: &str) -> std::io::Result<String> {
+        let dir = join(&[&self.dir, WRITES_DIR]);
+        fs::create_dir_all(&dir)?;
+        Ok(join(&[&dir, name]))
+    }
+
+    /// Written whole in a file of its own and moved over the old one: two writers of one entry never mix their bytes,
+    /// and no reader meets half of one.
     fn write_entry(&self, file: &str, entry: Entry) -> std::io::Result<()> {
         static WRITES: AtomicU64 = AtomicU64::new(0);
         fs::create_dir_all(jspath::dirname(Style::native(), file))?;
         let text = jstext::to_json(&Value::Object(entry));
-        let registry = self.dir.trim_end_matches(['/', '\\']);
-        let temp = format!("{registry}.{}-{}.tmp", std::process::id(), WRITES.fetch_add(1, Ordering::Relaxed));
+        let temp = self.own_file(&format!("{}-{}.tmp", std::process::id(), WRITES.fetch_add(1, Ordering::Relaxed)))?;
         fs::write(&temp, &text)?;
         fs::rename(&temp, file).or_else(|_| {
             // A file another program holds open cannot be replaced; it is still written.
@@ -241,7 +251,7 @@ impl Holders {
     /// go of the file gives the turn back, as the end of its program does. `None` when it could not be had in time; the
     /// record is then rewritten without it.
     fn claim_turn(&self) -> Option<File> {
-        let turn = File::create(format!("{}.turn", self.dir.trim_end_matches(['/', '\\']))).ok()?;
+        let turn = File::create(self.own_file("claims.turn").ok()?).ok()?;
         let end = Instant::now() + TURN_WAIT;
         while let Err(TryLockError::WouldBlock) = turn.try_lock() {
             if Instant::now() >= end {
@@ -396,7 +406,7 @@ impl Holders {
             written.is_some_and(|age| age.as_millis() >= PRUNE_AFTER_MS as u128)
         };
         let own_claim = format!(".{}", file_name(agent));
-        for dir in names_in(&self.dir).folders.iter().filter(|d| *d != CLAIMS_DIR) {
+        for dir in names_in(&self.dir).folders.iter().filter(|d| !OTHER_DIRS.contains(&d.as_str())) {
             let dir = join(&[&self.dir, dir]);
             for file in names_in(&dir).others.iter().map(|name| join(&[&dir, name])).filter(|file| !long_silent(file)) {
                 // One that cannot be removed lapses on its own.
@@ -452,7 +462,7 @@ impl Holders {
             });
         };
         let mut walk = || -> std::io::Result<()> {
-            for dir in list(&self.dir)?.into_iter().filter(|d| d != CLAIMS_DIR) {
+            for dir in list(&self.dir)?.into_iter().filter(|d| !OTHER_DIRS.contains(&d.as_str())) {
                 scan(join(&[&self.dir, &dir]), "hold");
             }
             for dir in list(&self.claims_root())? {
