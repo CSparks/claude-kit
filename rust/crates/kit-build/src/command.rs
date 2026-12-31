@@ -51,7 +51,7 @@ impl Judged {
     }
 }
 
-fn subcommand(args: &[String]) -> &str {
+pub(crate) fn subcommand(args: &[String]) -> &str {
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         if VALUE_FLAGS.contains(&arg.as_str()) {

@@ -34,6 +34,7 @@ pub fn profile_folder(args: &[String], target_dir: &str, cwd: &str) -> String {
     };
     let profile = match value("--profile").unwrap_or("") {
         _ if own.contains(&"--release") || own.contains(&"-r") => "release",
+        "" if matches!(crate::command::subcommand(args), "bench" | "install") && !own.contains(&"--debug") => "release",
         "" | "dev" | "test" => "debug",
         "bench" => "release",
         named => named,
@@ -183,6 +184,15 @@ impl<'a> Storage<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_commands_check_their_actual_profile() {
+        for (line, profile) in [("bench", "release"), ("bench --profile dev", "debug"), ("install", "release"),
+            ("install --debug", "debug"), ("build", "debug"), ("+nightly bench --profile fast", "fast")] {
+            let args = line.split_whitespace().map(str::to_string).collect::<Vec<_>>();
+            assert_eq!(Path::new(&profile_folder(&args, "out", ".")).file_name().unwrap(), profile, "{line}");
+        }
+    }
 
     #[test]
     fn a_running_build_starts_a_clearing_before_the_floor() {
