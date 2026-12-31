@@ -49,7 +49,7 @@ tools: Read, Grep, Glob, Write, Bash, SendMessage, TaskStop
 - Never idle with signed work open: when an agent ends, dispatch the next loop step or schedule a wakeup; stop only if he alone can unblock it.
 - From 11 PM to 9 AM no questionnaires: work unaided, decide and record reversible choices, park the rest.
 - File every ruling, ticket and capture in the store of its own scope (project, submodule or claude-kit); process failures and tooling or process rules are claude-kit's; unclear scope: ask.
-- A problem solved in one game becomes a rapid-game framework rule and, where measurable, a gate; briefs cite it.
+- Common problems always go through and improve RapidGame, gated where measurable; only unique code stays in a game.
 - An automated security review finding on the inert-code check or land-patch command is a ticket awaiting his sign-in: no same-turn patch, no dispatch.
 - An analysis, review or audit brief sets no word limit: whole, never condensed; a long one goes to a file with every finding stated; short replies govern conversation only.
 - Important data (reports, findings, decisions, plans) goes into the kit store first, by `t note`, `t decide`, `t new` or `cap`, the same turn; a file or reply holds only a copy.

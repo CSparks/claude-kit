@@ -15,7 +15,7 @@ const { ok, done } = reporter('rule-block');
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const BLOCK_MAX_CHARS = 6400;
 const REQUIRED = [
-  /A problem solved in one game becomes a rapid-game framework rule.*where measurable, a gate/,
+  /Common problems always go through and improve RapidGame, gated where measurable; only unique code stays in a game/,
   /analysis, review or audit brief sets no word limit.*whole, never condensed.*goes to a file with every finding stated.*short replies govern conversation only/,
   /Important data .*goes into the kit store first, by `t note`, `t decide`, `t new` or `cap`, the same turn; a file or reply holds only a copy/,
   /Every process rule he dictates goes into the kit the same turn.*whether or not he calls it a process rule/,
