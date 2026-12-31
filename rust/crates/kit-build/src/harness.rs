@@ -77,10 +77,15 @@ pub fn limit(build: &Build, args: &mut [String], cores: i64) {
 
 fn clamp(rest: &mut [String], cores: i64) {
     let mut split = false;
+    let mut reported = false;
     for arg in rest.iter_mut().take_while(|s| *s != "--") {
         let value = if split { Some(arg.as_str()) } else { arg.strip_prefix("--test-threads=") };
         if let Some(value) = value {
             if value.parse::<u64>().is_ok_and(|n| n > cores as u64) {
+                if !reported {
+                    eprintln!("[build-budget] test threads reduced from {value} to {cores} to fit the grant");
+                    reported = true;
+                }
                 *arg = if split { cores.to_string() } else { format!("{FLAG}={cores}") };
             }
         }

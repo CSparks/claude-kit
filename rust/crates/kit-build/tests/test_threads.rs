@@ -27,6 +27,9 @@ fn grant_bounds_libtest_but_preserves_custom_harness_arguments() {
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let notices = stderr.matches("test threads reduced from 32 to 2").count();
+        assert_eq!(notices, usize::from(flag != expected), "{name}: {stderr}");
         assert!(
             out.status.success() && stdout.contains(&format!("args: --nocapture {expected}")),
             "{name}: {stdout} {}",
