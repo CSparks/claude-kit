@@ -14,6 +14,7 @@ mod blocks_hit_check;
 mod capability_stale_notice;
 mod check_fault_notice;
 mod design_rulings_notice;
+mod framework_map_notice;
 mod gates_off_notice;
 mod habit_reminder_notice;
 mod quiet_agent;
@@ -32,6 +33,7 @@ pub const CHECKS: &[&dyn Check] = &[
     &blocks_hit_check::BlocksHitCheck,
     &gates_off_notice::GatesOffNotice,
     &design_rulings_notice::DesignRulingsNotice,
+    &framework_map_notice::FrameworkMapNotice,
     &quiet_agent::QuietAgentNotice,
     &accidental_stop::AccidentalStop,
 ];

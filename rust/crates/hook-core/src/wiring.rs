@@ -118,6 +118,9 @@ const RUST_ONLY: &[(Event, &str, &str)] = &[
     (Event::SessionStart, ANY, "gates-off-notice"),
     (Event::PostToolUse, ANY, "design-rulings-notice"),
     (Event::UserPromptSubmit, ANY, "design-rulings-notice"),
+    (Event::PreToolUse, AGENTS, "framework-map-notice"),
+    (Event::PostToolUse, ANY, "framework-map-notice"),
+    (Event::UserPromptSubmit, ANY, "framework-map-notice"),
     (Event::PostToolUse, ANY, "quiet-agent-notice"),
     (Event::PostToolUse, ANY, "kept-message"),
     (Event::SubagentStop, ANY, "kept-message"),
@@ -225,7 +228,7 @@ mod tests {
         assert_eq!(names(Event::PreToolUse, "WorkflowX"), [""; 0]);
         assert_eq!(
             names(Event::PostToolUse, "mcp__plugin_context7__query-docs"),
-            ["broken-crate-notice", "context7-ledger", "gates-off-notice", "design-rulings-notice", "quiet-agent-notice", "kept-message"]
+            ["broken-crate-notice", "context7-ledger", "gates-off-notice", "design-rulings-notice", "framework-map-notice", "quiet-agent-notice", "kept-message"]
         );
         assert_eq!(names(Event::SubagentStart, ""), ["subagent-gate-guide"]);
     }

@@ -2,6 +2,7 @@
 //! the bill-of-work rule, the retrieval ritual and the machine-level warnings.
 
 use hook_reply_rules::question_audits::misses_since;
+use hook_session_rules::framework_map::start_lines;
 use kit_base::identity::resolve_user;
 use kit_base::paths::project_name;
 use kit_broker::build_wrap::shimmed_command;
@@ -65,6 +66,11 @@ pub fn header(ctx: &mut Ctx) {
     ctx.out.push("=== PROJECT ORIENTATION (on-disk record — trust over any summary or your memory) ===".into());
     ctx.out.push(format!("Repo: {}", ctx.root));
     ctx.out.push(String::new());
+    let framework = start_lines(&ctx.root, &ctx.call.kit_root);
+    if !framework.is_empty() {
+        ctx.out.extend(framework);
+        ctx.out.push(String::new());
+    }
     ctx.out.push(BILL_HEADER.into());
     ctx.out.extend(bill_of_work_lines());
     ctx.out.push(String::new());

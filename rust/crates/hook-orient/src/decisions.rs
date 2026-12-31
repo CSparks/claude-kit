@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use hook_file_rules::doc_tree::{adopted_doc_tree, trunk_map};
 use kit_base::jspath::{self, Style};
 use kit_store::cache::Front;
-use kit_store::frameworks::frameworks::framework_section;
 
 use crate::decision_facts::{decisions, replacements, title};
 use crate::records::first_existing;
@@ -22,10 +21,6 @@ fn join(parts: &[&str]) -> String {
 }
 
 pub fn identity(ctx: &mut Ctx) {
-    let section = framework_section(&ctx.root, &join(&[&ctx.call.kit_root, "frameworks"]));
-    if !section.is_empty() {
-        ctx.out.push(section);
-    }
     crate::promotion::section(ctx);
     if adopted_doc_tree(&ctx.root) {
         ctx.out.push("--- DOC TREE (navigate trunk → branch before searching; full index docs/TREE.md) ---".into());

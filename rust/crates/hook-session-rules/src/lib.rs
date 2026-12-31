@@ -3,6 +3,7 @@
 
 pub mod blocks_hit;
 pub mod framework_drift;
+pub mod framework_map;
 pub mod framework_pin;
 pub mod git_answer;
 pub mod handback;
