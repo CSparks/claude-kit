@@ -2,7 +2,7 @@
 id: KIT-T2386
 title: hook handback-directive in excess on UserPromptSubmit (time): at least 5 runs in 5 minutes, and half of all, passed the time budget
 type: bug
-status: todo
+status: review
 priority: high
 milestone:
 labels: [kit-bug]
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-26T04:14:54Z
-updated: 2026-12-26T04:14:54Z
+updated: 2026-12-31T18:41:12Z
 ---
 
 ## Description
@@ -74,6 +74,10 @@ Live on a928e9a2, 2026-12-29 01:39Z to about 01:47Z (CPU 44-60): design-rulings-
 
 2026-12-29: ba82c1c9 searches only the appended lines of a transcript, which was the slow tail (handbacks.seen p90 444 ms). Covered by design, not yet measured on a published runtime.
 
+2026-12-30 02:46: reported again from the marblequest session, while three Rust builds, a game measurement and another session's audio tests used all 16 cores. A time taken under that load is not a result: time it again on a quiet machine before changing anything. The two Rust port agents (KIT-T2574) are in the hook service now.
+
+Measured 2026-12-31 from the service times, machine loaded: over budget in 66 of 285 runs on the last day (203 of 244 the day before). Slow roster parts start no program and write no verdict; they come with an agent in flight for over 30 minutes. Cause of the largest avoidable part: any.walk indexed every transcript of the machine again at each event although the folder listings were cached. Fixed in 95eb9f21: each session folder keeps its index until its names change (kit-store/src/agent_files.rs), and the roster reconcile reads the model table only when it writes a verdict. Debug build under load, same data: walk 24 to 32 ms before, 3.6 ms after. The first walk of a service process still costs about 27 ms. Not explained: about 10 to 20 ms of the slow live roster parts, which the probe did not reproduce; handbacks (reads, seen, run records) is unchanged. The live effect is not measured: not published. Tests: agent_files, subagent_transcript, agent_context 5 passed; hook-handback-directive parity 4, read_ahead 3.
+
 ## The programs are named, and the cause is removed
 
 Live record of 2026-12-28 00:51:13Z, the first slow prompt with names (runtime 9b80a318): five of its seven programs were `git rev-parse --show-superproject-working-tree`, 117 to 495 ms each, one after another; the other two were the landed-commit questions of another check. The successor check's stop at 00:51:26Z started the same git over and over.
@@ -131,3 +135,6 @@ b6d5db61: the handback pass is grouped by agent and asks liveness lazily. Releas
 - [2026-12-29 01:56] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session bd9db1e2-13d0-4110-b876-1b6283c30293, main thread, no tool. Every hook's times: hook-service --times
 - [2026-12-29 02:41] (landed) 49e7ddec The roster checks stop redoing three costs on every run (implements KIT-T2386, KIT-T2411)
 - [2026-12-29 05:18] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session bd9db1e2-13d0-4110-b876-1b6283c30293, main thread, no tool. Every hook's times: hook-service --times 
+- [2026-12-30 08:46] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session d8e82047-c590-46e1-aa04-62e18daf138f, main thread, no tool. Every hook's times: hook-service --times
+- [2026-12-31 18:40] (landed) 95eb9f21 The prompt hook finds an agent's transcript without indexing every transcript anew (implements KIT-T2386)
+- [2026-12-31 18:41] (status) todo → review
