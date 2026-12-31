@@ -46,6 +46,7 @@ This run applies KIT-D252: a check only. No job, alias or price rule changes (KI
 - targeted-change: table haiku, assessed sonnet on 38 of 38 dispatches, no haiku landing in the ledger. The difficulty assessment picks the model of each dispatch (KIT-D170), so these already run on sonnet. Relabelling the row would save nothing, and the evidence still has haiku able to do such a change. The row rests on Chris's 2026-10-10 ruling.
 - build: the refresh flags 6 opus landings on the sonnet row. Opus is that row's fallback. The ledger counts alone give no reason to move the row.
 - fix: the ledger also holds 11 haiku landings. It does not record how hard those were against the sonnet ones, so they are not evidence for moving the row.
+- Ledger since 2026-12-26: new are the `build` flag, `fix` sonnet landings from 26 to 32, `plan` from 1 to 2 and `deep` from 0 to 1. The 11 haiku landings on `fix` are not new.
 
 ## Aliases
 `opus` and `sonnet` moved to 5.6 on 2026-12-21 (KIT-D208). No newer model since. The `fable` alias stays as a label for the family; no row names it.
