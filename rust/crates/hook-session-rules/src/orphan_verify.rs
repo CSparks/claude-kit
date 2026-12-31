@@ -16,7 +16,7 @@ use kit_base::stat_cache::mtime_ms;
 use kit_base::{jsjson, jstext, Env};
 use kit_broker::lock::pid_alive;
 use kit_broker::slots::iso_time::date_parse;
-use kit_store::questions::orphan_shells::{transcript_base, Orphan, ShellCommands};
+use kit_store::questions::orphan_shells::{exited, orphan_shells, transcript_base, Orphan, OrphanQuery, ShellCommands, ORPHAN_AGE_MIN};
 use regex::Regex;
 use serde_json::Value;
 
@@ -27,7 +27,8 @@ const MIN_TOKEN_UNITS: usize = 8;
 const CALL_SLACK_MS: f64 = 60_000.0;
 const FOREGROUND_READ_MAX_BYTES: u64 = 4 << 20;
 /// A live shell is looked up among the processes again after this, as the system gives an old pid to a new process.
-const RECHECK_MS: i64 = 10 * 60 * 1000;
+const RECHECK_MS: i64 = 10 * MS_PER_MIN;
+const MS_PER_MIN: i64 = 60 * 1000;
 /// Bytes kept from before the place a file was read to. They show that it is still the same file, and hold the start of a
 /// notification that ends in what is added.
 const MARK_BYTES: usize = 1024;
@@ -273,6 +274,8 @@ enum Known {
 struct Memory {
     shells: HashMap<String, Known>,
     transcripts: HashMap<String, Calls>,
+    /// The rows the last look at a session kept, with its time.
+    listed: HashMap<String, (i64, Vec<Orphan>)>,
 }
 
 fn memory() -> MutexGuard<'static, Memory> {
@@ -299,7 +302,7 @@ fn remember_ended(file: &str) {
 
 /// The rows an earlier look showed to be still there, and those a new look has to settle: `unverified` ones the last look
 /// could not check. Reads no transcript and no process list.
-pub fn settled(list: Vec<Orphan>, now_ms: i64) -> (Vec<Orphan>, Vec<Orphan>) {
+fn settled(list: Vec<Orphan>, now_ms: i64) -> (Vec<Orphan>, Vec<Orphan>) {
     let (mut kept, mut open) = (Vec::new(), Vec::new());
     for row in list {
         let known = memory().shells.get(&row.file).cloned();
@@ -323,18 +326,38 @@ impl Drop for Look {
     }
 }
 
-/// Settles `open` on a thread of its own, one look at a time; [`settled`] has the outcome afterwards.
-pub fn look_later(open: Vec<Orphan>, project: &str, now_ms: i64, env: &Env) {
-    if open.is_empty() || LOOKING.swap(true, Ordering::AcqRel) {
+fn whose(project: &str, session: &str) -> String {
+    format!("{project}/{session}")
+}
+
+/// The never-exited shells of a session that its last look found, as they are now; empty before the first. Reads the
+/// files of those shells alone.
+pub fn listed(project: &str, session: &str, now_ms: i64) -> Vec<Orphan> {
+    let Some((at_ms, found)) = memory().listed.get(&whose(project, session)).cloned() else { return Vec::new() };
+    let since_min = (now_ms - at_ms).max(0) / MS_PER_MIN;
+    let running = found.into_iter().filter(|row| !exited(&row.file).unwrap_or(true));
+    let aged = running.map(|row| Orphan { age_min: row.age_min + since_min, unverified: false, ..row }).collect();
+    let (mut rows, open) = settled(aged, now_ms);
+    rows.extend(open.into_iter().filter(|row| row.unverified));
+    rows
+}
+
+/// Lists the shells of a session that `skip` does not name and settles each, on a thread of its own, one look at a time.
+/// [`listed`] has the outcome afterwards.
+pub fn look_for(project: &str, session: &str, now_ms: i64, env: &Env, skip: impl Fn(&str) -> bool + Send + 'static) {
+    if LOOKING.swap(true, Ordering::AcqRel) {
         return;
     }
     let look = Look;
-    let (project, env) = (project.to_string(), env.counted_apart());
+    let (project, session, env) = (project.to_string(), session.to_string(), env.counted_apart());
     // A thread that cannot start drops `look`, so the next stop tries again.
     let _ = std::thread::Builder::new().name("orphan-look".into()).spawn(move || {
         let _look = look;
+        let query = OrphanQuery { project: &project, session: Some(&session), ids: None, min_age_min: ORPHAN_AGE_MIN, commands: &HashMap::new(), now_ms, skip: &skip };
         let processes = || os_processes("", &env);
-        verify_orphans(open, &Verify { project: &project, processes: &processes, now_ms, self_pid: std::process::id(), env: &env });
+        let verify = Verify { project: &project, processes: &processes, now_ms, self_pid: std::process::id(), env: &env };
+        let found = verify_orphans(orphan_shells(&query, &env), &verify);
+        put(&mut memory().listed, &whose(&project, &session), (now_ms, found));
     });
 }
 

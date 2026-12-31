@@ -168,6 +168,19 @@ fn an_ordinary_stop_and_a_compaction_start_no_program() {
     let next = later().run(CHECK).expect("a stop");
     assert!(next.notes.contains("bshell2") && !next.notes.contains("bshell1"), "{next:?}");
     later().assert_within(CHECK, CHECK.budget()).expect("a stop with an old shell and a dead citation");
+    looked();
+
+    // A shell that ended since the last look is not named, whatever that look found.
+    side.write(&format!("tasks/{project}/cost/tasks/bshell2.output"), "running\n[exited with code 0]\n");
+    assert!(!later().run(CHECK).expect("a stop").notes.contains("bshell2"));
+    looked();
+
+    // The files of a session's old shells are opened beside the stop, never on its way.
+    for at in 0..400 {
+        side.write(&format!("tasks/{project}/cost/tasks/bold{at:04}.output"), "[exited with code 0]\n");
+    }
+    later().assert_within(CHECK, CHECK.budget()).expect("a stop of a session with many old shells");
+    looked();
 
     // A cited file that goes while the anchor stays is named at the next stop.
     side.write("repo/docs/here.md", "x");

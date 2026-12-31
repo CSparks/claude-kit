@@ -1,24 +1,21 @@
 //! The Stop half of flush: warnings that only reach the transcript, then the once-only blocks in one message.
 
-use std::collections::HashMap;
-
 use hook_core::{Answer, Call};
 use hook_reply_rules::landed_commits::TURN_SKEW_MS;
 use hook_reply_rules::stop::{digest, field, or_empty, set, turn_store};
 use hook_reply_rules::turn_transcript::{turn_start_of, Turn};
-use hook_session_rules::orphan_verify::{look_later, settled};
+use hook_session_rules::orphan_verify::{listed, look_for};
 use kit_base::jstext;
 use kit_store::block_triage::triage_footer;
 use kit_store::cache::{project_documents, project_items, say_once, Query, Unavailable};
 use kit_store::exclusions::{exclude_footer, path_excluded};
-use kit_store::questions::orphan_shells::{nag_text, orphan_shells, project_slug, OrphanQuery, ORPHAN_AGE_MIN};
+use kit_store::questions::orphan_shells::{excluded_id, nag_text, project_slug};
 use kit_store::questions::question_asks::asked_entries;
 use kit_store::questions::uat_day::{note_activity, stop_check, uat_root, UAT_CHECK};
 use kit_store::session::session_mtime_ms;
 
 use crate::{landings, rulings, wiring, Store};
 
-const ORPHAN_CHECK: &str = "orphan-shells";
 /// The statuses of a question still to be answered.
 const OPEN: &[&str] = &["open", "todo", "doing"];
 
@@ -46,19 +43,17 @@ fn open_asks(call: &Call, root: &str, session: &str) -> Result<String, Unavailab
     Ok(format!("⚠ This session asked {} question(s) that are still open:\n{lines}", open.len()))
 }
 
-/// Background shells this session started and never closed. One seen for the first time is looked into beside the stop and
-/// named at the next.
+/// Background shells this session started and never closed, as the look beside its last stop found them. This stop starts
+/// the next look: a session has an output file for every shell it ever ran, and opening them all is no stop's work.
 fn orphans(call: &Call, root: &str, session: &str) -> String {
     if session.is_empty() {
         return String::new();
     }
     let project = project_slug(root);
-    let commands = HashMap::new();
-    let skip = |id: &str| path_excluded(root, ORPHAN_CHECK, &format!("{id}.output"));
-    let query = OrphanQuery { project: &project, session: Some(session), ids: None, min_age_min: ORPHAN_AGE_MIN, commands: &commands, now_ms: call.clock.now_ms, skip: &skip };
-    let (mut list, open) = settled(orphan_shells(&query, &call.env), call.clock.now_ms);
-    list.extend(open.iter().filter(|row| row.unverified).cloned());
-    look_later(open, &project, call.clock.now_ms, &call.env);
+    let mut list = listed(&project, session, call.clock.now_ms);
+    list.retain(|row| !excluded_id(root, &row.id));
+    let whole = root.to_string();
+    look_for(&project, session, call.clock.now_ms, &call.env, move |id| excluded_id(&whole, id));
     if list.is_empty() {
         String::new()
     } else {
