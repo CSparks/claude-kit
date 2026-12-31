@@ -6,12 +6,15 @@
 use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
+use kit_base::repo_git::{place_of, run};
 use kit_base::Env;
-use kit_broker::slots::git::git;
 use regex::Regex;
 
 use crate::discover::BuildDir;
 use crate::stat::{beneath, exists, join, listed};
+
+/// A git that takes longer leaves the folder where it is.
+const GIT_LIMIT_MS: u64 = 30_000;
 
 const CARGO_ENTRIES: [&str; 5] = ["CACHEDIR.TAG", ".rustc_info.json", ".rustdoc_fingerprint.json", ".future-incompat-report.json", "doc"];
 const SOURCE_MARKERS: [&str; 3] = ["Cargo.toml", ".git", "src"];
@@ -37,11 +40,14 @@ pub fn is_outside_source(real: &str) -> bool {
 }
 
 fn tracked_reason(dir: &str, env: &Env) -> Option<String> {
-    let asked = git(&["ls-files", "--", "."], dir, env);
-    if asked.code != 0 {
-        return Some("git could not confirm it is untracked".to_string());
+    let unsure = || Some("git could not confirm it is untracked".to_string());
+    let Ok(place) = place_of(dir) else { return unsure() };
+    // The index may hold a name in another letter case than the disk.
+    let below = format!(":(icase,literal){}", place.below);
+    match run(dir, &["--no-optional-locks", "ls-files", "--", &below], None, Some(GIT_LIMIT_MS), env, &[]) {
+        Ok(ran) if ran.succeeded() => (!ran.stdout.is_empty()).then(|| "git tracks files inside it".to_string()),
+        _ => unsure(),
     }
-    (!asked.out.is_empty()).then(|| "git tracks files inside it".to_string())
 }
 
 fn search(dir: &str, mine: &[String]) -> Option<String> {

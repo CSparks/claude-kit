@@ -11,8 +11,9 @@ use crate::runner::{run_program, Ending, Program, Ran};
 
 const LIST_SEPARATOR: char = if cfg!(windows) { ';' } else { ':' };
 
-/// No bare repository is taken for the folder's own, and no program the repository's settings name runs as a hook or a monitor.
-const SETTINGS: [&str; 6] = ["-c", "safe.bareRepository=explicit", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
+/// What git is given wherever the kit reads a repository it does not know: no bare repository is taken for the folder's own, and
+/// no program the repository's settings name runs as a hook or a monitor.
+pub const SETTINGS: [&str; 6] = ["-c", "safe.bareRepository=explicit", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
 
 /// Why git is not started for a folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

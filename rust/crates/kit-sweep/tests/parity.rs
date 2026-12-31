@@ -41,7 +41,7 @@ fn a_program(path: &str) -> Child {
 }
 
 fn a_crate(world: &World, name: &str) {
-    world.write(&format!("{name}/Cargo.toml"), "[package]\n");
+    world.a_crate(name);
 }
 
 /// A project's own build folder with a thing of every kind, no two of one age.
@@ -73,18 +73,12 @@ fn an_app(world: &World) {
     world.age_folders(&world.at(&format!("{APP}/build")), 20.5);
 }
 
-/// A second build folder of a project in git, unused for `days`.
 fn a_lane(world: &World, dir: &str, days: f64) {
-    world.build_folder(dir, "debug");
-    let profile = format!("{dir}/debug");
-    world.unit(&profile, &Unit { of_crate: "old", file: "lib-old", hash: &hash(21), days, read_days: days }, &[(&format!("deps/libold-{}.rlib", hash(21)), 1700)]);
-    world.session(&profile, "old-aaaaaaaaaaaaa", days, 600);
-    world.age_folders(&world.at(dir), days);
+    world.a_lane(dir, days);
 }
 
 fn a_repository(world: &World, name: &str) {
-    a_crate(world, name);
-    assert!(start::hidden("git").args(["init", "-q"]).current_dir(world.at(name)).status().unwrap().success());
+    world.a_repository(name);
 }
 
 /// What a side did: its receipt, what is left and what it wrote down.
@@ -239,17 +233,13 @@ fn what_a_running_program_needs_stays() {
 #[test]
 fn a_moved_profile_folder_is_swept_and_no_other_link_is_followed() {
     let world = World::new("links");
-    let link = |from: &str, to: &str| {
-        let made = start::hidden("cmd").args(["/c", "mklink", "/J", from, to]).stdout(Stdio::null()).status().unwrap();
-        assert!(made.success());
-    };
     let make = |world: &World| {
         an_app(world);
         a_lane(world, "fast/far-target", 25.5);
         world.write("source/src/main.rs", "fn main() {}");
-        link(&world.at("app/target/release"), &world.at("fast/far-target/debug"));
-        link(&world.at(&format!("{APP}/deps/linked-{}", hash(9))), &world.at("source"));
-        link(&world.at(&format!("{APP}/incremental/linked-aaaaaaaaaaaaa")), &world.at("source"));
+        world.link("app/target/release", "fast/far-target/debug");
+        world.link(&format!("{APP}/deps/linked-{}", hash(9)), "source");
+        world.link(&format!("{APP}/incremental/linked-aaaaaaaaaaaaa"), "source");
         world.limits(1.0, json!({}));
     };
     // The moved folder lies outside the root that is swept: only the link leads to it.

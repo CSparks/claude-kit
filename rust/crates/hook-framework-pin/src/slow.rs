@@ -9,6 +9,7 @@ use hook_session_rules::framework_pin::state::{read_pin_state, PinState};
 use hook_session_rules::framework_pin::submodule::broker_holds;
 use kit_background_facts::Run;
 use kit_base::jspath::{self, Style};
+use kit_base::repo_git::SETTINGS;
 use kit_base::runner::{run_program, Ending, Program};
 use kit_base::Env;
 use kit_store::frameworks::frameworks::{frameworks_for, Framework};
@@ -21,8 +22,7 @@ use crate::wiring::hook_wiring_line;
 const FETCH_LIMIT_MS: u64 = 30_000;
 const FORECAST_LIMIT_MS: u64 = 20_000;
 const MERGE_CONFLICTS: i32 = 1;
-const HARDENED: [&str; 8] =
-    ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never", "-c", "core.pager=cat"];
+const OF_A_FETCH: [&str; 4] = ["-c", "protocol.ext.allow=never", "-c", "core.pager=cat"];
 /// A remote URL of the form `helper::address` makes git run a program.
 const HELPER_URL: &str = "::";
 
@@ -52,7 +52,7 @@ pub fn ref_age_ms(sub: &str, now_ms: i64) -> Option<i64> {
 /// neither git's error text nor its exit status.
 fn git(args: &[&str], cwd: &str, env: &Env, limit_ms: u64) -> (Option<i32>, String, String) {
     let env = env.git_by_folder();
-    let args = [&HARDENED[..], args].concat();
+    let args = [&SETTINGS[..], &OF_A_FETCH, args].concat();
     let ran = run_program(&Program { program: "git", args: &args, cwd, env: &env, stdin: None, limit_ms: Some(limit_ms) });
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     let (code, err) = match ran.ending {

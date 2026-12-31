@@ -11,11 +11,11 @@ use kit_store::command::{Answer, Call, FAILED};
 use serde_json::Value;
 
 use crate::discover::build_dir_at;
-use crate::guard::within;
 use crate::holds::{holds_path, read_holds};
 use crate::ledger::Ledger;
 use crate::machine::Machine;
 use crate::roots::{excluded_roots, scan_roots};
+use crate::spared::Spared;
 use crate::stat::join;
 use crate::survey::Scope;
 use crate::sweep::{sweep, Wish};
@@ -60,9 +60,11 @@ pub fn is_unattended(args: &[String]) -> bool {
 
 /// Records the folder a build wrote into; false when it is no build folder of cargo's or the kit stays out of it.
 pub fn record_build(call: &Call, target: &str) -> bool {
-    let is_ours = !excluded_roots(&call.env).iter().any(|root| within(target, root)) && build_dir_at(&call.resolve(target)).is_some_and(|build| build.cargo);
+    let target = call.resolve(target);
+    let spared = Spared::new(&excluded_roots(&call.env), Vec::new(), &call.cwd);
+    let is_ours = !spared.excludes_path(&target) && build_dir_at(&target).is_some_and(|build| build.cargo);
     if is_ours {
-        Ledger::of(&call.env).remember_folder(&call.resolve(target));
+        Ledger::of(&call.env).remember_folder(&target);
     }
     is_ours
 }
@@ -96,7 +98,11 @@ pub fn run(call: &Call) -> Option<Answer> {
         _ => ("manual", true),
     };
     let wish = Wish { trigger, idle, walk: idle && line.walk, dry_run: line.dry_run, limit_ms: TIME_LIMIT_MS };
-    let scope = Scope { roots, excluded: excluded_roots(&call.env), holds: read_holds(&holds_path(&call.env)) };
+    let holds = match read_holds(&holds_path(&call.env)) {
+        Ok(holds) => holds,
+        Err(why) => return failed(&format!("build-sweep: nothing is swept while the hold list cannot be read ({why})")),
+    };
+    let scope = Scope { roots, spared: Spared::new(&excluded_roots(&call.env), holds, &call.cwd) };
     let receipt = match sweep(&scope, &wish, &Machine { env: &call.env, cwd: &call.cwd }) {
         Ok(receipt) => receipt,
         Err(why) => return failed(&why),

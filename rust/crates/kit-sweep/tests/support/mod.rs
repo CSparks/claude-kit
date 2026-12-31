@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 
 pub const KIT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
 const SIGNATURE: &str = "Signature: 8a477f597d28d172789f06886806bc55\n# This file is a cache directory tag created by cargo.\n";
+const OLD: &str = "0000000000000015";
 const DAY_SECONDS: f64 = 86_400.0;
 pub const GIB: f64 = 1_073_741_824.0;
 
@@ -104,6 +105,35 @@ impl World {
         let dir = format!("{profile}/incremental/{name}");
         self.put(&format!("{dir}/s-1-abc/dep-graph.bin"), &vec![b'x'; size], days);
         self.age_folders(&self.at(&dir), days);
+    }
+
+    pub fn a_crate(&self, name: &str) {
+        self.write(&format!("{name}/Cargo.toml"), "[package]\n");
+    }
+
+    pub fn a_repository(&self, name: &str) {
+        self.a_crate(name);
+        self.git(name, &["init", "-q"]);
+    }
+
+    pub fn git(&self, dir: &str, args: &[&str]) {
+        assert!(start::hidden("git").args(args).current_dir(self.at(dir)).stdout(std::process::Stdio::null()).status().unwrap().success(), "{args:?}");
+    }
+
+    /// A build folder with one old library and one old session, unused for `days`.
+    pub fn a_lane(&self, dir: &str, days: f64) {
+        self.build_folder(dir, "debug");
+        let profile = format!("{dir}/debug");
+        self.unit(&profile, &Unit { of_crate: "old", file: "lib-old", hash: OLD, days, read_days: days }, &[(&format!("deps/libold-{OLD}.rlib"), 1700)]);
+        self.session(&profile, "old-aaaaaaaaaaaaa", days, 600);
+        self.age_folders(&self.at(dir), days);
+    }
+
+    /// A junction at `from`, which needs no right a user lacks.
+    #[cfg(windows)]
+    pub fn link(&self, from: &str, to: &str) {
+        let made = start::hidden("cmd").args(["/c", "mklink", "/J", &self.at(from), &self.at(to)]).stdout(std::process::Stdio::null()).status().unwrap();
+        assert!(made.success(), "{from}");
     }
 
     /// The machine's limits, sizes in bytes; it deletes for real.

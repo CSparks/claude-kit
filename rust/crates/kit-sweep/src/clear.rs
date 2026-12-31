@@ -9,6 +9,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
+use kit_base::jspath;
 use regex::Regex;
 
 use crate::guard::{comparable, in_use, programs_in, Look};
@@ -22,6 +23,13 @@ const RESCAN_MS: f64 = 30_000.0;
 const LOCK_HOLD_MS: f64 = 15_000.0;
 const NO_LOCK: &str = "cargo holds its lock, or the lock could not be taken";
 static SHARED_LIBRARY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\.(dll|so|dylib)$").expect("fixed pattern"));
+
+const ELSEWHERE: &str = "it leads to another folder than the one that was judged";
+
+/// Whether a link on the way to `path` was made or changed since the survey found `real` behind it.
+fn leads_elsewhere(path: &str, real: &str) -> bool {
+    jspath::realpath(path).is_none_or(|now| now != real)
+}
 
 /// The items of a profile folder by their name in it, read now.
 pub type Present = HashMap<(Kind, String), Item>;
@@ -79,6 +87,9 @@ impl Clearing<'_> {
             return Ok(Some(busy));
         }
         let Some(_held) = hold_profile(&profile.path) else { return Ok(Some(NO_LOCK.to_string())) };
+        if leads_elsewhere(&profile.path, &profile.real) {
+            return Ok(Some(ELSEWHERE.to_string()));
+        }
         let mut present = present(at);
         for item in items {
             if self.is_late() {
@@ -106,7 +117,11 @@ impl Clearing<'_> {
 
     /// Each session is checked by its own folder, not by reading the profile, so the lock is held for the deleting alone.
     fn clear_between(&self, at: usize, items: &[Item], cleared: &mut Cleared) -> Result<Option<String>, String> {
-        let Some(_held) = hold_profile(&self.survey.profiles[at].path) else { return Ok(Some(NO_LOCK.to_string())) };
+        let profile = &self.survey.profiles[at];
+        let Some(_held) = hold_profile(&profile.path) else { return Ok(Some(NO_LOCK.to_string())) };
+        if leads_elsewhere(&profile.path, &profile.real) {
+            return Ok(Some(ELSEWHERE.to_string()));
+        }
         let until = self.deadline.min(now_ms() + LOCK_HOLD_MS);
         for item in items {
             if now_ms() > until {
@@ -133,6 +148,9 @@ impl Clearing<'_> {
         }
         if touched_since(&item.paths[0], idle_since) || folder.whole_blocker(self.machine).is_some() {
             return Ok(Some("it changed since it was judged idle".to_string()));
+        }
+        if leads_elsewhere(folder.dir(), &folder.real) {
+            return Ok(Some(ELSEWHERE.to_string()));
         }
         self.take(item.clone(), cleared)?;
         Ok(None)

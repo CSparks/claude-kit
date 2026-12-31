@@ -8,8 +8,7 @@ use hook_file_rules::push_hooks::HOOK_DIRS;
 use hook_session_rules::framework_drift::discover::is_submodule_of;
 use hook_session_rules::framework_pin::submodule::submodule_path;
 use kit_base::jspath::{self, Style};
-use kit_base::runner::{run_program, Ending, Program};
-use kit_base::Env;
+use kit_base::{repo_git, Env};
 use kit_store::frameworks::frameworks::frameworks_for;
 use kit_store::registry::{is_trusted_script_root, read_registry, registry_path, Registry};
 use regex::Regex;
@@ -23,8 +22,8 @@ static SCHEME_URL: LazyLock<Regex> = LazyLock::new(|| pattern(r"^([A-Za-z][A-Za-
 static SCP_URL: LazyLock<Regex> = LazyLock::new(|| pattern(r"^([^@/\\:]+@)?([^@/\\:]{2,}):(.*)$"));
 const GIT_LIMIT_MS: u64 = 2000;
 const FRAMEWORK_MAIN: &str = "refs/remotes/origin/main";
-/// Reads only: no lock, no replacement objects, no file-watcher program named by the repository.
-const GIT_READ: [&str; 4] = ["--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false"];
+/// Reads only: no lock, no replacement objects.
+const GIT_READ: [&str; 2] = ["--no-optional-locks", "--no-replace-objects"];
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Trust {
@@ -56,9 +55,8 @@ fn normal_origin(url: &str) -> String {
 
 /// The command's output, or None when git did not finish with success.
 fn read(dir: &str, args: &[&str], env: &Env) -> Option<String> {
-    let args = [&GIT_READ[..], args].concat();
-    let ran = run_program(&Program { program: "git", args: &args, cwd: dir, env, stdin: None, limit_ms: Some(GIT_LIMIT_MS) });
-    matches!(ran.ending, Ending::Exited(Some(0))).then(|| String::from_utf8_lossy(&ran.stdout).into_owned())
+    let ran = repo_git::run(dir, &[&GIT_READ[..], args].concat(), None, Some(GIT_LIMIT_MS), env, &[]).ok()?;
+    ran.succeeded().then(|| String::from_utf8_lossy(&ran.stdout).into_owned())
 }
 
 /// The one origin URL in the repository's own config, "" when it has none, several, or `dir` is no checkout.

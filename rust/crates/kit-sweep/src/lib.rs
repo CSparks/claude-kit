@@ -21,6 +21,7 @@ pub mod plan;
 pub mod prune;
 pub mod roots;
 pub mod safety;
+pub mod spared;
 pub mod stat;
 pub mod survey;
 pub mod sweep;

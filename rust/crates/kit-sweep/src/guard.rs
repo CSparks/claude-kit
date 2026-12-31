@@ -143,7 +143,7 @@ mod tests {
         let repo = format!("/Users/me/dev/{name}");
         let dir = format!("{repo}/target");
         let build = BuildDir { dir: dir.clone(), primary: true, cargo: true, profiles: Vec::new(), lanes: Vec::new() };
-        Folder { build, project: name.to_string(), repo, hold: None, in_cargo_folder: false, paths: vec![dir] }
+        Folder { build, real: dir.clone(), project: name.to_string(), repo, hold: None, in_cargo_folder: false, holds_spared: false, paths: vec![dir] }
     }
 
     #[test]

@@ -8,12 +8,13 @@ use serde_json::{json, Map, Value};
 
 use crate::discover::{build_dir_at, find_build_dirs, walkable, BuildDir};
 use crate::guard::within;
-use crate::holds::{held_by, Hold};
+use crate::holds::Hold;
 use crate::inventory::{inventory, profile_state, Item};
 use crate::last_use::access_times_work;
 use crate::ledger::Ledger;
 use crate::machine::{now_ms, Machine};
 use crate::safety::whole_dir_blocker;
+use crate::spared::Spared;
 use crate::stat::{exists, join};
 
 const MS_PER_MINUTE: f64 = 60_000.0;
@@ -25,19 +26,22 @@ const WALKED: &str = "walked";
 /// Where a sweep looks, and what it leaves alone.
 pub struct Scope {
     pub roots: Vec<String>,
-    pub excluded: Vec<String>,
-    pub holds: Vec<Hold>,
+    pub spared: Spared,
 }
 
 /// One build folder, a lane of another one too.
 #[derive(Clone, Debug)]
 pub struct Folder {
     pub build: BuildDir,
+    pub real: String,
     pub project: String,
     pub repo: String,
+    /// The hold on it or on anything of its profile folders.
     pub hold: Option<Hold>,
     /// It is a lane of a build folder of cargo's.
     pub in_cargo_folder: bool,
+    /// Something excluded or held lies in it, or a profile folder that could not be judged.
+    pub holds_spared: bool,
     /// Every path the folder and its profiles are known by.
     pub paths: Vec<String>,
 }
@@ -79,21 +83,20 @@ impl Folder {
 
     /// Why it may not be deleted whole.
     pub fn whole_blocker(&self, machine: &Machine) -> Option<String> {
+        if self.holds_spared {
+            return Some("a folder the sweep leaves alone lies in it".to_string());
+        }
         whole_dir_blocker(&self.build, &self.repo, self.in_cargo_folder, machine.env)
     }
 }
 
 impl Scope {
-    fn is_excluded(&self, dir: &str) -> bool {
-        self.excluded.iter().any(|root| within(dir, root))
-    }
-
     /// A root that is a project or a build folder is walked in one piece, any other one by one through the folders in it.
     pub fn walks(&self, ledger: &Ledger) -> Walks {
         let at = ledger.note(WALKED).and_then(|note| note.as_object().cloned()).unwrap_or_default();
         let is_whole = |root: &str| exists(&join(root, ".git")) || build_dir_at(root).is_some();
         let pieces_of = |root: &String| if is_whole(root) { vec![root.clone()] } else { walkable(root) };
-        let pieces: Vec<String> = self.roots.iter().filter(|root| exists(root)).flat_map(pieces_of).filter(|dir| !self.is_excluded(dir)).collect();
+        let pieces: Vec<String> = self.roots.iter().filter(|root| exists(root)).flat_map(pieces_of).filter(|dir| !self.spared.excludes_path(dir)).collect();
         let times: Vec<f64> = pieces.iter().filter_map(|dir| at.get(dir)?.as_f64()).filter(|time| *time != 0.0).collect();
         Walks { never: pieces.len() - times.len(), oldest: times.iter().copied().reduce(f64::min), at, pieces }
     }
@@ -110,7 +113,10 @@ impl Scope {
             if now_ms() > deadline {
                 break;
             }
-            for found in find_build_dirs(&piece, &|dir| self.is_excluded(dir)) {
+            // The walk follows no link, so a folder's real path differs from the written one only where the piece's does.
+            let real = jspath::nearest_real(&piece);
+            let is_spared = |dir: &str| self.spared.excludes(&[dir.to_string(), dir.replacen(&piece, &real, 1)]);
+            for found in find_build_dirs(&piece, &is_spared) {
                 ledger.remember_folder(&found.dir);
             }
             at.insert(piece, now_ms().into());
@@ -140,7 +146,7 @@ impl Scope {
         let mut found = Survey::default();
         let mut seen = HashSet::new();
         for dir in ledger.known_folders() {
-            if self.is_excluded(&dir) {
+            if self.spared.excludes_path(&dir) {
                 continue;
             }
             match build_dir_at(&dir) {
@@ -151,18 +157,30 @@ impl Scope {
         found
     }
 
+    /// Adds the folder and its lanes, but for what is excluded or cannot be followed to its real place. A profile folder that is
+    /// passed over keeps the folder from going whole.
     fn add(&self, build: &BuildDir, in_cargo_folder: bool, machine: &Machine, seen: &mut HashSet<String>, found: &mut Survey) {
+        let Some(real) = jspath::realpath(&build.dir) else { return };
+        let mut paths = vec![build.dir.clone(), real.clone()];
+        if self.spared.excludes(&paths) {
+            return;
+        }
         if seen.insert(build.dir.clone()) {
-            let real = |path: &str| jspath::realpath(path).unwrap_or_else(|| path.to_string());
             let folder = found.folders.len();
-            let on_drive = |path: &String| Some(Profile { path: path.clone(), real: real(path), drive: machine.drive_of(path)?, folder });
-            let profiles: Vec<Profile> = build.profiles.iter().filter_map(on_drive).collect();
-            let mut paths = vec![build.dir.clone(), real(&build.dir)];
-            paths.extend(profiles.iter().flat_map(|profile| [profile.path.clone(), profile.real.clone()]));
+            let followed = |path: &String| {
+                let real = jspath::realpath(path)?;
+                let is_ours = !self.spared.excludes_any_of(&[path.clone(), real.clone()]);
+                is_ours.then_some(Profile { path: path.clone(), real, drive: machine.drive_of(path)?, folder })
+            };
+            let profiles: Vec<Profile> = build.profiles.iter().filter_map(followed).collect();
+            let holds_spared = profiles.len() < build.profiles.len() || self.spared.is_in(&paths);
+            let of_profiles: Vec<String> = profiles.iter().flat_map(|profile| [profile.path.clone(), profile.real.clone()]).collect();
+            let hold = self.spared.hold_on(&paths).or_else(|| self.spared.hold_in(&of_profiles));
+            paths.extend(of_profiles);
             let mut known = HashSet::new();
             paths.retain(|path| known.insert(path.clone()));
             let (project, repo) = self.project_of(&build.dir);
-            found.folders.push(Folder { build: build.clone(), project, repo, hold: held_by(machine.cwd, &build.dir, &self.holds), in_cargo_folder, paths });
+            found.folders.push(Folder { build: build.clone(), real, project, repo, hold, in_cargo_folder, holds_spared, paths });
             found.profiles.extend(profiles);
         }
         for lane in &build.lanes {
