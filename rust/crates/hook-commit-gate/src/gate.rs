@@ -35,7 +35,7 @@ use crate::parse::{from_root, message, pathspec_files, plain_commit_paths, same_
 use crate::pins::{restored_message, unnamed_message, Pins};
 use crate::repo::{unanswered, Repo, HEAD, STAGED};
 use crate::staged_patch::{self, Staged, ROUTE};
-use crate::{coverage, docs, provenance, records, unchecked};
+use crate::{coverage, docs, provenance, records, scratch, unchecked};
 
 const CODE: &str = "ts tsx js jsx mjs cjs rs py go java rb php cs swift kt c cc cpp cxx h hpp css scss sass less vue svelte sql";
 /// Kept of the gate's time to say which git took the rest.
@@ -419,6 +419,9 @@ pub fn judge(call: &Call) -> Answer {
     if commits.is_empty() {
         let whole = typed.iter().find(|add| [EVERYTHING, WHOLE_TREE].contains(&add.path.as_str()));
         return whole.map_or_else(Answer::pass, |add| Answer::pass().warn(adds_in(&git_root(&add.dir, env), &typed, env).1));
+    }
+    if scratch::holds_every_commit(command, shell, env) {
+        return Answer::pass();
     }
     let mut passed = Answer::pass();
     for commit in commits {
