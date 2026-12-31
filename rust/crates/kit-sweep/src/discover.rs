@@ -132,16 +132,21 @@ pub fn build_dir_at(dir: &str) -> Option<BuildDir> {
     describe(dir, is_primary(dir), 0)
 }
 
-#[test]
-fn custom_profiles_need_cargo_markers_and_a_verified_parent() {
-    let root = std::env::temp_dir().join(format!("kit-custom-{}", std::process::id()));
-    let dir = root.to_str().unwrap();
-    std::fs::create_dir_all(root.join("profiling/.fingerprint")).unwrap();
-    std::fs::write(root.join("profiling/.cargo-lock"), "").unwrap();
-    std::fs::create_dir_all(root.join("notes/deps")).unwrap();
-    assert!(build_dir_at(dir).is_none());
-    std::fs::write(root.join(TAG), SIGNATURE).unwrap();
-    let found = build_dir_at(dir);
-    std::fs::remove_dir_all(&root).unwrap();
-    assert_eq!(found.unwrap().profiles, vec![join(dir, "profiling")]);
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_profiles_need_cargo_markers_and_a_verified_parent() {
+        let root = std::env::temp_dir().join(format!("kit-custom-{}", std::process::id()));
+        let dir = root.to_str().unwrap();
+        std::fs::create_dir_all(root.join("profiling/.fingerprint")).unwrap();
+        std::fs::write(root.join("profiling/.cargo-lock"), "").unwrap();
+        std::fs::create_dir_all(root.join("notes/deps")).unwrap();
+        assert!(build_dir_at(dir).is_none());
+        std::fs::write(root.join(TAG), SIGNATURE).unwrap();
+        let found = build_dir_at(dir);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(found.unwrap().profiles, vec![join(dir, "profiling")]);
+    }
 }

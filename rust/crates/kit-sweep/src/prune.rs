@@ -45,15 +45,6 @@ fn inspected_since(path: &str, cutoff: f64, list: fn(&str) -> Option<Vec<crate::
     }))
 }
 
-#[test]
-fn missing_metadata_prevents_whole_removal() {
-    let missing = std::env::temp_dir().join(format!("kit-unreadable-{}", std::process::id()));
-    assert!(touched_since(missing.to_str().unwrap(), f64::MAX));
-    std::fs::create_dir(&missing).unwrap();
-    assert!(inspected_since(missing.to_str().unwrap(), f64::MAX, |_| None));
-    std::fs::remove_dir(missing).unwrap();
-}
-
 fn walk_size(path: &str) -> u64 {
     match stat(path) {
         Some(found) if found.is_dir => entries(path).iter().map(|entry| walk_size(&join(path, &entry.name))).sum(),
@@ -235,5 +226,14 @@ mod tests {
         assert!(choose_items(items.clone(), 0.0, now).is_empty());
         assert_eq!(named(superseded_sessions(items.clone(), now)), ["game-aaaaaaaaaaaaa"]);
         assert_eq!(stale_caches(items, now).len(), 2);
+    }
+
+    #[test]
+    fn missing_metadata_prevents_whole_removal() {
+        let missing = std::env::temp_dir().join(format!("kit-unreadable-{}", std::process::id()));
+        assert!(touched_since(missing.to_str().unwrap(), f64::MAX));
+        std::fs::create_dir(&missing).unwrap();
+        assert!(inspected_since(missing.to_str().unwrap(), f64::MAX, |_| None));
+        std::fs::remove_dir(missing).unwrap();
     }
 }

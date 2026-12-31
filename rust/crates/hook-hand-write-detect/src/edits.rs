@@ -25,7 +25,7 @@ fn edit_under_way(turns: &TurnStore, root: &str, rel: &str, since_ms: i64, own: 
 }
 
 fn just_saved(root: &str, rel: &str) -> bool {
-    let saved = std::fs::metadata(format!("{root}/{rel}")).and_then(|meta| meta.modified());
+    let saved = kit_base::local_files::metadata(&format!("{root}/{rel}")).and_then(|meta| meta.modified());
     saved.is_ok_and(|at| SystemTime::now().duration_since(at).unwrap_or_default() <= LANDING)
 }
 

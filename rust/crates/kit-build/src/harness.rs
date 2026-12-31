@@ -66,7 +66,7 @@ pub fn limit(build: &Build, args: &mut [String], cores: i64) {
         || !packages.iter().all(|pkg| {
             pkg["manifest_path"]
                 .as_str()
-                .and_then(|path| std::fs::read_to_string(path).ok())
+                .and_then(|path| kit_base::local_files::read_text(path).ok())
                 .is_some_and(|text| standard(&text, own))
         })
     {

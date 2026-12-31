@@ -138,13 +138,18 @@ fn collect_entries(entries: impl Iterator<Item = std::io::Result<std::fs::DirEnt
     Some(found)
 }
 
-#[test]
-fn one_unreadable_entry_invalidates_a_directory() {
-    let failed = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
-    assert!(collect_entries(std::iter::once(Err(failed))).is_none());
-}
-
 /// The same, empty for a folder that cannot be read.
 pub fn entries(dir: &str) -> Vec<Entry> {
     listed(dir).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_unreadable_entry_invalidates_a_directory() {
+        let failed = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert!(collect_entries(std::iter::once(Err(failed))).is_none());
+    }
 }

@@ -12,13 +12,6 @@ use crate::jobs::JOB_MEM_GIB;
 pub const RUNNING: &str = "running";
 pub const COMPILING: &str = "compiling";
 
-#[test]
-fn a_shared_intermediate_directory_holds_both_builds() {
-    let a = serde_json::json!({"targetDir":"a", "buildDir":"shared"});
-    let b = serde_json::json!({"targetDir":"b", "buildDir":"shared"});
-    assert!(lock_holder(&a, &[b], Width::Scope).is_some());
-}
-
 fn slash(path: &str) -> String {
     path.replace('\\', "/").trim_end_matches('/').to_lowercase()
 }
@@ -71,4 +64,16 @@ pub fn wait_reason(ticket: &Value, queue: &[&Value], parked: bool, room: Room, w
         );
     }
     format!("its own start: wants {want}, {free} free, so the cores are there; an earlier build that fits, free memory or this build's next queue poll comes first")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shared_intermediate_directory_holds_both_builds() {
+        let a = serde_json::json!({"targetDir":"a", "buildDir":"shared"});
+        let b = serde_json::json!({"targetDir":"b", "buildDir":"shared"});
+        assert!(lock_holder(&a, &[b], Width::Scope).is_some());
+    }
 }

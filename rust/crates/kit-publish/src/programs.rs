@@ -116,44 +116,6 @@ fn size_of(tree: &str, file: &str) -> Option<u64> {
     fs::metadata(join(&[tree, BIN, file])).ok().map(|found| found.len())
 }
 
-#[test]
-fn same_size_damage_requires_a_new_program() {
-    let root = std::env::temp_dir().join(format!("kit-damage-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
-    let dir = root.to_str().unwrap();
-    let programs = Programs { files: vec!["probe".into()], packages: vec![] };
-    fs::write(root.join("probe"), b"abc").unwrap();
-    programs.put(dir, dir, ["probe"].into_iter()).unwrap();
-    assert!(programs.missing(dir).is_empty());
-    fs::write(root.join("bin/probe"), b"bad").unwrap();
-    let missing = programs.missing(dir);
-    fs::remove_file(root.join(DIGESTS)).unwrap();
-    assert!(programs.missing(dir).is_empty(), "legacy size manifest");
-    fs::write(root.join(SIZES), "{").unwrap();
-    assert_eq!(programs.missing(dir), vec!["probe"]);
-    fs::remove_dir_all(root).unwrap();
-    assert_eq!(missing, vec!["probe"]);
-}
-
-#[test]
-fn stale_lockfile_stops_native_publication() {
-    let tree = std::env::temp_dir().join(format!("kit-publish-locked-{}", std::process::id()));
-    fs::create_dir_all(tree.join("rust/src")).unwrap();
-    fs::write(tree.join("rust/Cargo.toml"), "[package]\nname='testkit'\nversion='0.2.0'\nedition='2021'\n[workspace]\n").unwrap();
-    fs::write(tree.join("rust/src/main.rs"), "fn main() {}").unwrap();
-    let lock = tree.join("rust/Cargo.lock");
-    let old = "version = 3\n[[package]]\nname='testkit'\nversion='0.1.0'\n";
-    fs::write(&lock, old).unwrap();
-    let programs = Programs { files: vec![format!("testkit{EXE}")], packages: vec!["testkit".into()] };
-    let mut env = Env::from_process();
-    env.set("CARGO_NET_OFFLINE", "true");
-    let dir = tree.to_str().unwrap();
-    let result = programs.build(dir, tree.join("target").to_str().unwrap(), dir, &env);
-    let unchanged = fs::read_to_string(lock).unwrap() == old;
-    fs::remove_dir_all(tree).unwrap();
-    assert!(unchanged && result.is_err_and(|message| message.contains("--locked")));
-}
-
 /// Puts what `make` writes at `folder/file`: under another name until it is whole and on the disk itself, so neither a run
 /// that is cut off nor a power cut leaves a part of it under its own.
 fn place(folder: &str, file: &str, make: impl Fn(&str) -> io::Result<()>) -> io::Result<()> {
@@ -161,4 +123,47 @@ fn place(folder: &str, file: &str, make: impl Fn(&str) -> io::Result<()>) -> io:
     make(&fresh)?;
     fs::OpenOptions::new().write(true).open(&fresh)?.sync_all()?;
     persist(|| fs::rename(&fresh, join(&[folder, file])))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn same_size_damage_requires_a_new_program() {
+        let root = std::env::temp_dir().join(format!("kit-damage-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let dir = root.to_str().unwrap();
+        let programs = Programs { files: vec!["probe".into()], packages: vec![] };
+        fs::write(root.join("probe"), b"abc").unwrap();
+        programs.put(dir, dir, ["probe"].into_iter()).unwrap();
+        assert!(programs.missing(dir).is_empty());
+        fs::write(root.join("bin/probe"), b"bad").unwrap();
+        let missing = programs.missing(dir);
+        fs::remove_file(root.join(DIGESTS)).unwrap();
+        assert!(programs.missing(dir).is_empty(), "legacy size manifest");
+        fs::write(root.join(SIZES), "{").unwrap();
+        assert_eq!(programs.missing(dir), vec!["probe"]);
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!(missing, vec!["probe"]);
+    }
+
+    #[test]
+    fn stale_lockfile_stops_native_publication() {
+        let tree = std::env::temp_dir().join(format!("kit-publish-locked-{}", std::process::id()));
+        fs::create_dir_all(tree.join("rust/src")).unwrap();
+        fs::write(tree.join("rust/Cargo.toml"), "[package]\nname='testkit'\nversion='0.2.0'\nedition='2021'\n[workspace]\n").unwrap();
+        fs::write(tree.join("rust/src/main.rs"), "fn main() {}").unwrap();
+        let lock = tree.join("rust/Cargo.lock");
+        let old = "version = 3\n[[package]]\nname='testkit'\nversion='0.1.0'\n";
+        fs::write(&lock, old).unwrap();
+        let programs = Programs { files: vec![format!("testkit{EXE}")], packages: vec!["testkit".into()] };
+        let mut env = Env::from_process();
+        env.set("CARGO_NET_OFFLINE", "true");
+        let dir = tree.to_str().unwrap();
+        let result = programs.build(dir, tree.join("target").to_str().unwrap(), dir, &env);
+        let unchanged = fs::read_to_string(lock).unwrap() == old;
+        fs::remove_dir_all(tree).unwrap();
+        assert!(unchanged && result.is_err_and(|message| message.contains("--locked")));
+    }
 }

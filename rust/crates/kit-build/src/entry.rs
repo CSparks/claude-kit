@@ -64,17 +64,6 @@ fn root_above(program: &Path) -> String {
     program.ancestors().skip(1).find(holds).map_or_else(String::new, |dir| dir.to_string_lossy().into_owned())
 }
 
-#[test]
-fn root_without_node_in_checkout_and_runtime() {
-    let dir = std::env::temp_dir().join(format!("kit-native-root-{}", std::process::id()));
-    std::fs::create_dir_all(dir.join("rust")).unwrap();
-    std::fs::write(dir.join("rust/published-programs.json"), "{}").unwrap();
-    for path in ["rust/target/debug/kit-build.exe", "bin/kit-build.exe"] {
-        assert_eq!(root_above(&dir.join(path)), dir.to_string_lossy());
-    }
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
 /// How many build shims deep this start is.
 fn depth(env: &Env) -> i64 {
     env.get(DEPTH_ENV).and_then(|depth| depth.parse().ok()).unwrap_or(0)
@@ -122,7 +111,7 @@ fn carry_out(kit: &Kit, tool: &str, real: &str, args: &[String], judged: &Judged
     let cargo = if tool == CARGO { real.to_string() } else { find_real(CARGO, env, &kit.root, cwd).unwrap_or_else(|| CARGO.to_string()) };
     // Reuse the scope query when identifying a test harness after the queue grants cores.
     let event;
-    let env = if crate::test_threads::requested(judged, args) {
+    let env = if crate::harness::requested(judged, args) {
         event = env.for_event();
         &event
     } else {
@@ -193,4 +182,20 @@ pub fn main(mut args: Vec<String>) -> i32 {
         return run_in_node(&kit, tool, args, &env, why);
     }
     carry_out(&kit, tool, &real, args, &judged, &cwd, &env)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn root_without_node_in_checkout_and_runtime() {
+        let dir = std::env::temp_dir().join(format!("kit-native-root-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("rust")).unwrap();
+        std::fs::write(dir.join("rust/published-programs.json"), "{}").unwrap();
+        for path in ["rust/target/debug/kit-build.exe", "bin/kit-build.exe"] {
+            assert_eq!(root_above(&dir.join(path)), dir.to_string_lossy());
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

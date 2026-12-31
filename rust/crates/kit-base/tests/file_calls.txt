@@ -211,7 +211,7 @@ kit-store/src/kit_checkout.rs 1
 kit-store/src/kit_data.rs 2
 kit-store/src/session.rs 2
 kit-store/src/session_overlap.rs 1
-kit-store/src/store_writes.rs 13
+kit-store/src/store_writes.rs 14
 kit-store/src/tool_writes.rs 6
 kit-store/src/t_session.rs 11
 kit-store/src/board/heads.rs 1
@@ -247,16 +247,16 @@ tree-changes/src/unhooked.rs 3
 hook-file-rules/src/python_stdin.rs 1
 
 # A command of the user's own: it writes stores, copies and caches at places it resolved; what its line names is a LocalPath.
-kit-build/ 55
+kit-build/ 54
 kit-builds/ 43
 kit-cap/ 2
 kit-files/ 3
 kit-gates/ 5
 kit-graph/ 3
-kit-publish/ 45
+kit-publish/ 47
 kit-q/ 11
 kit-records/ 2
-kit-sweep/ 38
+kit-sweep/ 42
 kit-t/ 14
 kit-web/ 3
 

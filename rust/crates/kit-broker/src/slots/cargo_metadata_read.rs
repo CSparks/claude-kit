@@ -149,38 +149,43 @@ fn read_document(args: &[String], cwd: &str, cargo: &str, env: &Env) -> Result<V
     read_platform_metadata(args, cwd, cargo, env).ok_or_else(|| format!("cargo metadata failed in {}: {reason}", at.cwd))
 }
 
-#[test]
-fn output_overrides_follow_cargo_and_do_not_share_cache_entries() {
-    use std::fs;
-    let root = std::env::temp_dir().join(format!("kit-output-{}", std::process::id()));
-    fs::create_dir_all(root.join(".cargo")).unwrap();
-    fs::create_dir_all(root.join("src")).unwrap();
-    fs::write(root.join("src/lib.rs"), "").unwrap();
-    fs::write(root.join("Cargo.toml"), "[package]\nname='fixture'\nversion='0.1.0'\nedition='2021'\n[workspace]\n").unwrap();
-    fs::write(root.join(".cargo/config.toml"), "[build]\ntarget-dir='shared'\n").unwrap();
-    let mut base = Env::from_process();
-    for key in ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"] {
-        base.remove(key);
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn output_overrides_follow_cargo_and_do_not_share_cache_entries() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("kit-output-{}", std::process::id()));
+        fs::create_dir_all(root.join(".cargo")).unwrap();
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(root.join("src/lib.rs"), "").unwrap();
+        fs::write(root.join("Cargo.toml"), "[package]\nname='fixture'\nversion='0.1.0'\nedition='2021'\n[workspace]\n").unwrap();
+        fs::write(root.join(".cargo/config.toml"), "[build]\ntarget-dir='shared'\n").unwrap();
+        let mut base = Env::from_process();
+        for key in ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"] {
+            base.remove(key);
+        }
+        let cwd = root.to_str().unwrap();
+        let read = |env: &Env, args: &[&str], target: &str, build: &str| {
+            let words = args.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+            let doc = read_metadata(&words, cwd, "cargo", env);
+            let doc = doc.as_ref().as_ref().unwrap();
+            assert_eq!(private_target(&words, env, true), target != "shared");
+            assert_eq!(doc["target_directory"], root.join(target).to_str().unwrap());
+            assert_eq!(doc["build_directory"], root.join(build).to_str().unwrap());
+        };
+        let event = base.for_event();
+        read(&event, &["check"], "shared", "shared");
+        read(&event, &["check", "--config", "build.target-dir='private'", "--config=build.build-dir='objects'"], "private", "objects");
+        read(&event, &["run", "--", "--config", "build.target-dir='ignored'"], "shared", "shared");
+        for key in ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR"] {
+            let mut env = base.for_event();
+            env.set(key, "custom");
+            read(&env, &["build"], "custom", "custom");
+        }
+        read(&event, &["build", "--target-dir", "explicit"], "explicit", "explicit");
+        assert!(!private_target(&["--config=build.target-dir='private'".into()], &base, false));
+        fs::remove_dir_all(root).unwrap();
     }
-    let cwd = root.to_str().unwrap();
-    let read = |env: &Env, args: &[&str], target: &str, build: &str| {
-        let words = args.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let doc = read_metadata(&words, cwd, "cargo", env);
-        let doc = doc.as_ref().as_ref().unwrap();
-        assert_eq!(private_target(&words, env, true), target != "shared");
-        assert_eq!(doc["target_directory"], root.join(target).to_str().unwrap());
-        assert_eq!(doc["build_directory"], root.join(build).to_str().unwrap());
-    };
-    let event = base.for_event();
-    read(&event, &["check"], "shared", "shared");
-    read(&event, &["check", "--config", "build.target-dir='private'", "--config=build.build-dir='objects'"], "private", "objects");
-    read(&event, &["run", "--", "--config", "build.target-dir='ignored'"], "shared", "shared");
-    for key in ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR"] {
-        let mut env = base.for_event();
-        env.set(key, "custom");
-        read(&env, &["build"], "custom", "custom");
-    }
-    read(&event, &["build", "--target-dir", "explicit"], "explicit", "explicit");
-    assert!(!private_target(&["--config=build.target-dir='private'".into()], &base, false));
-    fs::remove_dir_all(root).unwrap();
 }
