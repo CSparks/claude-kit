@@ -13,8 +13,8 @@
 //! `rust/faulty-copies.json` of the checkout names the copies `--back` refuses. `--back` works without `--repo` too, by the
 //! lists of the copy `current` leads to and of the one it would go to, and says so.
 //!
-//! The runtime folder holds one sealed copy per `<sha>` (the tree of the commit, its programs in `bin/` and the sizes of
-//! those in `program-sizes.json`, its web page in `web-page/` and what that was built from in `page-files.json`), the link
+//! The runtime folder holds one sealed copy per `<sha>` (the tree of the commit, its programs in `bin/`, their sizes in
+//! `program-sizes.json` and hashes in `program-sha256.json`, its web page in `web-page/` and inputs in `page-files.json`), the link
 //! `current`, `previous` (the sha `current` left, for the moment of a move with the one left before it on a second line),
 //! `cache` (linked into each copy as `.cache`), `cargo-target` (the build folder of the programs, that of the page in its
 //! `page/`) and, while one publish runs, `publish.lock`. scripts/runtime-publish.mjs keeps the same folder in the same form

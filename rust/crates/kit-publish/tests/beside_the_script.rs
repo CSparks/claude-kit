@@ -116,16 +116,24 @@ impl Pair {
         let theirs = told(self.of_theirs(&env, args), &self.theirs);
         assert_eq!(ours, theirs, "{name}: what is printed, ours first");
         let (mut left, right) = (held(&self.ours), held(&self.theirs));
-        // Only this publisher keeps the sizes of a copy's programs and brings the web page.
+        // Only this publisher records program sizes and hashes and brings the web page.
         let is_ours = |path: &str| {
             let below = path.trim_start_matches('/').split_once('/').map_or("", |(_, below)| below);
-            ["program-sizes.json", "page-files.json", "web-page", "page-out"].iter().any(|own| below == *own || below.starts_with(&format!("{own}/")))
+            ["program-sizes.json", "program-sha256.json", "page-files.json", "web-page", "page-out"].iter().any(|own| below == *own || below.starts_with(&format!("{own}/")))
         };
         left.retain(|path, _| !is_ours(path));
         let differs: Vec<_> = left.iter().filter(|(path, what)| right.get(*path) != Some(what)).chain(right.iter().filter(|(path, _)| !left.contains_key(*path))).collect();
         assert!(differs.is_empty(), "{name}: {differs:?}");
         for path in left.iter().filter(|(_, what)| *what == FILE).map(|(path, _)| path) {
-            assert!(fs::read(format!("{}{path}", self.ours)).unwrap() == fs::read(format!("{}{path}", self.theirs)).unwrap(), "{name}: {path} has other bytes");
+            let ours = fs::read(format!("{}{path}", self.ours)).unwrap();
+            let theirs = fs::read(format!("{}{path}", self.theirs)).unwrap();
+            if path == "/cargo-target/release/asked.txt" {
+                let asked = std::str::from_utf8(&ours).unwrap();
+                let rest = asked.strip_prefix("build --locked ").expect("native Cargo build must use --locked");
+                assert_eq!(format!("build {rest}").as_bytes(), theirs, "{name}: other arguments or cwd differ");
+            } else {
+                assert!(ours == theirs, "{name}: {path} has other bytes");
+            }
         }
         println!("ok    {name}: exit code {}, {} entries alike", ours.code, left.len());
         ours

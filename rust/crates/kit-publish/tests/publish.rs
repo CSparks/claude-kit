@@ -101,6 +101,7 @@ fn with_program(place: &Place, list: &Value) {
     place.write("rust/Cargo.toml", "[workspace]\nresolver = \"2\"\nmembers = [\"tiny\"]\n");
     place.write("rust/tiny/Cargo.toml", "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
     place.write("rust/tiny/src/main.rs", "fn main() {}\n");
+    place.write("rust/Cargo.lock", "version = 4\n\n[[package]]\nname = \"tiny\"\nversion = \"0.1.0\"\n");
     place.write("rust/published-programs.json", &list.to_string());
 }
 
@@ -135,7 +136,7 @@ fn a_copy_holds_the_programs_its_own_commit_names_or_is_not_published() {
     place.write("rust/tiny/src/main.rs", "fn main() { no such thing }\n");
     let broken = place.commit();
     let answer = place.publish(&[]);
-    assert!(answer.code == 1 && answer.stderr.contains("the release build of tiny failed (cargo ended with 101)"), "{}", answer.stderr);
+    assert!(answer.code == 1 && answer.stderr.contains("the release build of tiny failed (cargo build --locked ended with 101."), "{}", answer.stderr);
     assert!([short, broken].iter().all(|sha| !fs::exists(place.copy(sha)).unwrap()));
     assert_eq!((place.current(), place.previous()), (whole, format!("{plain}\n")));
     assert!(has_no_rest(&place));
