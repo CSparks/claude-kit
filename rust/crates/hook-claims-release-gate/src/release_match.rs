@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use kit_shell::shell_segments::{blind_segments, is_wholly_quoted, segments, shell_of_tool, shell_tokens, unquote_spans};
 use regex::Regex;
 
-use crate::plain_line::prints_or_reads;
+use crate::plain_line::{only_quotes, prints_or_reads};
 
 const CLAIMS: &str = "claims";
 const STAMP_WORDS: [&str; 8] =
@@ -21,6 +21,9 @@ const INTERPRETERS: [&str; 11] =
 const MORE_INTERPRETERS: [&str; 1] = ["invoke-expression"];
 const RUNTIMES: [&str; 8] = ["node", "nodejs", "bun", "deno", "python", "python3", "py", "perl"];
 const MORE_RUNTIMES: [&str; 1] = ["ruby"];
+const OTHER_RUNNERS: [&str; 16] = [
+    "ssh", "su", "wsl", "doas", "watch", "parallel", "find", "npx", "script", "tmux", "screen", "start-process", "alias", "trap", "source", ".",
+];
 const MAX_DEPTH: usize = 3;
 const QUOTE_MARKS: [char; 4] = ['"', '\'', '`', '^'];
 
@@ -204,9 +207,20 @@ pub fn release_target(command: &str, tool: &str) -> String {
     flag_argument(command, tool, is_release_flag)
 }
 
-/// Whether any command of the line runs claims with `--done`, however it is written.
+/// Whether any command of the line runs claims with `--done`, however it is written. Quoted text about it does not.
 pub fn names_done(command: &str, tool: &str) -> bool {
+    let shell = shell_of_tool(tool);
     names_flag(command, tool, |word| word.eq_ignore_ascii_case("--done"), &[])
+        && !(invocations(command, shell).is_empty() && only_quotes(&segments(command, shell), names_claims, is_runner))
+}
+
+/// Whether a program may run an argument or its input as a command.
+fn is_runner(program: &str) -> bool {
+    let word = command_word(&[program.to_string()]);
+    among(&word, [&INTERPRETERS, &MORE_INTERPRETERS])
+        || among(&word, [&WRAPPERS, &MORE_WRAPPERS])
+        || among(&word, [&RUNTIMES, &MORE_RUNTIMES])
+        || OTHER_RUNNERS.contains(&word.as_str())
 }
 
 /// The word that follows a flag `wanted` accepts in a plain claims invocation of the line, or "".

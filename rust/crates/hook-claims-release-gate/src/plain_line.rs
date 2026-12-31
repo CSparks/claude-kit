@@ -4,7 +4,7 @@
 
 use std::sync::LazyLock;
 
-use kit_shell::shell_segments::{shell_tokens, unquote_spans, Segment, Segments};
+use kit_shell::shell_segments::{is_wholly_quoted, shell_tokens, unquote_spans, Segment, Segments};
 use regex::Regex;
 
 pub const PRINTING: [&str; 6] = ["echo", "printf", "q", "t", "cap", "rem"];
@@ -59,6 +59,33 @@ fn plain_tokens(step: &Segment) -> Option<Vec<String>> {
     let text = NO_FILE_REDIRECT.replace_all(&step.text, " ");
     let text = text.trim();
     (JOINS.contains(&step.after) && is_inert(text)).then(|| shell_tokens(text)).filter(|tokens| !tokens.is_empty())
+}
+
+/// A quoted argument of several words with nothing in it for the shell to expand.
+fn is_quoted_text(token: &str) -> bool {
+    let single = token.starts_with('\'');
+    is_wholly_quoted(token) && token.contains(char::is_whitespace) && (single || !token.contains(['$', '`', '\\']))
+}
+
+/// Whether the line `names` something only inside quoted text it hands to a program that is no runner: no word the shell
+/// runs says it, and a step that reads the text over a pipe only prints it on.
+pub fn only_quotes(line: &Segments, names: fn(&str) -> bool, is_runner: fn(&str) -> bool) -> bool {
+    let mut quoted_upstream = false;
+    let mut plain = |step: &Segment| {
+        let text = NO_FILE_REDIRECT.replace_all(&step.text, " ");
+        let (quoted, bare): (Vec<String>, Vec<String>) = shell_tokens(text.trim()).into_iter().partition(|token| is_quoted_text(token));
+        let program = bare.first().map(String::as_str).unwrap_or_default();
+        let bare_text = bare.join(" ");
+        let piped = step.after.starts_with('|') && step.after != "||";
+        let only_reads = is_inert(&bare_text) && READING.contains(&program);
+        let quotes = quoted.iter().any(|token| names(token));
+        let names_bare = bare.iter().any(|token| names(token));
+        let sound = !names_bare && (!quotes || (JOINS.contains(&step.after) && !program.is_empty() && !is_runner(program) && is_inert(&bare_text)));
+        let passes_on = !(piped && quoted_upstream) || only_reads;
+        quoted_upstream = quotes || (piped && quoted_upstream);
+        sound && passes_on
+    };
+    !line.ambiguous() && line.parts.iter().all(&mut plain)
 }
 
 /// The whole line is one step that prints.
