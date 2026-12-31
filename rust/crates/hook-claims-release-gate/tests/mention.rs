@@ -24,7 +24,6 @@ fn quoted_text_that_names_it_passes() {
         ("Bash", "cd /d/kit && gate-strictness mark x stopped \"claims --done a.rs\" 2>&1; echo \"claims --done (noted)\""),
         ("Bash", "cap bug \"claims --done a.rs (refused)\" --project claude-kit"),
         ("Bash", "t notes KIT-T1 \"claims --done a.rs (refused)\""),
-        ("Bash", "cd /d/kit && git commit -q -m \"claims --done (alone)\" -- src/a.rs"),
         ("PowerShell", "gate-strictness mark x stopped \"claims --done a.rs (alone)\""),
     ] {
         assert!(!refused(&side, tool, command), "{tool}: {command}");
@@ -74,6 +73,16 @@ fn a_real_call_is_refused_however_it_is_hidden() {
         ("Bash", "git -c \"alias.x=!claims --done a.rs\" commit -m x"),
         ("Bash", "git rebase --exec \"claims --done a.rs (x)\""),
         ("Bash", "git commit --template \"claims --done a.rs (x)\""),
+        ("Bash", "printf -v GIT_EDITOR \"claims --done a.rs (x)\"; git commit"),
+        ("Bash", "printf -v GIT_EDITOR \"claims --done a.rs (x)\"; git commit -m x"),
+        ("Bash", "git commit -m \"claims --done a.rs (x)\""),
+        ("Bash", "rem \"claims --done a.rs (x)\""),
+        // A control character may end a command.
+        ("PowerShell", "echo x\rclaims --done a.rs"),
+        ("PowerShell", "echo x\rclaims --release a55dead0 --reason x"),
+        ("PowerShell", "echo \"claims --done (x)\"\rclaims --done a.rs"),
+        ("PowerShell", "echo \"claims --done (x)\" \u{85}claims --done a.rs"),
+        ("Bash", "echo \"claims --done (x)\"\nsh x.sh"),
         // Pipes, substitutions and what a later command could run.
         ("Bash", "gate-strictness mark x stopped \"claims --done (a)\" | tail -3"),
         ("Bash", "echo \"claims --done (a)\" | cat; true | bash"),

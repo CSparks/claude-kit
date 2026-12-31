@@ -8,10 +8,8 @@ use kit_shell::shell_segments::{is_wholly_quoted, shell_tokens, unquote_spans, S
 use regex::Regex;
 
 pub const PRINTING: [&str; 6] = ["echo", "printf", "q", "t", "cap", "rem"];
-/// Programs that store or print their arguments and run none.
-const DATA_PROGRAMS: [&str; 6] = ["echo", "printf", "t", "cap", "rem", "gate-strictness"];
-const MESSAGE_OPTIONS: [&str; 3] = ["-m", "-am", "--message"];
-const COMMIT_OPTIONS: [&str; 5] = ["-q", "--quiet", "-a", "--all", "--"];
+/// Programs that store or print their arguments, run none and set nothing in the shell.
+const DATA_PROGRAMS: [&str; 4] = ["gate-strictness", "cap", "t", "echo"];
 const SIMPLE_JOINS: [&str; 3] = ["start", ";", "&&"];
 const READING: [&str; 7] = ["cd", "cut", "grep", "head", "tail", "tr", "wc"];
 /// What may stand before a step.
@@ -30,14 +28,15 @@ static NO_FILE_REDIRECT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"[0-9]?>&[12](?:\s|$)|[0-9&]?>\s*/dev/null(?:\s|$)").unwrap_or_else(|error| unreachable!("fixed pattern: {error}"))
 });
 
-/// Whether the text outside single quotes is free of [`ACTIVE`] marks and every quote is closed.
+/// Whether the text outside single quotes is free of [`ACTIVE`] marks and of control characters, one of which may end a
+/// command, and every quote is closed.
 fn is_inert(text: &str) -> bool {
     let mut quote = None;
     for c in text.chars() {
         match quote {
             Some('\'') if c != '\'' => {}
             Some(open) if c == open => quote = None,
-            _ if ACTIVE.contains(&c) || TYPOGRAPHIC_QUOTES.contains(&c) => return false,
+            _ if ACTIVE.contains(&c) || TYPOGRAPHIC_QUOTES.contains(&c) || (c.is_control() && c != '\t') => return false,
             None if matches!(c, '\'' | '"') => quote = Some(c),
             _ => {}
         }
@@ -72,21 +71,9 @@ fn is_quoted_text(token: &str) -> bool {
     is_wholly_quoted(token) && token.contains(char::is_whitespace) && !token.contains(TYPOGRAPHIC_QUOTES) && (single || !token.contains(['$', '`', '\\']))
 }
 
-/// A `git commit` with nothing but plain options, paths and quoted messages.
-fn is_message_commit(tokens: &[String]) -> bool {
-    let takes_message = |word: &str| MESSAGE_OPTIONS.contains(&word);
-    tokens.get(1).is_some_and(|verb| verb == "commit")
-        && tokens.windows(2).skip(1).all(|pair| {
-            let (before, word) = (pair[0].as_str(), pair[1].as_str());
-            match is_quoted_text(word) {
-                true => takes_message(before),
-                false => takes_message(word) || COMMIT_OPTIONS.contains(&word) || !word.starts_with(['-', '"', '\'']),
-            }
-        })
-}
-
-/// Whether the line is made of simple commands of [`DATA_PROGRAMS`], message commits and `cd`, joined by `;` or `&&`, and
-/// `names` something only inside quoted text one of the first two takes. A program is known by its bare name alone.
+/// Whether the line is made of simple commands of [`DATA_PROGRAMS`] and `cd`, joined by `;` or `&&`, and `names` something
+/// only inside quoted text one of the programs takes. A program is known by its bare name alone. The caller keeps out a
+/// line with a control character, which a shell may read as the end of a command.
 pub fn names_as_data(line: &Segments, names: fn(&str) -> bool) -> bool {
     let is_data = |step: &Segment| {
         let text = NO_FILE_REDIRECT.replace_all(&step.text, " ");
@@ -94,7 +81,6 @@ pub fn names_as_data(line: &Segments, names: fn(&str) -> bool) -> bool {
         let (quoted, bare): (Vec<&String>, Vec<&String>) = tokens.iter().partition(|token| is_quoted_text(token));
         let takes_text = match tokens.first().map_or("", String::as_str) {
             "cd" => false,
-            "git" if is_message_commit(&tokens) => true,
             name if DATA_PROGRAMS.contains(&name) => true,
             _ => return false,
         };

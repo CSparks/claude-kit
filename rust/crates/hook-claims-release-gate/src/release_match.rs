@@ -207,7 +207,7 @@ pub fn release_target(command: &str, tool: &str) -> String {
 /// Whether the line may run claims with `--done`: it names both, and not only in text a program stores or prints.
 pub fn names_done(command: &str, tool: &str) -> bool {
     names_flag(command, tool, |word| word.eq_ignore_ascii_case("--done"), &[])
-        && !names_as_data(&segments(command, shell_of_tool(tool)), names_claims)
+        && (command.contains(char::is_control) || !names_as_data(&segments(command, shell_of_tool(tool)), names_claims))
 }
 
 /// The word that follows a flag `wanted` accepts in a plain claims invocation of the line, or "".
