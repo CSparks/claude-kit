@@ -82,9 +82,27 @@ impl Commits {
 
     fn commit_now(&self, dir: &str) {
         let _turn = self.committing.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(burst) = self.waiting().remove(dir) else { return };
-        if let Err(why) = commit(dir, &burst.labels, &burst.paths, &self.env) {
-            eprintln!("[web] {dir} was not committed: {}", why.trim());
+        const ATTEMPTS: u32 = 3;
+        for attempt in 1..=ATTEMPTS {
+            let Some(mut burst) = self.waiting().remove(dir) else { return };
+            let Err(why) = commit(dir, &burst.labels, &burst.paths, &self.env) else { return };
+            if attempt == ATTEMPTS {
+                eprintln!("[web] {dir} failed after {attempt} attempts for {:?}: {}", burst.paths, why.trim());
+                return;
+            }
+            // Keep the commit turn through the bounded retry so end() waits for it.
+            // Writers can still add paths while Git runs or the index is busy.
+            let delay = Duration::from_millis(250 * u64::from(attempt));
+            {
+                let mut waiting = self.waiting();
+                if let Some(newer) = waiting.remove(dir) {
+                    burst.labels.extend(newer.labels);
+                    burst.paths.extend(newer.paths);
+                }
+                burst.due = Instant::now() + delay;
+                waiting.insert(dir.to_string(), burst);
+            }
+            thread::sleep(delay);
         }
     }
 
@@ -111,13 +129,21 @@ fn commit(dir: &str, labels: &[String], paths: &BTreeSet<String>, env: &Env) -> 
     }
     let mut files = Vec::new();
     for path in paths {
-        let file = std::path::Path::new(path).strip_prefix(dir).map_err(|_| format!("outside store: {path}"))?;
-        if file.components().next().is_none() || file.components().any(|part| !matches!(part, std::path::Component::Normal(_))) || std::path::Path::new(path).is_dir() {
-            return Err(format!("invalid store file: {path}"));
+        let Ok(file) = std::path::Path::new(path).strip_prefix(dir) else {
+            eprintln!("[web] skipping path outside store: {path}");
+            continue;
+        };
+        if file.components().next().is_none() || file.components().any(|part| !matches!(part, std::path::Component::Normal(_))) || kit_base::local_files::is_dir(path) {
+            eprintln!("[web] skipping invalid store file: {path}");
+            continue;
         }
         let name = file.to_str().ok_or("invalid file name")?;
-        // A new ticket archived in the same burst has no tracked source to remove.
-        if !std::path::Path::new(path).exists() && git_try(&["--literal-pathspecs", "ls-files", "--", name], dir, env).out.is_empty() {
+        // Include tracked deletions, but skip ignored files and vanished untracked tickets.
+        let listed = git_try(&["--literal-pathspecs", "ls-files", "--cached", "--others", "--exclude-standard", "--", name], dir, env);
+        if !listed.ok {
+            return Err(listed.out);
+        }
+        if listed.out.is_empty() {
             continue;
         }
         files.push(name);
@@ -161,6 +187,45 @@ mod tests {
         env.set(DELAY_ENV, "60000");
         env.set(OFF_ENV, if off { "0" } else { "1" });
         Commits::new(&env)
+    }
+
+    #[test]
+    fn a_locked_index_keeps_the_file_and_label_for_retry() {
+        let root = repo("retry");
+        let (commits, ai) = (commits(false), root.join(".ai"));
+        let lock = root.join(".git/index.lock");
+        fs::write(&lock, "").unwrap();
+        fs::write(ai.join("page"), "edit").unwrap();
+        commits.want(&ai.to_string_lossy(), "edit page", vec![ai.join("page").to_string_lossy().into_owned()]);
+        let worker = Arc::clone(&commits);
+        let done = thread::spawn(move || worker.end());
+        // A retry is queued with a short delay, unlike the initial one-minute debounce.
+        while !done.is_finished() {
+            if commits.waiting().values().any(|burst| burst.due < Instant::now() + Duration::from_secs(5)) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        fs::remove_file(lock).unwrap();
+        done.join().unwrap();
+        assert_eq!(git(&root, &["log", "-1", "--format=%s"]), "ui: edit page [no-log: api write]");
+        assert_eq!(git(&root, &["show", "HEAD:.ai/page"]), "edit");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn ignored_and_outside_files_do_not_block_the_page() {
+        let root = repo("skip");
+        let (commits, ai) = (commits(false), root.join(".ai"));
+        fs::write(ai.join(".gitignore"), "ignored\n").unwrap();
+        let paths = [ai.join("page"), ai.join("ignored"), root.join("outside")].map(|file| {
+            fs::write(&file, "edit").unwrap();
+            file.to_string_lossy().into_owned()
+        });
+        commits.want(&ai.to_string_lossy(), "edit", paths.into());
+        commits.end();
+        assert_eq!(git(&root, &["show", "--name-only", "--format=", "HEAD"]), ".ai/page");
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
