@@ -21,6 +21,31 @@ const KEPT_MS: i64 = 60 * 60 * 1000;
 /// Size and time of last change, in nanoseconds; `None` for no file.
 pub type Stamp = Option<(u64, u128)>;
 
+thread_local! {
+    static CHANGED: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Captures synchronous store writes on this request thread, including both ends of moves.
+/// Restores the previous collection even on an early return or panic.
+#[must_use]
+pub struct Changes(Option<Vec<String>>, std::marker::PhantomData<std::rc::Rc<()>>);
+
+impl Changes {
+    pub fn begin() -> Self {
+        Self(CHANGED.replace(Some(Vec::new())), std::marker::PhantomData)
+    }
+
+    pub fn finish(self) -> Vec<String> {
+        CHANGED.take().unwrap_or_default()
+    }
+}
+
+impl Drop for Changes {
+    fn drop(&mut self) {
+        CHANGED.set(self.0.take());
+    }
+}
+
 pub fn stamp_of(path: &str) -> Stamp {
     let meta = std::fs::metadata(path).ok().filter(|meta| meta.is_file())?;
     Some((meta.len(), meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos()))
@@ -61,6 +86,11 @@ fn shorten(file: &Path, now_ms: i64) {
 
 /// Records that a verb took `path` from `before` to what it is now.
 pub fn record_store_write(turns: &TurnStore, path: &str, before: Stamp, now_ms: i64) {
+    CHANGED.with_borrow_mut(|paths| {
+        if let Some(paths) = paths {
+            paths.push(path.to_string());
+        }
+    });
     static TURN: Mutex<()> = Mutex::new(());
     if turns.dry_run || std::fs::create_dir_all(&turns.dir).is_err() {
         return;
@@ -77,6 +107,10 @@ pub fn record_store_write(turns: &TurnStore, path: &str, before: Stamp, now_ms: 
 
 /// Writes a file of the store as one of its verbs: whole, and recorded.
 pub fn write_as_verb(env: &Env, path: &str, text: &str, now_ms: i64) -> io::Result<()> {
+    // A regenerated view with identical bytes may already contain unrelated edits.
+    if CHANGED.with_borrow(Option::is_some) && std::fs::read(path).is_ok_and(|old| old == text.as_bytes()) {
+        return Ok(());
+    }
     let before = stamp_of(path);
     whole_write::write(path, text)?;
     record_store_write(&TurnStore::of(env), path, before, now_ms);

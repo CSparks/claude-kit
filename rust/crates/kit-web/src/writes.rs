@@ -4,6 +4,7 @@
 use kit_base::jspath::{self, Style};
 use kit_base::jstext::trim;
 use kit_store::board;
+use kit_store::store_writes::Changes;
 use kit_store::comments::parse_comments;
 use kit_store::js::regex;
 use kit_store::questions::js::utf16_len;
@@ -23,11 +24,11 @@ const NAME_UNITS: usize = 48;
 
 /// Brings the board and the database level, so the next read has the change, and has the store committed. A board that could
 /// not be rebuilt does not undo the write.
-fn after_write(web: &Web, root: &str, label: &str) {
+fn after_write(web: &Web, root: &str, label: &str, changes: Changes) {
     if let Err(why) = board::rebuild(&web.env(), &web.settings.kit_root, root) {
         eprintln!("[web] the board of {root} was not rebuilt: {why}");
     }
-    web.commits.want(&jspath::join(Style::native(), &[root, ".ai"]), label);
+    web.commits.want(&jspath::join(Style::native(), &[root, ".ai"]), label, changes.finish());
 }
 
 fn needed(asked: &Request, name: &str) -> Result<String, Fault> {
@@ -36,35 +37,39 @@ fn needed(asked: &Request, name: &str) -> Result<String, Fault> {
 
 pub fn comment(web: &Web, project: &Project, id: &str, asked: &Request) -> Result<Reply, Fault> {
     let root = project.writable()?;
+    let changes = Changes::begin();
     let said = Said { author: asked.word("author").unwrap_or_else(|| web.viewer()), text: needed(asked, "text")? };
     let added = page::comment(&web.call(&web.env()), root, id, &said)?;
-    after_write(web, root, &format!("comment {id}"));
+    after_write(web, root, &format!("comment {id}"), changes);
     Ok(Reply::made(json!({ "id": id, "ref": format!("{id}#{}", added.number), "ordinal": added.number, "mentions": added.mentions, "spilled": added.is_long })))
 }
 
 /// The page counts criteria from 0, as a ticket's answer lists them.
 pub fn criterion(web: &Web, project: &Project, (id, at): (&str, &str), checked: bool, asked: &Request) -> Result<Reply, Fault> {
     let root = project.writable()?;
+    let changes = Changes::begin();
     let at: usize = at.parse().map_err(|_| Fault::request("index must be a non-negative integer"))?;
     let text = page::set_criterion(&web.call(&web.env()), root, id, at, checked, asked.word("note").as_deref())?;
-    after_write(web, root, &format!("tick {id}"));
+    after_write(web, root, &format!("tick {id}"), changes);
     Ok(Reply::written(json!({ "id": id, "index": at, "checked": checked, "criterion": text })))
 }
 
 pub fn new_criterion(web: &Web, project: &Project, id: &str, asked: &Request) -> Result<Reply, Fault> {
     let root = project.writable()?;
+    let changes = Changes::begin();
     let text = page::add_criterion(&web.call(&web.env()), root, id, &needed(asked, "text")?)?;
-    after_write(web, root, &format!("add criterion {id}"));
+    after_write(web, root, &format!("add criterion {id}"), changes);
     Ok(Reply::made(json!({ "id": id, "criterion": text })))
 }
 
 pub fn new_ticket(web: &Web, project: &Project, asked: &Request) -> Result<Reply, Fault> {
     let root = project.writable()?;
+    let changes = Changes::begin();
     let (kind, title) = (needed(asked, "type")?, needed(asked, "title")?);
     let priority = asked.sent("priority").filter(|priority| !priority.is_empty());
     let description = asked.sent("description").unwrap_or_default();
     let (id, path) = page::new_ticket(&web.call(&web.env()), root, trim(&kind), &title, priority.as_deref(), &description)?;
-    after_write(web, root, &format!("create {id}"));
+    after_write(web, root, &format!("create {id}"), changes);
     let file = jspath::relative(Style::native(), root, &path).replace('\\', "/");
     Ok(Reply::made(json!({ "id": id, "file": file })))
 }
@@ -91,6 +96,7 @@ fn reason(body: &Value) -> String {
 
 pub fn status(web: &Web, project: &Project, id: &str, asked: &Request) -> Result<Reply, Fault> {
     let root = project.writable()?;
+    let changes = Changes::begin();
     let (state, reason) = (needed(asked, "status")?, reason(&asked.body));
     let who = asked.word("agent").unwrap_or_else(|| web.viewer());
     let judge = |ticket: &Standing| {
@@ -112,7 +118,7 @@ pub fn status(web: &Web, project: &Project, id: &str, asked: &Request) -> Result
     let env = web.env();
     let note = format!("status set via web API (agent: {who})");
     let moved = page::move_ticket(&web.call(&env), read_registry(&registry_path(&env)), root, (id, &state, &note), judge)?;
-    after_write(web, root, &format!("status {id} → {state}"));
+    after_write(web, root, &format!("status {id} → {state}"), changes);
     Ok(Reply::written(json!({ "id": id, "from": moved.from, "to": state, "archived": moved.is_archived, "warnings": moved.warnings })))
 }
 
@@ -133,7 +139,10 @@ pub fn rename(web: &Web, project: &Project, asked: &Request) -> Result<Reply, Fa
         || format!("{}\n\n# The project's name in the web page, set there; without it, a name is made from the folder's.\n{line}\n", text.trim_end_matches('\n')),
         |held| format!("{}{line}{}", &text[..held.start()], &text[held.end()..]),
     );
+    if updated == text {
+        return Ok(Reply::written(json!({ "key": project.key, "displayName": name })));
+    }
     std::fs::write(&path, updated).map_err(|why| Fault::from(why.to_string()))?;
-    web.commits.want(&project.ai_dir, &format!("rename {}", project.key));
+    web.commits.want(&project.ai_dir, &format!("rename {}", project.key), vec![path]);
     Ok(Reply::written(json!({ "key": project.key, "displayName": name })))
 }
