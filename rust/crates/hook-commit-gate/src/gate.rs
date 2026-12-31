@@ -12,7 +12,6 @@ use kit_base::local_files::{exists, is_file};
 use kit_base::local_path::leads_away;
 use kit_base::paths::{adopted, git_root};
 use kit_base::Env;
-use kit_shell::hits::git_calls::commit_calls;
 use kit_shell::shell_cwd::payload_start_dir;
 use kit_shell::shell_segments::shell_of_tool;
 use kit_store::cache::say_once;
@@ -395,7 +394,7 @@ fn lifts_foreign(cited: &str) -> bool {
 /// The answer when the judgement ran out of time or crashed: a commit of an adopted repo waits.
 pub fn unjudged(call: &Call) -> Answer {
     let start = payload_start_dir(call.payload.value(), &call.cwd);
-    let commits = commit_calls(call.payload.command(), shell_of_tool(call.payload.tool_name()), start, &call.env);
+    let commits = commits(call.payload.command(), shell_of_tool(call.payload.tool_name()), start, &call.env);
     if !commits.iter().any(|found| adopted(&git_root(&found.dir, &call.env))) {
         return Answer::pass();
     }

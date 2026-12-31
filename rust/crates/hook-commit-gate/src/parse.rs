@@ -10,10 +10,13 @@ use kit_base::local_files;
 use kit_base::msys_path::msys_to_native;
 use kit_base::Env;
 use kit_shell::folder_moves::{enters_directory, folders_per_segment, git_folders};
+use kit_shell::git_subcommand::git_command;
 use kit_shell::inert::shell_variables::{assigned_values, expand_variables};
 use kit_shell::shell_segments::{blind_segments, segments, shell_args};
 use kit_store::frameworks::turn_writes::repo_relative;
 use regex::Regex;
+
+use crate::named_folder::{acts_in, with_printed_folders_whole};
 
 const MAX_MESSAGE_BYTES: u64 = 1 << 20;
 /// The whole tree as a path from the root, and as git writes it from any folder.
@@ -99,20 +102,20 @@ fn add_pathspecs(args: &[String]) -> Vec<String> {
     paths.into_iter().map(|t| if t.contains(['$', '`']) || t.contains("{}") { EVERYTHING.to_string() } else { t.clone() }).collect()
 }
 
-fn segment_adds(text: &str, dir: &str, env: &Env) -> Vec<Add> {
-    let mut dir = dir.to_string();
+/// The `-C` folders are read from the segment as `typed`, everything else from `text`, its variables replaced.
+fn segment_adds(text: &str, typed: &str, dir: &str, env: &Env) -> Vec<Add> {
     let words: Vec<String> = shell_args(text).iter().map(|w| ungrouped(w)).filter(|w| !w.is_empty()).collect();
     let Some(git_at) = words.iter().position(|w| base_name(w) == "git") else {
         let nested = words.iter().filter(|w| SHELL_STRING.is_match(w) && GIT_WORD.is_match(w));
-        return nested.flat_map(|w| same_command_adds(w, "bash", &dir, env)).collect();
+        return nested.flat_map(|w| same_command_adds(w, "bash", dir, env)).collect();
     };
+    let typed: Vec<String> = shell_args(typed).into_iter().filter(|w| !ungrouped(w).is_empty()).collect();
+    let options = typed.iter().position(|w| base_name(&ungrouped(w)) == "git").map(|git_at| git_command(&typed[git_at + 1..]).options);
+    let dirs = acts_in(&options.unwrap_or_default(), dir, env);
     let mut at = git_at + 1;
     let mut found = Vec::new();
     while at < words.len() && words[at].starts_with('-') {
         let word = words[at].as_str();
-        if word == "-C" {
-            dir = resolve(Style::native(), &dir, &[&msys_to_native(words.get(at + 1).map_or("", String::as_str), env.is_windows(), &env.temp_dir())]);
-        }
         if GIT_VALUE_OPTIONS.contains(&word) {
             at += 2;
         } else if GIT_FLAG_OPTIONS.contains(&word) || OPTION_WITH_VALUE.is_match(word) {
@@ -130,7 +133,7 @@ fn segment_adds(text: &str, dir: &str, env: &Env) -> Vec<Add> {
         Some("add" | "stage") => found.extend(add_pathspecs(&words[at + 1..])),
         _ => {}
     }
-    found.into_iter().map(|path| Add { dir: dir.clone(), path }).collect()
+    found.iter().flat_map(|path| dirs.iter().map(|dir| Add { dir: dir.clone(), path: path.clone() })).collect()
 }
 
 fn unique<T: PartialEq>(found: impl IntoIterator<Item = T>) -> Vec<T> {
@@ -148,6 +151,7 @@ pub fn same_command_adds(command: &str, shell: &str, start: &str, env: &Env) -> 
     if !["add", "stage", "$", "`"].iter().any(|word| command.contains(word)) {
         return Vec::new();
     }
+    let command = &*with_printed_folders_whole(command);
     let read = segments(command, shell);
     let texts: Vec<String> = if read.ambiguous() {
         Vec::new()
@@ -159,7 +163,7 @@ pub fn same_command_adds(command: &str, shell: &str, start: &str, env: &Env) -> 
     let folders = folders_per_segment(command, &parts, start, shell, env, &enters_directory);
     unique(parts.iter().zip(folders).enumerate().flat_map(|(at, (seg, folders))| {
         let text = texts.get(at).unwrap_or(&seg.text);
-        git_folders(folders).into_iter().flat_map(|dir| segment_adds(text, &dir, env)).collect::<Vec<_>>()
+        git_folders(folders).into_iter().flat_map(|dir| segment_adds(text, &seg.text, &dir, env)).collect::<Vec<_>>()
     }))
 }
 

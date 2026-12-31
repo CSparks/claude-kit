@@ -11,6 +11,7 @@ mod docs;
 mod embed_list;
 mod embeds;
 mod gate;
+mod named_folder;
 mod ownership;
 mod parse;
 mod pins;

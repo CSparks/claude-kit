@@ -39,6 +39,8 @@ pub struct GitCall {
     /// The directory the call acts in: where the folder moves before it lead, then each `-C` in turn. A call whose
     /// folder cannot be told is given once for each folder ([`crate::folder_moves`]), the moved-to one first.
     pub dir: String,
+    /// The directory the line stands in there, before any `-C`.
+    pub stands_in: String,
     /// A `cd` segment or a `-C` option names the directory.
     pub explicit_dir: bool,
     /// The line moves to a folder it does not name, so `dir` is only the one it left.
@@ -86,6 +88,7 @@ fn collect(text: &str, shell: &str, cwd: &str, again: bool, depth: usize, env: &
                     options: call.options.clone(),
                     explicit_dir: moved || named,
                     dir: acts_in,
+                    stands_in: dir.clone(),
                     is_elsewhere: is_unknown && !named,
                     same_call: again || at > 0,
                     unparsed: false,
@@ -127,6 +130,7 @@ pub fn commit_calls(command: &str, shell: &str, cwd: &str, env: &Env) -> Vec<Git
             typed: Vec::new(),
             options: Vec::new(),
             dir: cwd.to_string(),
+            stands_in: cwd.to_string(),
             explicit_dir: false,
             is_elsewhere: false,
             same_call: false,
