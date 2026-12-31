@@ -359,6 +359,48 @@ fn an_edit_of_another_message_moves_no_use() {
     assert!(game.message("m2", &[RENAME])[0].is_some());
 }
 
+const HARMLESS: (&str, &str) = ("pub fn roll() {}\n", "pub fn roll() {\n}\n");
+
+/// KIT-T2685: the harness, or another check, turns down an edit without this one hearing of it. The transcript shows it.
+#[test]
+fn an_edit_refused_elsewhere_holds_back_the_later_ones_of_its_crate_and_names_them_together() {
+    let game = Crate::new("message-refused-elsewhere");
+    game.temp.write("repo/other/Cargo.toml", "[package]\nname = \"other\"\n");
+    for file in ["other/src/lib.rs", "target/probe.rs", "notes.md"] {
+        game.temp.write(&format!("repo/{file}"), HARMLESS.0);
+    }
+    let sent = [("a", "src/door.rs"), ("b", "src/ball.rs"), ("c", "other/src/lib.rs"), ("d", "target/probe.rs"), ("e", "notes.md"), ("f", "src/lib.rs")];
+    for (id, file) in sent {
+        game.names("m1", id, file);
+    }
+    game.answered("a", true);
+    let ball = game.judge("", 0, "b", "src/ball.rs", HARMLESS).expect("written around the refused door.rs");
+    assert!(ball.contains("earlier edit of this message to this crate (src/door.rs)"), "{ball}");
+    assert!(ball.contains("in one new message: src/door.rs, src/ball.rs, src/lib.rs"), "{ball}");
+    game.answered("b", true);
+    for (id, file) in [("c", "other/src/lib.rs"), ("d", "target/probe.rs"), ("e", "notes.md")] {
+        assert_eq!(game.judge("", 0, id, file, HARMLESS), None, "{file} is no part of the crate's change");
+        game.answered(id, false);
+    }
+    let last = game.judge("", 0, "f", "src/lib.rs", ("pub mod door;\n", "pub mod door;\n\n")).expect("the same crate");
+    assert!(last.contains("in one new message: src/door.rs, src/ball.rs, src/lib.rs"), "{last}");
+    game.answered("f", true);
+    game.names("m2", "g", "src/ball.rs");
+    assert_eq!(game.judge("", 0, "g", "src/ball.rs", HARMLESS), None, "the next message is judged afresh");
+}
+
+/// An edit sent behind this one, or one that landed, holds nothing back.
+#[test]
+fn only_a_refused_edit_ahead_of_it_holds_an_edit_back() {
+    let game = Crate::new("message-refused-behind");
+    for (id, file) in [("a", "src/door.rs"), ("b", "src/ball.rs"), ("c", "src/lib.rs")] {
+        game.names("m1", id, file);
+    }
+    game.answered("a", false);
+    game.answered("c", true);
+    assert_eq!(game.judge("", 0, "b", "src/ball.rs", HARMLESS), None);
+}
+
 /// The check itself is as before: a message of its own that takes a used item away is refused each time.
 #[test]
 fn a_used_item_stays_refused_in_a_later_message() {

@@ -8,13 +8,14 @@ use std::rc::Rc;
 
 use hook_core::CheckError;
 use kit_base::gate_dry_flag::is_gate_dry_run;
-use kit_base::jspath::{dirname, Style};
+use kit_base::jspath::{dirname, slashed, Style};
 use kit_base::local_path::LocalPath;
 use kit_broker::build_globs::is_build_input;
 use kit_broker::slots::admitted_edit::{mark_tree, message_mark, unmark_call};
 use kit_broker::slots::build_write_hold::unmark_admitted;
 use kit_broker::slots::tree_hold::Tree;
 use kit_broker::slots::write_window::Place;
+use kit_store::frameworks::turn_writes::repo_relative;
 use kit_store::subagent_transcript::{message_edits, MessageEdits};
 use serde_json::{Map, Value};
 
@@ -45,6 +46,24 @@ impl<'a> Edit<'a> {
             Some((self.local(file)?, input.clone()))
         };
         self.message().map_or_else(Vec::new, |message| message.later.iter().filter_map(named).collect())
+    }
+
+    /// The other files of this one's crate that the message edits, relative to the repo: those of the edits refused ahead
+    /// of this one, and those of the edits still to come. Build output under `target/` is no part of a crate.
+    pub(crate) fn refused_and_later_of_the_crate(&self) -> (Vec<String>, Vec<String>) {
+        let crate_of = |file: &str| {
+            let root = removed_in_use::crate_root(file).filter(|_| is_build_input(file))?;
+            let below = slashed(file.strip_prefix(&root).unwrap_or(file));
+            (!below.starts_with("/target/")).then(|| slashed(&root).to_lowercase())
+        };
+        let (Some(message), Some(own)) = (self.message(), crate_of(&self.file)) else { return Default::default() };
+        let of_the_crate = |file: LocalPath| {
+            let file = file.into_string();
+            (crate_of(&file).as_ref() == Some(&own)).then(|| repo_relative(&file, &self.call.env))
+        };
+        let refused = message.refused.iter().filter_map(|file| of_the_crate(self.local(file)?)).collect();
+        let later = self.later_edits().into_iter().filter_map(|(file, _)| of_the_crate(file)).collect();
+        (refused, later)
     }
 
     fn place(&self) -> Place<'_> {

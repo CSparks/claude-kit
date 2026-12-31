@@ -231,15 +231,22 @@ impl<'a> Edit<'a> {
         if !is_build_input(&self.file) {
             return Ok(None);
         }
-        let earlier = refusal_of_message(&self.file, writer, || self.sent(), self.now, &self.call.env)?;
-        Ok(earlier.map(|earlier| {
-            let refused = earlier["file"].as_str().unwrap_or("");
-            format!(
-                "BLOCKED: an earlier edit of this message to this crate ({refused}) was refused, so {} is refused too (check-id {HOLDER_CHECK}, KIT-T2564).\n  The edits of one message stand together: letting the rest through would leave the crate half edited.\n  An edit that does not depend on it can go in a new message now. Once what refused it is cleared, send the others again in a new message, in an order that compiles at each step: add the new item, move its uses, take the old away last; in one file, one Edit of both.\n{}",
-                self.rel,
-                self.footer()
-            )
-        }))
+        let noted = refusal_of_message(&self.file, writer, || self.sent(), self.now, &self.call.env)?;
+        let noted = noted.and_then(|earlier| Some(repo_relative(earlier["file"].as_str()?, &self.call.env)));
+        let (refused, later) = self.refused_and_later_of_the_crate();
+        let Some(first) = noted.or_else(|| refused.first().cloned()) else { return Ok(None) };
+        let mut together = vec![first.clone()];
+        for file in refused.into_iter().chain([self.rel.clone()]).chain(later) {
+            if !together.contains(&file) {
+                together.push(file);
+            }
+        }
+        Ok(Some(format!(
+            "BLOCKED: an earlier edit of this message to this crate ({first}) was refused, so {} is refused too (check-id {HOLDER_CHECK}, KIT-T2564, KIT-T2685).\n  The edits of one message stand together: letting the rest through would leave the crate half edited.\n  Once what refused it is cleared (a file the tool calls unread or changed takes a Read), send these again in one new message: {}\n  Send them in an order that compiles at each step: add the new item, move its uses, take the old away last; in one file, one Edit of both. An edit that does not depend on them can go in a new message now.\n{}",
+            self.rel,
+            together.join(", "),
+            self.footer()
+        )))
     }
 
     /// Later edits of this message inside `scope` are refused with this one.
