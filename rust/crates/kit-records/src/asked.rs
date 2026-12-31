@@ -2,7 +2,7 @@
 //! `<claude home>/claude-kit-asked/`; [`hook_reply_rules::asked_store`] holds its format.
 
 use hook_reply_rules::asked_notify::{answered, desktop};
-use hook_reply_rules::asked_page::{questions_url, write_page};
+use hook_reply_rules::asked_page;
 use hook_reply_rules::asked_scan::NewQuestion;
 use hook_reply_rules::asked_store::{self as store, asked_dir, Record};
 use hook_reply_rules::project_name::project_name_for;
@@ -65,7 +65,7 @@ impl Asked<'_> {
     }
 
     fn write_page(&self) -> Result<(), String> {
-        write_page(&self.dir, &self.call.env).map_err(|why| why.to_string())
+        asked_page::write_forwarder(&self.dir).map_err(|why| why.to_string())
     }
 
     fn answer(&self) -> Said {
@@ -135,7 +135,7 @@ impl Asked<'_> {
 
     fn page(&self) -> Said {
         self.write_page()?;
-        Ok(questions_url(&self.dir, &self.call.env))
+        Ok(asked_page::questions_address(&self.dir))
     }
 }
 

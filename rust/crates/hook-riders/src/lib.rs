@@ -1,5 +1,5 @@
 //! The small riders (`hook_core::riders`): notices that a prompt carries to the main thread, the record of the maintainer's
-//! questions, the report line a subagent owes, and the web UI's start. One module per script under `hooks/`.
+//! questions, and the report line a subagent owes. One module per check.
 
 use hook_core::{Call, Check};
 use hook_dispatch_rules::model_lineup::capability_status;
@@ -20,10 +20,8 @@ mod reply_shape_notice;
 mod session_words;
 mod uat_due_notice;
 mod web_ui;
-mod web_ui_ensure;
 
 pub const CHECKS: &[&dyn Check] = &[
-    &web_ui_ensure::WebUiEnsure,
     &asked_capture::AskedCapture,
     &uat_due_notice::UatDueNotice,
     &capability_stale_notice::CapabilityStaleNotice,

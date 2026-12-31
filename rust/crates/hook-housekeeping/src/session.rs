@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use hook_core::{Answer, Call};
-use hook_reply_rules::asked_page::questions_url;
+use hook_reply_rules::asked_page;
 use hook_reply_rules::asked_store::{asked_dir, summary_line};
 use hook_reply_rules::stop::turn_store;
 use hook_session_rules::process_tree::process_table;
@@ -135,7 +135,7 @@ pub(crate) fn start(call: &Call, facts: &Facts) -> Answer {
     reminders.extend(lines::context_review(call));
     reminders.extend(lines::subagent_model(call));
     let asked = asked_dir(&call.env);
-    let line = summary_line(&asked, Some(&questions_url(&asked, &call.env)));
+    let line = summary_line(&asked, Some(&asked_page::questions_address(&asked)));
     reminders.extend(Some(line).filter(|l| !l.is_empty()));
     let storage = |run: &Run| Some(build_storage_lines(run.now_ms, &run.repo, &run.env).join("\n"));
     reminders.extend(facts.tell(&STORAGE, [call.payload.session_id(), &call.cwd], &call.env, call.clock.now_ms, storage));

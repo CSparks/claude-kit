@@ -4,7 +4,7 @@
 
 use hook_core::{Answer, Call, Check, Verdict};
 use hook_reply_rules::asked_notice::{pending_notice, AskedRecord};
-use hook_reply_rules::asked_page::write_page;
+use hook_reply_rules::asked_page;
 use hook_reply_rules::asked_scan::{scan_transcript, Scan};
 use hook_reply_rules::asked_store::{add_question, asked_dir, open_for, Record};
 use hook_reply_rules::project_name::project_name_for;
@@ -48,7 +48,7 @@ impl Check for AskedGate {
                 return Err(error.into());
             }
             if !captured.made.is_empty() {
-                write_page(&dir, &call.env)?;
+                asked_page::write_forwarder(&dir)?;
             }
         }
         let open = open_for(&dir, session);

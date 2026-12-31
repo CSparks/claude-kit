@@ -4,7 +4,7 @@
 
 use hook_core::{Answer, Call, Check, Event, Verdict};
 use hook_reply_rules::asked_notice::{address_notice, answers_notice, recorded_notice, AskedRecord};
-use hook_reply_rules::asked_page::{questions_url, write_page};
+use hook_reply_rules::asked_page;
 use hook_reply_rules::asked_scan::{capture_messages, human_messages, scan_or_skip, scan_transcript, Captured, NewQuestion, Scan};
 use hook_reply_rules::asked_store::{add_question, asked_dir, mark_told, unannounced, Record};
 use hook_reply_rules::project_name::{cached_registry, project_name_for};
@@ -57,16 +57,16 @@ impl Check for AskedCapture {
         if made.is_empty() && unseen.is_empty() && !tell_address {
             return Ok(Answer::pass());
         }
-        write_page(&dir, &call.env)?;
+        asked_page::write_forwarder(&dir)?;
         let mut parts = Vec::new();
         if tell_address {
             mark_address_told(&web, &call.iso_now())?;
-            parts.push(address_notice(&questions_url(&dir, &call.env)));
+            parts.push(address_notice(&asked_page::questions_address(&dir)));
         }
         if !unseen.is_empty() {
             let ids: Vec<&str> = unseen.iter().map(|r| r.id.as_str()).collect();
             mark_told(&dir, &ids, session, &call.iso_now())?;
-            parts.push(answers_notice(&notices(&unseen), &questions_url(&dir, &call.env)));
+            parts.push(answers_notice(&notices(&unseen), &asked_page::questions_address(&dir)));
         }
         if !made.is_empty() {
             parts.push(recorded_notice(&notices(&made)));

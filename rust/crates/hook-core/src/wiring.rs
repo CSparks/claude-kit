@@ -136,9 +136,10 @@ pub const REPLACED: &[Replaced] = &[
 ];
 
 /// JavaScript hooks that run no more in Rust, and need no port: `lint` and `jscpd` (KIT-D223, KIT-D224), whose findings
-/// no agent saw, `code-graph` (KIT-D225), whose map nobody read, and the two that refreshed the database, which
-/// `kit-cache-watch` keeps level with the files (KIT-D222).
-pub const RETIRED: &[&str] = &["lint", "jscpd", "code-graph", "hydrate-cache", "git-pull-hydrate"];
+/// no agent saw, `code-graph` (KIT-D225), whose map nobody read, the two that refreshed the database, which
+/// `kit-cache-watch` keeps level with the files (KIT-D222), and the rider that started the web page's two Node servers: the
+/// hook service serves the page (KIT-D249).
+pub const RETIRED: &[&str] = &["lint", "jscpd", "code-graph", "hydrate-cache", "git-pull-hydrate", "web-ui-ensure"];
 
 /// One hook on one event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

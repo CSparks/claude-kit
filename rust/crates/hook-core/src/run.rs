@@ -4,7 +4,7 @@
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::LazyLock;
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use kit_base::excluded_trees;
 use kit_base::file_memo::FileMemo;
@@ -145,13 +145,11 @@ impl Runner {
     }
 
     fn lanes(&self, call: &Call) -> Vec<Lane> {
-        let now = SystemTime::now();
         wiring::hooks_for(call.event(), subject_of(call))
             .iter()
             .filter_map(|wired| {
                 let mut checks = vec![self.check(wired.hook)?];
-                let due = riders::riders_for(call.event(), wired.hook).filter(|rider| riders::due_now(rider, &call.env, now));
-                checks.extend(due.filter_map(|rider| self.check(rider.hook)));
+                checks.extend(riders::riders_for(call.event(), wired.hook).filter_map(|rider| self.check(rider.hook)));
                 Some(Lane { checks, rules_apart: wired.rules_apart })
             })
             .collect()

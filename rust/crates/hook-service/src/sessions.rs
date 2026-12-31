@@ -27,7 +27,7 @@ const NAMES: &[&str] = &[
     "CLAUDE_KIT_REGISTRY", "CLAUDE_KIT_REPO", "CLAUDE_KIT_RULES_APART", "CLAUDE_KIT_RUNTIME", "CLAUDE_KIT_SEARCH_LOG_DIR", "CLAUDE_KIT_STEAMDECK",
     "CLAUDE_KIT_SWEEP_HOME", "CLAUDE_KIT_SWEEP_SCHEDULED", "CLAUDE_KIT_SYNC_WORKER", "CLAUDE_KIT_TASKS_BASE", "CLAUDE_KIT_TRANSCRIPTS_BASE",
     "CLAUDE_KIT_TURN_STATE", "CLAUDE_KIT_UNBOUNDED_AI", "CLAUDE_KIT_WRITE_SETTLE_MS",
-    "CODEX_HOME", "KIT_AGENT", "KIT_USER", "KIT_VITE_PORT", "BROKER_LEGACY_DEFAULTS", "RG_UNATTENDED",
+    "CODEX_HOME", "KIT_AGENT", "KIT_USER","BROKER_LEGACY_DEFAULTS", "RG_UNATTENDED",
     "GIT_ASKPASS", "GIT_AUTHOR_DATE", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_NAME", "GIT_CEILING_DIRECTORIES", "GIT_COMMITTER_DATE",
     "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMON_DIR", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_SYSTEM", "GIT_DIR",
     "GIT_INDEX_FILE", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_WORK_TREE", "GH_CONFIG_DIR", "GH_HOST", "GH_REPO", "SSH_AGENT_PID", "SSH_ASKPASS",
@@ -125,7 +125,7 @@ mod tests {
     /// Not a session's: settings of the service, of Codex's program and of the build runner, a name the compiler reads, and
     /// names the code only sets, takes away or matches.
     const NOT_KEPT: &[&str] = &[
-        "CLAUDE_KIT_BUILD_WIDTH", "CLAUDE_KIT_COMMIT_FREE_BYTES", "CLAUDE_KIT_GAME_RUNNING", DIR_ENV, "CLAUDE_KIT_CODEX_LIMIT_MS", "CLAUDE_KIT_INDEXER",
+        "CLAUDE_KIT_RUN_CANCEL_FILE", "CLAUDE_KIT_UNDER_TEST", "KIT_SERVER_PORT", "CLAUDE_KIT_BUILD_WIDTH", "CLAUDE_KIT_COMMIT_FREE_BYTES", "CLAUDE_KIT_GAME_RUNNING", DIR_ENV, "CLAUDE_KIT_CODEX_LIMIT_MS", "CLAUDE_KIT_INDEXER",
         "CARGO_MANIFEST_DIR", "NODE_PATH", "GIT_CONFIG_COUNT", "GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT", "GIT_EDITOR", "GIT_SEQUENCE_EDITOR",
         "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX", "GH_TOKEN", "GITHUB_TOKEN", SESSION_ID,
     ];
@@ -142,8 +142,9 @@ mod tests {
         }
     }
 
-    /// Programs with an environment of their own, and commands, whose request carries every variable of the caller.
-    const NO_HOOKS: &[&str] = &["hook-parity", "kit-build", "kit-builds", "kit-cap", "kit-q", "kit-t"];
+    /// Programs with an environment of their own, the web page, which has the service's, and commands, whose request carries
+    /// every variable of the caller.
+    const NO_HOOKS: &[&str] = &["hook-parity", "kit-build", "kit-builds", "kit-cap", "kit-q", "kit-records", "kit-sweep", "kit-t", "kit-web"];
 
     #[test]
     fn every_variable_the_hooks_read_is_named() {

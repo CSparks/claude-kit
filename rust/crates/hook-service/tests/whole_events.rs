@@ -235,8 +235,7 @@ fn on_every_event_a_check_that_panics_stops_no_other() {
         let runner = runner_with(Some(Box::leak(Box::new(Panics(first)))));
         let answered = runner.answer(&call(&side, &payload)).expect("the event is answered");
         let ran: Vec<&str> = answered.runs.iter().map(|run| run.hook).collect();
-        // The web UI's rider runs once in ten seconds, whatever the event.
-        for hook in wired(&payload).into_iter().filter(|hook| *hook != "web-ui-ensure") {
+        for hook in wired(&payload) {
             assert!(ran.contains(&hook), "{}: {hook} did not run beside {first}: {ran:?}", label(&payload));
         }
         assert_eq!(answered.failures.iter().filter(|failure| failure.check == "panics").count(), 1, "{}", label(&payload));

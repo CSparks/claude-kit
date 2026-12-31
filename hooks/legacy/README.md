@@ -93,7 +93,7 @@ The names of the Rust hooks, with their events and tools, are in `rust/crates/ho
 | `uat-due-notice.mjs` | `hook-riders` |
 | `upstream-gate.mjs` | `hook-upstream-gate` |
 | `wait-poll.mjs` | `hook-wait-poll` |
-| `web-ui-ensure.mjs` | `hook-riders` |
+| `web-ui-ensure.mjs` | none: retired, `hook-service` serves the web page |
 | `workflow-gate.mjs` | `hook-workflow-gate` |
 | `workspace-crate-guard.mjs` | `hook-workspace-crate-guard` |
 | `worktree-guard.mjs` | `hook-worktree-guard` |

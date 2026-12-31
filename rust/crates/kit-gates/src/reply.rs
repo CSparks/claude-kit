@@ -23,7 +23,7 @@ pub const REPLY_CHECKS: [&dyn Check; 9] = [
 
 /// The Stop checks and riders that judge something else than the reply's text. A Stop check on neither list fails this
 /// crate's test, so none is ever missing here in silence.
-pub const NOT_OF_THE_REPLY: [&str; 13] = [
+pub const NOT_OF_THE_REPLY: &[&str] = &[
     "housekeeping",
     "sync-data",
     "question-brief-audit",
@@ -34,7 +34,6 @@ pub const NOT_OF_THE_REPLY: [&str; 13] = [
     "successor-gate",
     "orphan-reaper",
     "progress",
-    "web-ui-ensure",
     "asked-gate",
     "idle-stop-gate",
 ];

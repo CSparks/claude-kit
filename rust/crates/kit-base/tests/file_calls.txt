@@ -50,8 +50,7 @@ hook-build-wrap/src/writer_notes.rs 4
 hook-claims-release-gate/src/done_call.rs 6
 hook-claims-release-gate/src/stamp.rs 6
 hook-context7-ledger/src/lib.rs 2
-hook-core/src/heartbeat.rs 3
-hook-core/src/riders.rs 5
+hook-core/src/heartbeat.rs 4
 hook-core/src/strictness.rs 3
 hook-crate-check/src/run_credits.rs 2
 hook-dispatch-guard/src/agent_loaded.rs 2
@@ -70,14 +69,13 @@ hook-orient/src/notices/alerts.rs 2
 hook-orient/src/notices/composed.rs 1
 hook-orient/src/notices/devices.rs 1
 hook-orphan-reaper/src/lib.rs 1
-hook-reply-rules/src/asked_page.rs 7
+hook-reply-rules/src/asked_page.rs 5
 hook-reply-rules/src/asked_store.rs 6
 hook-reply-rules/src/question_audits.rs 3
 hook-reply-rules/src/stop_rules_config.rs 1
 hook-riders/src/asset_handback.rs 2
 hook-riders/src/gates_off_notice.rs 11
 hook-riders/src/web_ui.rs 3
-hook-riders/src/web_ui_ensure.rs 10
 hook-service/ 64
 hook-session-rules/src/handback.rs 2
 hook-session-rules/src/rule_block.rs 1

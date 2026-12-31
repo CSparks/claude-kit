@@ -10,10 +10,20 @@ use kit_base::Env;
 use kit_store::turn_state;
 
 use crate::payload::{Event, Payload};
-use crate::riders::uid;
 
 const FOLDER: &str = "gate-heartbeats";
 const NAME_MAX: usize = 80;
+
+/// The user's id as the JavaScript names the state folder after it; `None` on Windows.
+fn uid(env: &Env) -> Option<u32> {
+    #[cfg(unix)]
+    return fs::metadata(env.home_dir()).ok().map(|home| std::os::unix::fs::MetadataExt::uid(&home));
+    #[cfg(not(unix))]
+    {
+        let _ = env;
+        None
+    }
+}
 
 /// A name as a file name: each unsafe UTF-16 unit is `_`, 80 at most.
 pub fn safe(text: &str) -> String {

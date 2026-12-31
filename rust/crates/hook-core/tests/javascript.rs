@@ -46,12 +46,12 @@ fn the_wiring_table_is_the_wiring_file() {
 #[test]
 fn the_riders_and_habits_are_the_javascripts() {
     let code = "import { RIDERS } from './hooks/legacy/lib/riders.mjs'; import { HABITS } from './hooks/legacy/lib/refused-habits.mjs';
-        process.stdout.write(JSON.stringify([RIDERS.map((r) => [r.event, r.carrier, r.script, r.everyMs ?? null]), Object.entries(HABITS)]));";
-    let theirs = node(code, &Value::Null);
-    let riders: Vec<Value> = RIDERS
-        .iter()
-        .map(|r| json!([r.event.name(), format!("{}.mjs", r.carrier), format!("{}.mjs", r.hook), r.every.map(|every| every.as_millis() as u64)]))
-        .collect();
+        const left = JSON.parse(readFileSync(0, 'utf8')).map((hook) => `${hook}.mjs`);
+        const riders = RIDERS.filter((r) => !left.includes(r.script)).map((r) => [r.event, r.carrier, r.script, r.everyMs ?? null]);
+        process.stdout.write(JSON.stringify([riders, Object.entries(HABITS)]));";
+    let theirs = node(&format!("import {{ readFileSync }} from 'node:fs'; {code}"), &json!(wiring::RETIRED));
+    let riders: Vec<Value> =
+        RIDERS.iter().map(|r| json!([r.event.name(), format!("{}.mjs", r.carrier), format!("{}.mjs", r.hook), null])).collect();
     assert_eq!(json!([riders, strictness::HABITS]), theirs);
 }
 
