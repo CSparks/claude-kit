@@ -73,13 +73,15 @@ pub fn linked_profile(path: &str) -> Option<String> {
     jspath::realpath(path).filter(|real| is_profile(real) && is_outside_source(real))
 }
 
-fn profiles_of(dir: &str) -> Vec<String> {
+fn profiles_of(dir: &str, verified: bool, children: Vec<Entry>) -> Vec<String> {
     let mut found = Vec::new();
-    for entry in entries(dir) {
+    for entry in children {
         let path = join(dir, &entry.name);
         if PROFILES.contains(&entry.name.as_str()) {
             let is_one = if entry.is_link { linked_profile(&path).is_some() } else { entry.is_dir && is_profile(&path) };
             found.extend(is_one.then_some(path));
+        } else if verified && entry.is_dir && !entry.is_link && is_custom_profile(&path) {
+            found.push(path);
         } else if entry.is_dir && TRIPLE.is_match(&entry.name) {
             found.extend(subfolders(&path).iter().map(|profile| join(&path, &profile.name)).filter(|profile| is_profile(profile)));
         }
@@ -87,18 +89,25 @@ fn profiles_of(dir: &str) -> Vec<String> {
     found
 }
 
+/// Unlike conventional profile names, a custom name needs both an actual fingerprint directory and Cargo's lock.
+fn is_custom_profile(path: &str) -> bool {
+    crate::stat::is_folder(&join(path, ".fingerprint")) && !crate::lock::lock_files(path).is_empty()
+}
+
 fn describe(dir: &str, primary: bool, depth: usize) -> Option<BuildDir> {
-    let profiles = profiles_of(dir);
+    let children = entries(dir);
+    let verified = primary || (children.iter().any(|entry| entry.name == TAG && !entry.is_link) && has_signature(dir));
+    let profiles = profiles_of(dir, verified, children);
     if profiles.is_empty() {
         return None;
     }
-    let is_lane = |entry: &Entry| !PROFILES.contains(&entry.name.as_str()) && !TRIPLE.is_match(&entry.name);
+    let is_lane = |entry: &Entry| !PROFILES.contains(&entry.name.as_str()) && !TRIPLE.is_match(&entry.name) && !profiles.contains(&join(dir, &entry.name));
     let lanes = if depth < MOST_LANES_DEEP {
         subfolders(dir).iter().filter(|entry| is_lane(entry)).filter_map(|entry| describe(&join(dir, &entry.name), false, depth + 1)).collect()
     } else {
         Vec::new()
     };
-    let cargo = (primary || has_signature(dir)) && profiles.iter().any(|profile| exists(&join(profile, PROFILE_MARKERS[0])));
+    let cargo = verified && profiles.iter().any(|profile| exists(&join(profile, PROFILE_MARKERS[0])));
     Some(BuildDir { dir: dir.to_string(), primary, cargo, profiles, lanes })
 }
 
@@ -121,4 +130,18 @@ pub fn find_build_dirs(root: &str, skip: &dyn Fn(&str) -> bool) -> Vec<BuildDir>
 /// The build folder that `dir` is.
 pub fn build_dir_at(dir: &str) -> Option<BuildDir> {
     describe(dir, is_primary(dir), 0)
+}
+
+#[test]
+fn custom_profiles_need_cargo_markers_and_a_verified_parent() {
+    let root = std::env::temp_dir().join(format!("kit-custom-{}", std::process::id()));
+    let dir = root.to_str().unwrap();
+    std::fs::create_dir_all(root.join("profiling/.fingerprint")).unwrap();
+    std::fs::write(root.join("profiling/.cargo-lock"), "").unwrap();
+    std::fs::create_dir_all(root.join("notes/deps")).unwrap();
+    assert!(build_dir_at(dir).is_none());
+    std::fs::write(root.join(TAG), SIGNATURE).unwrap();
+    let found = build_dir_at(dir);
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(found.unwrap().profiles, vec![join(dir, "profiling")]);
 }
