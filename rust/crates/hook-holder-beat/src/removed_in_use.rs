@@ -36,9 +36,11 @@ struct Item {
     function: bool,
 }
 
-/// The items declared at the margin: what a method or a nested module declares is not another file's to name.
+/// The items declared at the margin: what a method or a nested module declares is not another file's to name, and
+/// `const _` has no name.
 fn declared(text: &str) -> BTreeSet<Item> {
-    DECLARATION.captures_iter(text).map(|found| Item { name: found[3].to_string(), public: found.get(1).is_some(), function: found.get(2).is_some() }).collect()
+    let named = DECLARATION.captures_iter(text).filter(|found| &found[3] != "_");
+    named.map(|found| Item { name: found[3].to_string(), public: found.get(1).is_some(), function: found.get(2).is_some() }).collect()
 }
 
 /// Those of `items` that `text` neither declares nor brings in by a `use`, under their name. An ordinary edit takes nothing

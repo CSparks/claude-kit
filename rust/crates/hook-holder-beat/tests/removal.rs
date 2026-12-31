@@ -51,6 +51,16 @@ fn a_private_item_taken_away_before_its_last_use_is_refused_with_the_line() {
     assert_eq!(game.edit("const LIMIT: u32 = 3;\npub fn roll() -> u32 {\n    LIMIT\n}", "pub fn roll() -> u32 {\n    3\n}"), None, "both at once");
 }
 
+/// `const _` has no name, so no lifetime `'_` is a use of it (KIT-T2657).
+#[test]
+fn an_unnamed_constant_is_taken_away_without_a_use() {
+    let game = Crate::new();
+    let checked = "const _: () = assert!(LIMIT > 2);\n";
+    game.temp.write("repo/src/ball.rs", &format!("{BALL}{checked}struct Draft<'a>(&'a u32);\nimpl Draft<'_> {{\n    fn of(_: u32) {{}}\n}}\n"));
+    assert_eq!(game.edit(checked, ""), None);
+    assert!(game.edit("const LIMIT: u32 = 3;\n", "").is_some(), "a named one is still held");
+}
+
 #[test]
 fn a_public_item_used_in_another_file_is_refused_with_every_place() {
     let game = Crate::new();
