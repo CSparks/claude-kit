@@ -1,6 +1,7 @@
 //! Keeps the orientation inside what the harness inlines (hooks/lib/orient-budget.mjs): the lowest-priority blocks
 //! are cut to a header, a few lines and a pointer to the full text.
 
+use kit_background_facts::line;
 use kit_base::jspath::{self, Style};
 use kit_base::paths::project_name;
 use kit_base::{jstext, stat_cache};
@@ -154,8 +155,14 @@ pub fn fit_and_keep(ctx: &mut Ctx) -> String {
     let file = jspath::join(Style::native(), &[&dir, &format!("orient-{}.txt", project_name(&ctx.root))]);
     let (text, demoted) = fit(&full, ORIENT_BUDGET_BYTES - COST_LINE_RESERVE_BYTES, &format!(" — full: {file}"));
     if demoted && std::path::Path::new(&dir).is_absolute() && !ctx.call.time_is_up() {
-        // The pointer is then dead; the trimmed text still stands.
-        let _ = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&file, &full));
+        // Without the file the pointer is dead; the trimmed text still stands.
+        let keep = move || drop(std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&file, &full)));
+        // A process that ends with its answer would take a thread with it.
+        if line::is_open() {
+            let _ = std::thread::Builder::new().name("orientation-text".into()).spawn(keep);
+        } else {
+            keep();
+        }
     }
     text
 }

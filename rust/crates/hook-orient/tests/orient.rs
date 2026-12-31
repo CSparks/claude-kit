@@ -10,9 +10,11 @@ use serde_json::json;
 
 const KIT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
 static NEVER: Facts = Facts::starting_with(|_| {});
-static NEVER_ORIENT: Orient = Orient { facts: &NEVER };
+/// Long enough for every section, however busy the machine.
+const PATIENT: std::time::Duration = std::time::Duration::from_secs(60);
+static NEVER_ORIENT: Orient = Orient { facts: &NEVER, wait: PATIENT };
 static NOW: Facts = Facts::starting_with(Job::run);
-static NOW_ORIENT: Orient = Orient { facts: &NOW };
+static NOW_ORIENT: Orient = Orient { facts: &NOW, wait: PATIENT };
 
 struct Fixture {
     dir: TempDir,

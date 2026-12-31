@@ -188,13 +188,11 @@ pub fn section(ctx: &mut Ctx) {
             }
         }
     }
-    // The banners go to the top, under the first line.
     let mut top: Vec<String> = repos.iter().flat_map(|(repo, _)| locks::lines(ctx, repo)).collect();
     top.extend(banner);
     top.extend(memory::banner(&ctx.call.env, &ctx.root));
     if !diverged.is_empty() {
         top.push(format!("!! DIVERGED FROM ORIGIN: {} — fetch + rebase BEFORE working; two machines hold different history.", diverged.join(", ")));
     }
-    let at = ctx.out.len().min(1);
-    ctx.out.splice(at..at, top);
+    ctx.top.extend(top);
 }

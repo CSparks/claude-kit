@@ -14,7 +14,7 @@ use serde_json::json;
 
 const MINUTE: i64 = 60_000;
 static FACTS: Facts = Facts::starting_with(Job::run);
-static ORIENT: Orient = Orient { facts: &FACTS };
+static ORIENT: Orient = Orient { facts: &FACTS, wait: common::PATIENT };
 
 fn commit(fixture: &Fixture, repo: &str, message: &str) {
     let who = ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", message];

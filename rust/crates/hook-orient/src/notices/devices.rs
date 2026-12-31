@@ -8,6 +8,7 @@ use kit_store::registry::{read_registry, registry_path};
 use serde_json::Value;
 
 use super::alerts::pending_alert;
+use crate::Ctx;
 
 const RESERVED_ENV: [&str; 7] = ["PATH", "HOME", "SHELL", "IFS", "ENV", "BASH_ENV", "BASH_FUNC_"];
 const RESERVED_PREFIX: [&str; 4] = ["LD_", "RUSTC", "RUSTUP_", "CARGO"];
@@ -93,6 +94,11 @@ fn target(call: &Call) -> Option<Target> {
     let key = text("key").unwrap_or(DEFAULT_KEY);
     let key = key.strip_prefix('~').map_or_else(|| key.to_string(), |rest| format!("{home}{rest}"));
     Some(Target { host, user, key })
+}
+
+pub fn section(ctx: &mut Ctx) {
+    let found = lines(ctx.call, &ctx.root);
+    ctx.out.extend(found);
 }
 
 pub fn lines(call: &Call, root: &str) -> Vec<String> {

@@ -149,7 +149,7 @@ fn a_start_with_no_home_folder_writes_no_registry_and_says_so() {
     let call = fixture.call().env("HOME", "").env("USERPROFILE", "").build();
     let mut ctx = hook_orient::Ctx::new(&call, &common::NEVER);
     hook_orient::worktree::section(&mut ctx);
-    let text = ctx.out.join("\n");
+    let text = ctx.top.join("\n");
     assert!(text.contains("!! PROJECT NOT RECORDED: no home folder is set"), "{text}");
     for base in [env!("CARGO_MANIFEST_DIR").to_string(), fixture.dir.path("repo")] {
         assert!(!std::path::Path::new(&base).join(".claude/claude-kit-projects.json").exists(), "{base} got a registry");

@@ -6,7 +6,7 @@ use common::{now_ms, Fixture, NOW};
 use hook_orient::Orient;
 use serde_json::json;
 
-static ORIENT: Orient = Orient { facts: &NOW };
+static ORIENT: Orient = Orient { facts: &NOW, wait: common::PATIENT };
 
 #[test]
 fn a_start_says_that_the_last_fetch_failed() {

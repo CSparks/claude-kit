@@ -6,7 +6,7 @@ use common::{Fixture, NEVER};
 use hook_orient::budget::ORIENT_BUDGET_BYTES;
 use hook_orient::Orient;
 
-static ORIENT: Orient = Orient { facts: &NEVER };
+static ORIENT: Orient = Orient { facts: &NEVER, wait: common::PATIENT };
 
 fn start(fixture: &Fixture) -> String {
     fixture.call().env("CLAUDE_KIT_RULES_APART", "1").run(&ORIENT).expect("orients").printed

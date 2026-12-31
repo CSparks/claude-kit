@@ -18,7 +18,7 @@ use kit_store::registry::{read_registry, registry_path};
 
 use crate::budget::starts_block;
 use crate::facts::{broker, pending};
-use crate::{clip, comments, concerns, store_lists, Ctx};
+use crate::{clip, Ctx};
 
 pub mod alerts;
 pub mod composed;
@@ -89,7 +89,7 @@ pub fn uat(ctx: &mut Ctx) {
     }
 }
 
-fn accepted_forms(ctx: &mut Ctx) {
+pub fn accepted_forms(ctx: &mut Ctx) {
     ctx.out.push("--- ACCEPTED FORMS (what a gate asks for) ---".into());
     ctx.out.push(conflict_and_size_line());
     if std::path::Path::new(&ctx.root).join("Cargo.toml").exists() {
@@ -107,34 +107,27 @@ fn accepted_forms(ctx: &mut Ctx) {
 }
 
 pub fn warnings(ctx: &mut Ctx) {
-    let env = &ctx.call.env;
-    env.timed("orient.warnings.forms", || accepted_forms(ctx));
     let (kit_root, root) = (&ctx.call.kit_root, ctx.root.clone());
-    if env.timed("orient.warnings.framework", || consumes_framework(&root, kit_root)) || screenshots::has_intake(&root) {
-        ctx.out.extend(env.timed("orient.warnings.screenshots", || screenshots::lines(&root)));
+    if consumes_framework(&root, kit_root) || screenshots::has_intake(&root) {
+        ctx.out.extend(screenshots::lines(&root));
     }
-    let broker = env.timed("orient.warnings.broker", || broker(ctx));
-    if let Some((found, checked)) = &broker {
+    if let Some((found, checked)) = broker(ctx) {
         ctx.out.extend(found.health.iter().map(|w| format!("!! {w} ({checked})")));
     }
-    env.timed("orient.warnings.alerts", || {
-        ctx.out.extend(alerts::data_sync(ctx.call));
-        ctx.out.extend(alerts::publish_follow_up(ctx.call));
-        ctx.out.extend(alerts::page_wait(ctx.call));
-    });
-    env.timed("orient.warnings.models", || models::section(ctx));
-    ctx.out.extend(env.timed("orient.warnings.devices", || devices::lines(ctx.call, &root)));
-    env.timed("orient.warnings.kit-tickets", || store_lists::kit_bugs(ctx));
-    match broker {
+    ctx.out.extend(alerts::data_sync(ctx.call));
+    ctx.out.extend(alerts::publish_follow_up(ctx.call));
+    ctx.out.extend(alerts::page_wait(ctx.call));
+}
+
+/// What the build broker says of its own daemon.
+pub fn no_daemon(ctx: &mut Ctx) {
+    match broker(ctx) {
         Some((found, checked)) => ctx.out.extend(found.no_daemon.iter().map(|line| match line.strip_suffix(" ---") {
             Some(header) => format!("{header} ({checked}) ---"),
             None => line.clone(),
         })),
         None => ctx.out.push(pending("BUILD BROKER health")),
     }
-    env.timed("orient.warnings.asked-again", || comments::asked_again(ctx));
-    env.timed("orient.warnings.concerns", || concerns::section(ctx));
-    env.timed("orient.warnings.directives", || store_lists::directives(ctx));
 }
 
 pub fn rulings(ctx: &mut Ctx) {

@@ -11,6 +11,8 @@ use serde_json::{json, Value};
 pub const KIT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
 pub static NEVER: Facts = Facts::starting_with(|_| {});
 pub static NOW: Facts = Facts::starting_with(Job::run);
+/// The wait of a start that is to have every section, however busy the machine.
+pub const PATIENT: std::time::Duration = std::time::Duration::from_secs(60);
 
 pub struct Fixture {
     pub dir: TempDir,

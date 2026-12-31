@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Fixture, NOW};
+use common::{Fixture, NOW, PATIENT};
 use hook_core::Check;
 use hook_orient::live::{still_live, Agent};
 use hook_orient::store_lists::kit_bugs;
@@ -80,7 +80,7 @@ fn what_the_tickets_say_is_put_before_the_session() {
     let db = hydrated(&fixture, "repo");
     // The rules apart, so the fitting cuts nothing asserted here.
     let call = fixture.call().env("CLAUDE_KIT_DB", &db).env("CLAUDE_KIT_RULES_APART", "1").build();
-    let orient = Orient { facts: &NOW };
+    let orient = Orient { facts: &NOW, wait: PATIENT };
     // The second start has every background answer.
     let _ = orient.run(&call);
     let answer = orient.run(&call).expect("a start passes");
@@ -105,6 +105,6 @@ fn a_session_with_no_store_names_the_topics_of_the_catch_all() {
     let db = hydrated(&fixture, "catch");
     let loose = serde_json::json!({ "hook_event_name": "SessionStart", "source": "startup", "session_id": "s1", "cwd": fixture.dir.path("loose") });
     let call = fixture.call_of(loose).env("CLAUDE_KIT_UNBOUNDED_AI", &fixture.dir.path("catch/.ai")).env("CLAUDE_KIT_DB", &db).build();
-    let text = Orient { facts: &NOW }.run(&call).expect("a start passes").printed;
+    let text = Orient { facts: &NOW, wait: PATIENT }.run(&call).expect("a start passes").printed;
     assert!(text.contains("topics: gardens (1, 2026-02-03)   [q topics]"), "{text}");
 }
