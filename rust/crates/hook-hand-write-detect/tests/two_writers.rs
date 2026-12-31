@@ -1,11 +1,13 @@
-//! A shell call beside another writer's Edit of a file: whose change it is (KIT-T2689).
+//! A shell call beside another writer's Edit of a file: whose change it is (KIT-T2689, KIT-T2691).
 
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 
-use hook_hand_write_detect::edits::drop_landed_edits;
+use hook_hand_write_detect::landed::take_landed_edits;
 use hook_hand_write_detect::CHECK;
 use kit_store::frameworks::hand_writes::hand_writes;
-use kit_store::tool_writes::record_predicted_write;
+use kit_store::frameworks::turn_writes::record_session_path;
+use kit_store::tool_writes::{hash_of, record_predicted_write, record_tool_write};
 use serde_json::json;
 use tree_changes::testing::Repo;
 
@@ -23,6 +25,12 @@ fn announce(repo: &Repo, writer: &str, rel: &str) {
     record_predicted_write(&tree_changes::turns_of(&call), &repo.root(), rel, Path::new(&file), &json!({ "content": ANNOUNCED }), writer, call.clock.now_ms, &call.env);
 }
 
+/// What the recorder after `writer`'s Write leaves for a file that holds `text`.
+fn confirm(repo: &Repo, writer: &str, rel: &str, text: &str) {
+    let call = repo.event("PostToolUse", "S1", "edit", "");
+    record_tool_write(&tree_changes::turns_of(&call), &repo.root(), rel, &hash_of(text.as_bytes()), call.clock.now_ms, writer, false);
+}
+
 fn told(repo: &Repo, command: &str, action: impl FnOnce()) -> String {
     repo.call(CHECK, command, action).0.refusal.unwrap_or_default()
 }
@@ -31,8 +39,17 @@ fn held(repo: &Repo) -> Vec<String> {
     hand_writes(&tree_changes::turns_of(&repo.event("PostToolUse", "S1", "x", "")), &repo.root(), "S1")
 }
 
+/// Whether the commit gate refuses the file as it stands now.
+fn is_refused_at_the_commit(repo: &Repo) -> bool {
+    let call = repo.event("PreToolUse", "S1", "commit", "git commit -m \"change KIT-T1\"");
+    // The session's own path, so that only the hold can refuse it.
+    record_session_path(&tree_changes::turns_of(&call), &repo.root(), FILE, "S1", &call.env);
+    repo.git(&["add", FILE]);
+    hook_commit_gate::CHECK.run(&call).expect("the gate runs").refusal.unwrap_or_default().contains(FILE)
+}
+
 #[test]
-fn an_edit_of_another_agent_that_is_landing_is_not_the_calls() {
+fn an_edit_that_is_landing_is_not_the_calls_and_is_held_until_it_is_confirmed() {
     for writer in [PLANTER, "S2|"] {
         let repo = Repo::new();
         let text = told(&repo, READER, || {
@@ -41,7 +58,12 @@ fn an_edit_of_another_agent_that_is_landing_is_not_the_calls() {
             repo.write(FILE, NEW);
         });
         assert_eq!(text, "", "{writer}");
-        assert!(held(&repo).is_empty(), "{writer}");
+        assert_eq!(held(&repo), [FILE], "{writer}");
+        assert!(is_refused_at_the_commit(&repo), "{writer}: no confirmed edit left this text");
+        confirm(&repo, writer, FILE, ANNOUNCED);
+        assert!(is_refused_at_the_commit(&repo), "{writer}: the confirmed text is another one");
+        repo.write(FILE, ANNOUNCED);
+        assert!(!is_refused_at_the_commit(&repo), "{writer}: the file holds the confirmed text");
     }
 }
 
@@ -72,8 +94,17 @@ fn a_shell_write_is_still_named_beside_other_writers() {
 
     let earlier = Repo::new();
     announce(&earlier, PLANTER, FILE);
-    std::thread::sleep(std::time::Duration::from_millis(60));
+    std::thread::sleep(Duration::from_millis(60));
     assert!(told(&earlier, READER, || earlier.write(FILE, NEW)).contains(FILE), "announced before the call");
+
+    let ahead = Repo::new();
+    let text = told(&ahead, READER, || {
+        announce(&ahead, PLANTER, FILE);
+        ahead.write(FILE, NEW);
+        let file = std::fs::File::options().write(true).open(ahead.dir.path(&format!("repo/{FILE}"))).expect("the file is there");
+        file.set_modified(SystemTime::now() + Duration::from_secs(3600)).expect("the date is set");
+    });
+    assert!(text.contains(FILE), "a date in the future is no fresh save");
 
     let beside = Repo::new();
     let text = told(&beside, READER, || {
@@ -85,24 +116,25 @@ fn a_shell_write_is_still_named_beside_other_writers() {
     assert_eq!(held(&beside), ["src/b.mjs"]);
 }
 
+/// The files still named, and the ones held without blame.
+fn look(repo: &Repo, command: &str) -> (Vec<String>, Vec<String>) {
+    let call = repo.event("PostToolUse", "S1", "x", command);
+    let mut files = vec![FILE.to_string()];
+    let open = take_landed_edits(&repo.root(), &mut files, call.clock.now_ms, &call);
+    (files, open)
+}
+
 /// The first look read the ledger before the edit announced its text.
 #[test]
 fn the_second_look_finds_an_edit_announced_after_the_first() {
     let repo = Repo::new();
-    let call = repo.event("PostToolUse", "S1", "x", READER);
-    let left = |repo: &Repo| {
-        let mut files = vec![FILE.to_string()];
-        drop_landed_edits(&repo.root(), &mut files, call.clock.now_ms, &call);
-        files
-    };
+    let (file, none) = (vec![FILE.to_string()], Vec::new());
     repo.write(FILE, ANNOUNCED);
-    assert_eq!(left(&repo), [FILE]);
+    assert_eq!(look(&repo, READER), (file.clone(), none.clone()));
     announce(&repo, PLANTER, FILE);
-    repo.record_edit(FILE);
-    assert!(left(&repo).is_empty());
+    assert_eq!(look(&repo, READER), (none.clone(), file.clone()), "announced and not confirmed");
+    confirm(&repo, PLANTER, FILE, ANNOUNCED);
+    assert_eq!(look(&repo, READER), (none.clone(), none.clone()));
     repo.write(FILE, NEW);
-    let mut other = vec![FILE.to_string()];
-    let theirs = repo.event("PostToolUse", "S1", "x", "sed -i s/7/9/ src/a.mjs");
-    drop_landed_edits(&repo.root(), &mut other, theirs.clock.now_ms, &theirs);
-    assert_eq!(other, [FILE], "a text no edit left");
+    assert_eq!(look(&repo, "sed -i s/7/9/ src/a.mjs"), (file, none), "a text no edit left");
 }

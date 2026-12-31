@@ -21,8 +21,10 @@ fn quoted_text_that_names_it_passes() {
     for (tool, command) in [
         ("Bash", "gate-strictness mark claims-release stopped \"a note (KIT-T1) that says claims --done runs alone\""),
         ("Bash", "gate-strictness mark claims-release stopped 'claims --done `a.rs` && git status'"),
-        ("Bash", "export PATH=\"/c/x:$PATH\"; cd /d/kit && gate-strictness mark x stopped \"claims --done a.rs\" 2>&1 | tail -3"),
-        ("Bash", "gh issue comment 4 --body \"send claims --done a.rs alone\"; git status"),
+        ("Bash", "cd /d/kit && gate-strictness mark x stopped \"claims --done a.rs\" 2>&1; echo \"claims --done (noted)\""),
+        ("Bash", "cap bug \"claims --done a.rs (refused)\" --project claude-kit"),
+        ("Bash", "t notes KIT-T1 \"claims --done a.rs (refused)\""),
+        ("Bash", "cd /d/kit && git commit -q -m \"claims --done (alone)\" -- src/a.rs"),
         ("PowerShell", "gate-strictness mark x stopped \"claims --done a.rs (alone)\""),
     ] {
         assert!(!refused(&side, tool, command), "{tool}: {command}");
@@ -53,6 +55,33 @@ fn a_real_call_is_refused_however_it_is_hidden() {
         ("Bash", "gate-strictness mark x stopped \"claims --done a.rs"),
         ("PowerShell", "gate-strictness mark x stopped (claims --done a.rs)"),
         ("PowerShell", "iex \"claims --done a.rs\""),
+        // Reserved words and groups.
+        ("Bash", "if true; then bash -c \"claims --done a.rs\"; fi"),
+        ("Bash", "! bash -c \"claims --done a.rs\""),
+        ("Bash", "if true; then echo \"claims --done a.rs\"; fi | bash"),
+        ("Bash", "{ echo \"claims --done a.rs\"; } | bash"),
+        ("Bash", "(echo \"claims --done a.rs\"; echo x) | bash"),
+        ("Bash", "for x in a; do echo \"claims --done a.rs\"; done | sh"),
+        // A program that is quoted, given by its path, or not known to only store its arguments.
+        ("Bash", "\"/c/Program Files/Git/bin/bash.exe\" -c \"claims --done a.rs\""),
+        ("Bash", "'/c/my tools/run' echo \"claims --done a.rs\""),
+        ("Bash", "\"echo\" \"claims --done a.rs (x)\""),
+        ("Bash", "./gate-strictness mark x stopped \"claims --done a.rs\""),
+        ("Bash", "busybox sh -c \"claims --done a.rs\""),
+        ("Bash", "gh issue comment 4 --body \"claims --done a.rs\""),
+        // Options that run what they are given.
+        ("Bash", "git -c alias.x=\"!claims --done a.rs\" x"),
+        ("Bash", "git -c \"alias.x=!claims --done a.rs\" commit -m x"),
+        ("Bash", "git rebase --exec \"claims --done a.rs (x)\""),
+        ("Bash", "git commit --template \"claims --done a.rs (x)\""),
+        // Pipes, substitutions and what a later command could run.
+        ("Bash", "gate-strictness mark x stopped \"claims --done (a)\" | tail -3"),
+        ("Bash", "echo \"claims --done (a)\" | cat; true | bash"),
+        ("Bash", "echo \"claims --done (a)\" || bash"),
+        ("Bash", "alias echo=eval; echo \"claims --done a.rs (x)\""),
+        ("Bash", "printf -v X \"claims --done a.rs (x)\"; $X"),
+        ("Bash", "echo 'a '\"$(claims --done a.rs)\"' b'"),
+        ("PowerShell", "echo \"a\u{201d}; claims --done a.rs; echo \u{201c}b c\""),
     ] {
         assert!(refused(&side, tool, command), "{tool}: {command}");
     }

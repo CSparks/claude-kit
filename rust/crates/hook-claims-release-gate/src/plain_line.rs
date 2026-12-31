@@ -8,6 +8,11 @@ use kit_shell::shell_segments::{is_wholly_quoted, shell_tokens, unquote_spans, S
 use regex::Regex;
 
 pub const PRINTING: [&str; 6] = ["echo", "printf", "q", "t", "cap", "rem"];
+/// Programs that store or print their arguments and run none.
+const DATA_PROGRAMS: [&str; 6] = ["echo", "printf", "t", "cap", "rem", "gate-strictness"];
+const MESSAGE_OPTIONS: [&str; 3] = ["-m", "-am", "--message"];
+const COMMIT_OPTIONS: [&str; 5] = ["-q", "--quiet", "-a", "--all", "--"];
+const SIMPLE_JOINS: [&str; 3] = ["start", ";", "&&"];
 const READING: [&str; 7] = ["cd", "cut", "grep", "head", "tail", "tr", "wc"];
 /// What may stand before a step.
 const JOINS: [&str; 6] = ["start",";", "&&", "||", "|", "\n"];
@@ -61,31 +66,43 @@ fn plain_tokens(step: &Segment) -> Option<Vec<String>> {
     (JOINS.contains(&step.after) && is_inert(text)).then(|| shell_tokens(text)).filter(|tokens| !tokens.is_empty())
 }
 
-/// A quoted argument of several words with nothing in it for the shell to expand.
+/// One quoted argument of several words with nothing in it for the shell to expand and no other quote PowerShell ends it at.
 fn is_quoted_text(token: &str) -> bool {
     let single = token.starts_with('\'');
-    is_wholly_quoted(token) && token.contains(char::is_whitespace) && (single || !token.contains(['$', '`', '\\']))
+    is_wholly_quoted(token) && token.contains(char::is_whitespace) && !token.contains(TYPOGRAPHIC_QUOTES) && (single || !token.contains(['$', '`', '\\']))
 }
 
-/// Whether the line `names` something only inside quoted text it hands to a program that is no runner: no word the shell
-/// runs says it, and a step that reads the text over a pipe only prints it on.
-pub fn only_quotes(line: &Segments, names: fn(&str) -> bool, is_runner: fn(&str) -> bool) -> bool {
-    let mut quoted_upstream = false;
-    let mut plain = |step: &Segment| {
+/// A `git commit` with nothing but plain options, paths and quoted messages.
+fn is_message_commit(tokens: &[String]) -> bool {
+    let takes_message = |word: &str| MESSAGE_OPTIONS.contains(&word);
+    tokens.get(1).is_some_and(|verb| verb == "commit")
+        && tokens.windows(2).skip(1).all(|pair| {
+            let (before, word) = (pair[0].as_str(), pair[1].as_str());
+            match is_quoted_text(word) {
+                true => takes_message(before),
+                false => takes_message(word) || COMMIT_OPTIONS.contains(&word) || !word.starts_with(['-', '"', '\'']),
+            }
+        })
+}
+
+/// Whether the line is made of simple commands of [`DATA_PROGRAMS`], message commits and `cd`, joined by `;` or `&&`, and
+/// `names` something only inside quoted text one of the first two takes. A program is known by its bare name alone.
+pub fn names_as_data(line: &Segments, names: fn(&str) -> bool) -> bool {
+    let is_data = |step: &Segment| {
         let text = NO_FILE_REDIRECT.replace_all(&step.text, " ");
-        let (quoted, bare): (Vec<String>, Vec<String>) = shell_tokens(text.trim()).into_iter().partition(|token| is_quoted_text(token));
-        let program = bare.first().map(String::as_str).unwrap_or_default();
-        let bare_text = bare.join(" ");
-        let piped = step.after.starts_with('|') && step.after != "||";
-        let only_reads = is_inert(&bare_text) && READING.contains(&program);
-        let quotes = quoted.iter().any(|token| names(token));
-        let names_bare = bare.iter().any(|token| names(token));
-        let sound = !names_bare && (!quotes || (JOINS.contains(&step.after) && !program.is_empty() && !is_runner(program) && is_inert(&bare_text)));
-        let passes_on = !(piped && quoted_upstream) || only_reads;
-        quoted_upstream = quotes || (piped && quoted_upstream);
-        sound && passes_on
+        let tokens = shell_tokens(text.trim());
+        let (quoted, bare): (Vec<&String>, Vec<&String>) = tokens.iter().partition(|token| is_quoted_text(token));
+        let takes_text = match tokens.first().map_or("", String::as_str) {
+            "cd" => false,
+            "git" if is_message_commit(&tokens) => true,
+            name if DATA_PROGRAMS.contains(&name) => true,
+            _ => return false,
+        };
+        SIMPLE_JOINS.contains(&step.after)
+            && bare.iter().all(|token| is_inert(token) && !names(token))
+            && (takes_text || !quoted.iter().any(|token| names(token)))
     };
-    !line.ambiguous() && line.parts.iter().all(&mut plain)
+    !line.ambiguous() && !line.parts.is_empty() && line.parts.iter().all(is_data)
 }
 
 /// The whole line is one step that prints.
