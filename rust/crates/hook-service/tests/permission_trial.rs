@@ -78,6 +78,9 @@ fn run(is_wired: bool) -> Told {
                 open.push((row, Instant::now() + PERSON_TAKES));
             }
             Ok(row) if row["type"] == "control_cancel_request" => {
+                for (_, answer_at) in open.iter().filter(|(asked, _)| asked["request_id"] == row["request_id"]) {
+                    println!("the question stood for {:?}", PERSON_TAKES.saturating_sub(answer_at.saturating_duration_since(Instant::now())));
+                }
                 withdrawn.extend(open.iter().filter(|(asked, _)| asked["request_id"] == row["request_id"]).map(|(asked, _)| command_of(&asked["request"]["input"])));
                 open.retain(|(asked, _)| asked["request_id"] != row["request_id"]);
             }

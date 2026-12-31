@@ -58,7 +58,7 @@ fn sort(into: &mut Verdicts, gate: &'static str, verdict: Verdict) {
     if let Some(refusal) = answer.refusal {
         return into.blocks.push(Said { gate, text: jstext::trim(&(beside + &refusal)).to_string() });
     }
-    let text = joined([&beside,answer.context.as_deref().unwrap_or("")]);
+    let text = joined([&beside, answer.context.as_deref().unwrap_or("")]);
     if !text.is_empty() {
         into.notes.push(Said { gate, text });
     }

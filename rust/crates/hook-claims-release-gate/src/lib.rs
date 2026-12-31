@@ -14,6 +14,7 @@ use serde_json::Value;
 pub mod done_call;
 mod entries;
 mod heredocs;
+mod plain_line;
 mod release_match;
 pub mod stamp;
 

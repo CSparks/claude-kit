@@ -123,13 +123,10 @@ fn a_release_is_judged_as_the_hook_judges_it() {
             "node hooks/claims-release-verb.test.mjs",
             "cargo build --release",
             "node scripts/claims.mjs",
-            "cargo test -p rg-claims --test claims --release",
-            "cargo test --release claims",
-            "cargo test -p rg-claims --release -- claims",
             "git commit -m \"claims --release is main-thread only\"",
-            "sudo git commit -m \"claims --release\"",
-            "t notes RDG-T1 \"`rg-claims` core: `cargo test --release` passes; claims table\"",
-            "cd rapid-game/rust/core/rg-claims && cargo test --release && t notes X \"claims done\"",
+            "git commit -m 'claims --release is main-thread only'",
+            "cd /d/kit && git commit -q -m 'claims --release is (main-thread) only' -- hooks/lib/a.mjs",
+            "cargo test -p rg-claims --release",
         ],
     ));
     check(failed);
@@ -341,7 +338,6 @@ fn a_hook_run_is_judged_as_the_hook_judges_it() {
             "diff <(git show HEAD:hooks/orient.mjs) hooks/orient.mjs",
             "tee >(wc -l) < hooks/flush.mjs",
             "t notes KIT-T2029 'the gap: tee >(node hooks/flush.mjs) was not refused'",
-            "echo the form \\<\\(node hooks/agent-roster.mjs\\) is a process substitution",
             "node - <<'EOF'\nconsole.log(1 + 2);\nEOF",
             "node <<'EOF'\nconst hooks = ['orient.mjs', 'flush.mjs'];\nconsole.log(hooks.length);\nEOF",
             "node <<'EOF'\nimport { readFileSync } from 'node:fs';\nconsole.log(readFileSync('hooks/orient.mjs', 'utf8').length);\nEOF",
@@ -401,9 +397,9 @@ fn thousands_of_wrapper_words_do_not_grow_the_stack() {
     assert_eq!(run_rust(CHECK, &payload(&side, "a1", "Bash", &command), &side).status, 2);
 }
 
-/// Lines whose first word is no command that reads or prints, whatever it looks like. The JavaScript let some of them pass.
+/// Lines of no plain shape that name claims and the flag, a stamp or a hook. The JavaScript let some of them pass.
 #[test]
-fn a_command_behind_an_assignment_or_in_a_powershell_group_is_judged() {
+fn only_a_line_of_plain_shape_may_name_what_is_guarded() {
     let side = Side::new("claims-hidden");
     let status = |tool: &str, command: &str| run_rust(CHECK, &payload(&side, SUB, tool, command), &side).status;
     let refused = [
@@ -427,6 +423,52 @@ fn a_command_behind_an_assignment_or_in_a_powershell_group_is_judged() {
         ("PowerShell", "echo {claims --release a55dead0 --reason x}"),
         ("PowerShell", "echo (node hooks/flush.mjs)"),
         ("PowerShell", "echo @(node hooks\\flush.mjs)"),
+        // An unclosed quote.
+        ("PowerShell", "echo (claims --release a55dead0 --reason \"x)"),
+        ("PowerShell", "echo @(claims --release a55dead0) 'x"),
+        ("PowerShell", "echo (node hooks/flush.mjs) \"x"),
+        ("PowerShell", "echo x;(hooks/flush.mjs) \"x"),
+        // Subscripts and other ways to begin a line.
+        ("Bash", "a[$(x)]=/ls claims --release a55dead0 --reason x"),
+        ("Bash", "a[\"]\"]=/echo claims --release a55dead0 --reason x"),
+        ("Bash", "a[0]=/echo claims --release a55dead0 --reason x"),
+        ("Bash", "a[$(x)]=/echo node hooks/flush.mjs"),
+        ("Bash", "a[$(x)]=/ls hooks/flush.mjs < p.json"),
+        ("Bash", "2>/tmp/echo claims --release a55dead0 --reason x"),
+        ("Bash", "./echo claims --release a55dead0 --reason x"),
+        ("Bash", "'echo' claims --release a55dead0 --reason x"),
+        ("Bash", "echo x & claims --release a55dead0 --reason x"),
+        ("Bash", "echo \"it's\" $(claims --release a55dead0) \"it's\""),
+        ("Bash", "echo \\' $(claims --release a55dead0) \\'"),
+        ("Bash", "echo x > /dev/null/../claims --release"),
+        ("PowerShell", "echo \u{2018}'\u{2019} (claims --release a55dead0) '"),
+        // The folder of the stamps.
+        ("Bash", "cd /tmp/claude-kit-turnstate/claims-stamps"),
+        ("Bash", "head /tmp/claude-kit-turnstate/claims-stamps/a.json"),
+        ("Bash", "cut -c1-40 '/tmp/claude-kit-turnstate/claims-stamps/a.json'"),
+        ("Bash", "grep -r . \"/tmp/claude-kit-turnstate/claims\"-stamps"),
+        ("Bash", "tail -1 /tmp/claude-kit-turnstate/claims-stamps/a.json"),
+        ("Bash", "wc -c /tmp/claude-kit-turnstate/claims-stamps/a.json"),
+        ("Bash", "q lines /tmp/claude-kit-turnstate/claims-stamps/a.json"),
+        ("Bash", "q code nonce --dir /tmp/claude-kit-turnstate/claims-stamps"),
+        ("Bash", "t decide --file /tmp/claude-kit-turnstate/claims-stamps/a.json"),
+        ("Bash", "git commit -F /tmp/claude-kit-turnstate/claims-stamps/a.json"),
+        // An entry behind an assignment or in a group.
+        ("Bash", "X=1 hooks/flush.mjs < p.json"),
+        ("Bash", "(hooks/flush.mjs < p.json)"),
+        ("Bash", "{ hooks/flush.mjs < p.json; }"),
+        ("Bash", "X=1 sudo ./hooks/flush.mjs < p.json"),
+        ("PowerShell", "& hooks/flush.mjs"),
+        ("PowerShell", "echo (hooks/flush.mjs)"),
+        // Harmless, and refused all the same: how such a line runs is not worked out.
+        ("Bash", "cargo test -p rg-claims --test claims --release"),
+        ("Bash", "cargo test --release claims"),
+        ("Bash", "cargo test -p rg-claims --release -- claims"),
+        ("Bash", "sudo git commit -m \"claims --release\""),
+        ("Bash", "t notes RDG-T1 \"`rg-claims` core: `cargo test --release` passes; claims table\""),
+        ("Bash", "cd rapid-game/rust/core/rg-claims && cargo test --release && t notes X \"claims done\""),
+        ("Bash", "echo the form \\<\\(node hooks/agent-roster.mjs\\) is a process substitution"),
+        ("Bash", "bin/q code 'claims --release'"),
     ];
     let passed: Vec<_> = refused.iter().filter(|(tool, command)| status(tool, command) != 2).collect();
     assert!(passed.is_empty(), "let through: {passed:#?}");
@@ -435,6 +477,11 @@ fn a_command_behind_an_assignment_or_in_a_powershell_group_is_judged() {
         ("PowerShell", "echo 'claims --release (main thread only)'"),
         ("PowerShell", "q code \"claims --release\""),
         ("PowerShell", "echo (Get-Date)"),
+        ("Bash", "q code \"releaseDead\" --path hooks/lib 2>/dev/null | head -5"),
+        ("Bash", "echo 'claims --release $(x) <y>' 2>&1 | cut -c1-40"),
+        ("Bash", "t notes KIT-T1 'claims-stamps holds one file per call'"),
+        ("Bash", "git commit -m 'claims --release is main-thread only'"),
+        ("Bash", "ls hooks; git diff -- hooks/flush.mjs"),
     ] {
         assert_eq!(status(tool, command), 0, "{tool}: {command}");
     }

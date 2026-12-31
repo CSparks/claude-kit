@@ -15,7 +15,13 @@ use kit_shell::shell_segments::{segments, shell_of_tool, shell_tokens, unquote_s
 use regex::Regex;
 
 use crate::heredocs::without_plain_heredocs;
-use crate::release_match::{command_word, only_prints, tokens_of};
+use crate::plain_line::prints;
+
+/// The marks that open a group a command runs in, and those that close one.
+const OPENS: [&str; 2] = ["(", "{"];
+const CLOSES: [&str; 2] = [")", "}"];
+/// Commands that run the one behind them.
+const HAND_ON: [&str; 9] = ["&", "env", "sudo", "time", "nohup", "exec", "command", "call", "start"];
 
 const LAUNCHERS: [&str; 3] = ["compat-run.mjs", "compat-core.mjs", "shell-checks.mjs"];
 const RUNTIMES: [&str; 3] = ["node", "bun", "deno"];
@@ -49,7 +55,8 @@ pub static TEST_FILE: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\.test\.[
 pub static ASSIGNMENT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[A-Za-z_]\w*="));
 static HOOKS_PATH: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?:^|/)hooks/([a-z0-9-]+\.mjs)"));
 static COMMAND_EXTENSION: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\.(?:exe|cmd)$"));
-static NODE_WORD: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)^node(?:\.exe)?$"));
+static QUOTED_SPAN: LazyLock<Regex> = LazyLock::new(|| pattern(r#""[^"]*"|'[^']*'"#));
+static NODE_WORD:LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)^node(?:\.exe)?$"));
 static PLAIN_MJS_PATH: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[\w./\\:-]+\.mjs$"));
 static STARTER: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?-u:\b)(?:spawnSync|spawn|execFileSync|execFile|execSync|fork)(?-u:\b)\s*(\(?)"));
 /// The modules and objects whose functions start a program.
@@ -113,14 +120,47 @@ fn runtime_runs(tokens: &[String], at: usize) -> bool {
     false
 }
 
+fn is_mark(token: &str) -> bool {
+    OPENS.contains(&token) || CLOSES.contains(&token)
+}
+
+/// `text` with a blank on either side of each group mark `apart` accepts, by the mark and whether it stands in quotes.
+fn marks_apart(text: &str, apart: impl Fn(bool) -> bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    let mut add = |part: &str, quoted: bool| {
+        for c in part.chars() {
+            if is_mark(c.encode_utf8(&mut [0; 4])) && apart(quoted) {
+                out.extend([' ', c, ' ']);
+            } else {
+                out.push(c);
+            }
+        }
+    };
+    for span in QUOTED_SPAN.find_iter(text) {
+        add(&text[from..span.start()], false);
+        add(span.as_str(), true);
+        from = span.end();
+    }
+    add(&text[from..], false);
+    out
+}
+
+/// Whether the command that starts here may be `tokens[at]`: it is the first, or stands behind a group mark, an
+/// assignment or a command that runs another.
+fn may_lead(tokens: &[String], at: usize) -> bool {
+    let Some(before) = at.checked_sub(1).map(|i| tokens[i].as_str()) else { return true };
+    OPENS.contains(&before) || HAND_ON.contains(&before) || (before.contains('=') && !before.starts_with('-'))
+}
+
 fn runs(tokens: &[String], shell: &str, depth: usize) -> bool {
-    let Some(first) = tokens.first() else { return false };
-    named(first)
+    let words: Vec<String> = tokens.iter().filter(|token| !is_mark(token)).cloned().collect();
+    tokens.iter().enumerate().any(|(i, t)| named(t) && may_lead(tokens, i))
         || tokens.iter().any(|t| {
             let plain = unquote_spans(t);
             depth < MAX_NESTING && plain.contains(char::is_whitespace) && line_runs(&plain, shell, depth + 1, false)
         })
-        || tokens.iter().enumerate().any(|(i, t)| is_runtime(t) && runtime_runs(tokens, i))
+        || words.iter().enumerate().any(|(i, t)| is_runtime(t) && runtime_runs(&words, i))
 }
 
 /// `node --check <one .mjs path>` and nothing else: node parses the file and runs none of it (KIT-T1613).
@@ -134,32 +174,27 @@ fn parse_only(parts: &[Segment]) -> bool {
 /// The words of a kit verb whose output goes nowhere or only to readers, its quoted arguments dropped: the verb stores
 /// that text and never runs it.
 fn without_prose(parts: &[Segment], index: usize, shell: &str, tokens: Vec<String>) -> Vec<String> {
-    let lead = tokens.iter().position(|t| !ASSIGNMENT.is_match(t));
-    let Some(lead) = lead.filter(|&i| KIT_TOOLS.contains(&tokens[i].to_lowercase().as_str())) else { return tokens };
-    let read = parts[index + 1..]
-        .iter()
-        .take_while(|p| p.after == "|")
-        .all(|p| READERS.contains(&command_word(&shell_tokens(&p.text)).as_str()));
-    if shell == "powershell" || !read {
+    let leads = |tokens: &[String], names: &[&str]| tokens.first().is_some_and(|first| names.contains(&first.as_str()));
+    let read = || parts[index + 1..].iter().take_while(|p| p.after == "|").all(|p| leads(&shell_tokens(&p.text), &READERS));
+    if shell == "powershell" || !leads(&tokens, &KIT_TOOLS) || !read() {
         return tokens;
     }
-    tokens.into_iter().enumerate().filter(|(i, t)| *i <= lead || !t.contains(['"', '\''])).map(|(_, t)| t).collect()
+    tokens.into_iter().filter(|t| !t.contains(['"', '\''])).collect()
 }
 
 /// Each segment of `text`, then the command texts it runs.
 fn line_runs(text: &str, shell: &str, depth: usize, top: bool) -> bool {
     let parsed = segments(text, shell);
     if parsed.ambiguous() {
-        // A command word glued to a quote or a substitution opener reads as the word.
-        let words: Vec<String> =
-            text.split_whitespace().map(|w| w.trim_start_matches(['"', '\'', '$', '(', '<', '>', '`']).to_string()).collect();
-        return runs(&words, shell, depth);
+        // Quotes, brackets and expansion marks read as blanks, for no one can say what they hold together.
+        let blanked = marks_apart(text, |_| true).replace(['"', '\'', '`', '$', '<', '>', '[', ']', '@', ';', '|'], " ");
+        return runs(&blanked.split_whitespace().map(str::to_string).collect::<Vec<_>>(), shell, depth);
     }
-    if only_prints(&parsed.parts, shell) || (top && parse_only(&parsed.parts)) {
+    if prints(&parsed) || (top && parse_only(&parsed.parts)) {
         return false;
     }
     parsed.parts.iter().enumerate().any(|(i, segment)| {
-        let tokens = without_prose(&parsed.parts, i, shell, tokens_of(&segment.text, shell));
+        let tokens = without_prose(&parsed.parts, i, shell, shell_tokens(&marks_apart(&segment.text, |quoted| !quoted)));
         runs(&tokens, shell, depth)
             || (depth < MAX_NESTING
                 && command_runs(&segment.text, shell).iter().any(|run| line_runs(&run.text, run.shell, depth + 1, false)))

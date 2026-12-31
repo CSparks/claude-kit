@@ -72,7 +72,7 @@ pub struct Commit<'a> {
     /// What the agent reads with the commit, refused or not.
     pub notes: String,
     /// What it reads with one that goes on alone.
-    told:Option<String>,
+    told: Option<String>,
     /// The index and nothing beside it, with no path named.
     is_bare: bool,
 }
