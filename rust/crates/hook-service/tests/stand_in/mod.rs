@@ -167,12 +167,11 @@ pub fn plugin(machine: &Machine, wiring: &str) -> String {
     machine.dir.path("plugin")
 }
 
-/// Runs one session that gets the `prompts` in turn, and gives what it printed, one JSON value a line.
-pub fn session(machine: &Machine, plugin: &str, model: u16, prompts: &[&str], more: &[(&str, &str)]) -> Vec<Value> {
-    let printed = machine.dir.path("printed.jsonl");
+/// The session itself, whose prompts come on its standard input, one JSON value a line. `allowed`: the tools it asks nobody for.
+pub fn claude(machine: &Machine, plugin: &str, model: u16, allowed: &str) -> Command {
     let mut command = Command::new("claude");
     command.args(["-p", "--input-format", "stream-json", "--plugin-dir", plugin, "--setting-sources", "user", "--strict-mcp-config"]);
-    command.args(["--allowedTools", "Bash,Agent", "--output-format", "stream-json", "--verbose", "--include-hook-events"]);
+    command.args(["--allowedTools", allowed, "--output-format", "stream-json", "--verbose", "--include-hook-events"]);
     command.args(["--debug-file", &machine.dir.path("debug.txt")]);
     command.env_clear().envs(machine.env().iter());
     command.envs(machine.session("trial").as_object().unwrap().iter().map(|(name, value)| (name, value.as_str().unwrap())));
@@ -182,6 +181,13 @@ pub fn session(machine: &Machine, plugin: &str, model: u16, prompts: &[&str], mo
     command.env("ANTHROPIC_BASE_URL", format!("http://127.0.0.1:{model}")).env("ANTHROPIC_API_KEY", "trial");
     command.env("CLAUDE_CONFIG_DIR", machine.dir.path("settings")).env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1");
     command.env("CLAUDE_KIT_RUNTIME", machine.dir.path("runtime")).current_dir(machine.dir.path("repo"));
+    command
+}
+
+/// Runs one session that gets the `prompts` in turn, and gives what it printed, one JSON value a line.
+pub fn session(machine: &Machine, plugin: &str, model: u16, prompts: &[&str], more: &[(&str, &str)]) -> Vec<Value> {
+    let printed = machine.dir.path("printed.jsonl");
+    let mut command = claude(machine, plugin, model, "Bash,Agent");
     command.envs(more.iter().copied());
     let mut child = command.stdin(Stdio::piped()).stdout(File::create(&printed).unwrap()).stderr(Stdio::null()).spawn().expect("claude is on the PATH");
     let mut input = child.stdin.take().unwrap();
