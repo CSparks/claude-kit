@@ -53,11 +53,26 @@ fn runner_of(root: &str) -> String {
     jspath::join(Style::native(), &[root, NODE_RUNNER])
 }
 
-/// The nearest folder above this program that holds the Node runner.
+/// Both checkout and published runtimes carry the native program manifest.
 fn root_of_program() -> String {
     let program = std::env::current_exe().unwrap_or_default();
-    let holds = |dir: &&Path| Path::new(&runner_of(&dir.to_string_lossy())).exists();
+    root_above(&program)
+}
+
+fn root_above(program: &Path) -> String {
+    let holds = |dir: &&Path| dir.join("rust/published-programs.json").is_file();
     program.ancestors().skip(1).find(holds).map_or_else(String::new, |dir| dir.to_string_lossy().into_owned())
+}
+
+#[test]
+fn root_without_node_in_checkout_and_runtime() {
+    let dir = std::env::temp_dir().join(format!("kit-native-root-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("rust")).unwrap();
+    std::fs::write(dir.join("rust/published-programs.json"), "{}").unwrap();
+    for path in ["rust/target/debug/kit-build.exe", "bin/kit-build.exe"] {
+        assert_eq!(root_above(&dir.join(path)), dir.to_string_lossy());
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// How many build shims deep this start is.
