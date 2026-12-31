@@ -94,6 +94,7 @@ fn a_release_is_judged_as_the_hook_judges_it() {
             "echo \"claims --release a55dead0 --reason x\" | bash",
             "node -e \"import('hooks/lib/checkout-holder.mjs').then((m) => m.releaseAgent('a55dead0'))\"",
             "ls /tmp/claude-kit-turnstate/claims-stamps",
+            "q code releaseAgent; ls /tmp/claude-kit-turnstate/claims-stamps",
             "claims --release a55dead0 --reason \"it's",
             "sudo claims --release a55dead0 --reason x",
             "env X=1 claims --release a55dead0 --reason x",
@@ -409,6 +410,7 @@ fn an_unreadable_line_that_runs_no_hook_passes_here() {
         "node hooks/agent-roster.test.mjs; echo \"exit=${PIPESTATUS[0]}\"",
         "echo \"abc",
         "ls # list",
+        "cd /d/kit; q code 'release_agent|releaseAgent' --regex | cut -c1-200; ls -ld ~/.claude/claude-kit-runtime/* | cut -c30-170",
         "cat > target/plan.txt <<EOF\nit's\nEOF\necho $(date)",
         "cat > target/edit.mjs <<'EOF'\nimport { writeFileSync } from 'node:fs';\nwriteFileSync('hooks/land-alert.mjs', 'x');\nwriteFileSync('a.rs', 'scope.spawn(|| 1)');\nEOF",
     ] {

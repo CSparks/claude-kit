@@ -11,6 +11,8 @@ const STAMP_WORDS: [&str; 8] =
     ["releaseDead", "releaseAgent", "releaseClaims", "releaseOwn", "recordDoneCall", "takeDoneCall", "CLAUDE_KIT_CLAIMS_STAMP", "claims-stamps"];
 const INERT_COMMANDS: [&str; 6] = ["echo", "printf", "q", "t", "cap", "rem"];
 const READING_COMMANDS: [&str; 7] = ["cd", "cut", "grep", "head", "tail", "tr", "wc"];
+/// Lists a folder, which must not be the one of the stamps.
+const LISTING: &str = "ls";
 const WRAPPERS: [&str; 8] = ["env", "sudo", "time", "nohup", "exec", "command", "call", "start"];
 const MORE_WRAPPERS: [&str; 2] = ["xargs", "timeout"];
 const INTERPRETERS: [&str; 11] =
@@ -75,12 +77,18 @@ pub fn prints_only(parts: &[Segment]) -> bool {
 fn reads_only(parts: &[Segment]) -> bool {
     !parts.is_empty()
         && parts.iter().all(|segment| {
-            let word = command_word(&shell_tokens(&segment.text));
+            let tokens = shell_tokens(&segment.text);
+            let word = command_word(&tokens);
             let bare = QUOTED_SPAN.replace_all(&segment.text, "");
-            among(&word, [&INERT_COMMANDS, &READING_COMMANDS])
+            let lists = || word == LISTING && !tokens.iter().flat_map(|token| pieces(token)).any(|piece| is_among(&piece, &STAMP_WORDS));
+            (among(&word, [&INERT_COMMANDS, &READING_COMMANDS]) || lists())
                 && !SUBSTITUTION.is_match(&segment.text)
                 && !NO_FILE_REDIRECT.replace_all(&bare, "").contains(['<', '>'])
         })
+}
+
+fn is_among(word: &str, list: &[&str]) -> bool {
+    list.iter().any(|one| word.eq_ignore_ascii_case(one))
 }
 
 fn among(word: &str, lists: [&[&str]; 2]) -> bool {
@@ -219,7 +227,7 @@ fn names_flag(command: &str, tool: &str, wanted: fn(&str) -> bool, hard: &[&str]
         parsed.parts.iter().flat_map(|s| shell_tokens(&s.text)).collect()
     };
     let words: Vec<String> = tokens.iter().flat_map(|t| pieces(t)).collect();
-    if words.iter().any(|w| hard.iter().any(|hard| w.eq_ignore_ascii_case(hard))) {
+    if words.iter().any(|w| is_among(w, hard)) {
         return true;
     }
     if !words.iter().any(|w| wanted(w)) {

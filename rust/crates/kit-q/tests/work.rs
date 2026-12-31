@@ -10,6 +10,15 @@ use std::path::{Path, PathBuf};
 
 use machine::{difference, item, write, Machine};
 
+/// What the usage tells of this program alone, and the JavaScript's words in its place.
+const TOLD_HERE: [(&str, &str); 2] = [
+    ("(code, sym, file, lines, value) never", "(code, sym, file, lines) never"),
+    (
+        "--draft <file> [<file> ...]   dry run of every check of that gate on a draft, each failure with its fix; several\n                              drafts are answered one by one under their names, then \"N of M drafts passed\" (KIT-T1451, KIT-T1733, KIT-T2644)",
+        "--draft <file>   dry run of every check of that gate on a draft, each failure with its fix (KIT-T1451, KIT-T1733)",
+    ),
+];
+
 /// Lines asked at the same time.
 const ASKERS: usize = 6;
 
@@ -97,10 +106,14 @@ fn the_usage_is_told_as_the_javascript_tells_it() {
     assert_alike(&machine, &["recent --help", "gates --help", "sessions --help", "open --json --help", "sql --help", "fts --help"].map(words), &road);
     for line in ["", "--help", "-h", "help", "nothing --help"].map(words) {
         let (mut old, mut new) = (machine.node(&line, &road), machine.rust_alone(&line, &road));
-        // The last verb is this program's alone.
+        // The last verb and `value` are this program's alone.
         for text in [&mut new.stdout, &mut new.stderr] {
             let told = String::from_utf8_lossy(text);
-            *text = told.split_once("  records [").map_or(&*told, |(shared, _)| shared).as_bytes().to_vec();
+            let mut shared = told.split_once("  records [").map_or(&*told, |(shared, _)| shared).to_string();
+            if let (Some(value), Some(next)) = (shared.find("  value <file>"), shared.find("  sym [<name>]")) {
+                shared.replace_range(value..next, "");
+            }
+            *text = TOLD_HERE.iter().fold(shared, |text, (here, there)| text.replace(here, there)).into_bytes();
         }
         // The JavaScript breaks the line where the usage names the sign for a line's end.
         for text in [&mut old.stdout, &mut old.stderr] {
