@@ -26,11 +26,11 @@ fn a_message_waits_while_the_recipients_edits_are_out() {
         dir.write("session/subagents/agent-a1.jsonl", &rows);
         let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "SendMessage", "session_id": "S1",
             "transcript_path": dir.path("session.jsonl"), "tool_input": { "to": "a1", "message": "finish" } });
-        let call = TestCall::new(payload).cwd(&dir.path("repo")).build();
+        let call = TestCall::new(payload).cwd(&dir.path("repo")).env("CLAUDE_KIT_TURN_STATE", &dir.path("state")).build();
         CHECK.run(&call).unwrap().refusal.unwrap_or_default()
     };
     let refused = said(edit("one", 9_000) + &edit("two", 8_000) + &done("one"));
-    assert!(refused.contains("NOT SENT") && refused.contains("1 edit(s)") && refused.contains("two.rs"), "{refused}");
+    assert!(refused.contains("KEPT, NOT LOST") && refused.contains("1 edit(s)") && refused.contains("two.rs"), "{refused}");
     assert_eq!(said(edit("one", 9_000) + &done("one")), "", "all in");
     assert_eq!(said(edit("old", 11 * 60 * 1000)), "", "a hung agent is still reachable");
     assert_eq!(said(write("repo/target/scratch/ideas.py")), "", "no build compiles a file under target");
@@ -42,7 +42,7 @@ fn a_message_waits_while_the_recipients_edits_are_out() {
     mark(&dir.path("repo/src/three.rs"), "S1|a1", TEST_NOW_MS,Place { cwd: &dir.path("repo"), env: &env }).unwrap();
     let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "SendMessage", "session_id": "S1",
         "transcript_path": dir.path("session.jsonl"), "tool_input": { "to": "a1", "message": "finish" } });
-    let call = TestCall::new(payload).cwd(&dir.path("repo")).env("CLAUDE_KIT_BUILD_SLOT_DIR", &slots).build();
+    let call = TestCall::new(payload).cwd(&dir.path("repo")).env("CLAUDE_KIT_BUILD_SLOT_DIR", &slots).env("CLAUDE_KIT_TURN_STATE", &dir.path("state")).build();
     dir.write("session/subagents/agent-a1.jsonl", "");
     let refused = CHECK.run(&call).unwrap().refusal.unwrap_or_default();
     assert!(refused.contains("1 edit(s)") && refused.contains("three.rs"), "{refused}");

@@ -62,6 +62,7 @@ const PORTED: &[&dyn Check] = &[
     hook_registry_guard::CHECK,
     hook_request_gate::CHECK,
     hook_resume_check::CHECK,
+    hook_resume_check::KEPT,
     hook_review_lapse::CHECK,
     hook_row_tag::CHECK,
     hook_rules_start::CHECK,

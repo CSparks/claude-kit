@@ -13,6 +13,8 @@ use kit_store::tickets::js_text::date_parse;
 use kit_store::tool_writes::writer_id;
 use serde_json::Value;
 
+use crate::kept;
+
 const TAIL_BYTES: u64 = 512 * 1024;
 /// An edit unanswered for longer is a dead or hung agent's, not a batch a message could cut.
 const OPEN_FOR_MS: i64 = 10 * 60 * 1000;
@@ -64,18 +66,23 @@ fn open_edits(call: &Call, agent: &str) -> Vec<String> {
     out.into_values().map(|(_, name)| name).collect()
 }
 
-/// Why the message to `agent` waits, when it would cut a batch.
-pub(crate) fn held_back(call: &Call, agent: &str) -> Option<String> {
+/// Why the message `text` to `agent` waits, when it would cut a batch. It is kept for the agent then; one that is no text or
+/// cannot be stored has to be sent again.
+pub(crate) fn held_back(call: &Call, agent: &str, text: &str) -> Option<String> {
     let mut files = open_edits(call, agent);
     let unseen: Vec<String> = landing(call, agent).into_iter().filter(|name| !files.contains(name)).collect();
     files.extend(unseen);
     if files.is_empty() {
         return None;
     }
-    Some(format!(
-        "NOT SENT: {agent} has {} edit(s) sent and not yet in ({}). A message now drops the ones still waiting and can \
-         leave the crate half changed. Send it again once they are in; TaskStop is not affected.",
-        files.len(),
-        files.join(", ")
-    ))
+    let why = format!("{agent} has {} edit(s) sent and not yet in ({}). A message now drops the ones still waiting and can leave the crate half changed.", files.len(), files.join(", "));
+    Some(if kept::keep(call, agent, text) {
+        format!(
+            "KEPT, NOT LOST: {why} The message is kept and reaches {agent} by itself when its next tool round ends, or at its \
+             hand-back (KIT-T2667). Do not send it again. If {agent} is stopped before that, it gets it when it is resumed; \
+             TaskStop is not affected."
+        )
+    } else {
+        format!("NOT SENT: {why} Send it again once they are in; TaskStop is not affected.")
+    })
 }

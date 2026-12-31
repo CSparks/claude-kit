@@ -7,6 +7,7 @@ use hook_reply_rules::stop::turn_store;
 use kit_base::Env;
 use serde_json::Value;
 
+mod accidental_stop;
 mod asked_capture;
 mod asset_handback;
 mod blocks_hit_check;
@@ -32,6 +33,7 @@ pub const CHECKS: &[&dyn Check] = &[
     &gates_off_notice::GatesOffNotice,
     &design_rulings_notice::DesignRulingsNotice,
     &quiet_agent::QuietAgentNotice,
+    &accidental_stop::AccidentalStop,
 ];
 
 /// Reads the capability table as the stale-table notice does, into this process's caches: a published copy asks git for

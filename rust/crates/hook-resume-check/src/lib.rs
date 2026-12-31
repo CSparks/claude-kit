@@ -5,6 +5,7 @@
 //! Its two warnings, an unlabelled row and a wasteful context, go to standard error of a call that is let through: they
 //! reach no agent.
 
+mod kept;
 mod open_batch;
 
 use hook_core::{Answer, Call, Check, Verdict};
@@ -23,6 +24,8 @@ use kit_store::questions::agent_format::row_model_display;
 use kit_store::tickets::agent_roster::{read_agents, record_agent, Row, AGENT_ROSTER_TAIL};
 use kit_store::tickets::model_tag::Definitions;
 use serde_json::Value;
+
+pub use kept::KEPT;
 
 pub const CHECK: &dyn Check = &ResumeCheck;
 
@@ -49,8 +52,10 @@ impl Check for ResumeCheck {
             return Ok(Answer::pass());
         };
         let root = call.root();
+        let message = ["message", "prompt"].iter().find_map(|key| input.get(*key).filter(|v| !v.is_null())).and_then(Value::as_str).unwrap_or("");
         // Ahead of the roster writes: a message held back resumes nobody.
-        if let Some(why) = open_batch::held_back(call, target).filter(|_| !call.excluded(CHECK_ID, &root)) {
+        let held = if call.excluded(CHECK_ID, &root) { None } else { open_batch::held_back(call, target, message) };
+        if let Some(why) = held {
             return Ok(Answer::refuse(format!("{why}\n{}", exclude_footer(CHECK_ID, &call.transcript()))));
         }
         let row = read_agents(&root, AGENT_ROSTER_TAIL, None).into_iter().find(|r| r.get("id").and_then(Value::as_str) == Some(target));
@@ -78,8 +83,7 @@ impl Check for ResumeCheck {
             }
         }
         ack_agent(&broker_dir(&root), target, "", call.clock.now_ms)?;
-        let message = ["message", "prompt"].iter().find_map(|key| input.get(*key).filter(|v| !v.is_null())).and_then(Value::as_str).unwrap_or("");
-        let named = tickets_cited(message);
+        let named =tickets_cited(message);
         let tickets = match &row {
             Some(row) if named.is_empty() => dispatched_tickets(row),
             _ => named,

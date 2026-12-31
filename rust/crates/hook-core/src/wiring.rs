@@ -108,6 +108,7 @@ const RUST_ONLY: &[(Event, &str, &str)] = &[
     (Event::PostToolUseFailure, SHELL, "shell-hold"),
     (Event::PreToolUse, "Bash|PowerShell|Read|Grep", "clean-room-gate"),
     (Event::PreToolUse, "SubagentHandback", "crate-check-handback"),
+    (Event::PreToolUse, "SubagentHandback", "kept-message"),
     (Event::PreToolUse, "Write|Edit|Bash|PowerShell", "live-wiring"),
     // It marks the session as heard from. Not on every tool: that would send the service calls no check reads.
     (Event::PreToolUse, "Bash|PowerShell|Write|Edit|Read", "gates-off-notice"),
@@ -118,7 +119,11 @@ const RUST_ONLY: &[(Event, &str, &str)] = &[
     (Event::PostToolUse, ANY, "design-rulings-notice"),
     (Event::UserPromptSubmit, ANY, "design-rulings-notice"),
     (Event::PostToolUse, ANY, "quiet-agent-notice"),
+    (Event::PostToolUse, ANY, "kept-message"),
+    (Event::SubagentStop, ANY, "kept-message"),
     (Event::UserPromptSubmit, ANY, "quiet-agent-notice"),
+    // After quiet-agent-notice: the order to resume is the last thing the prompt carries.
+    (Event::UserPromptSubmit, ANY, "accidental-stop"),
 ];
 
 /// A JavaScript hook that gets no port for these tools, and the hooks that do its work there (KIT-D219).
@@ -220,7 +225,7 @@ mod tests {
         assert_eq!(names(Event::PreToolUse, "WorkflowX"), [""; 0]);
         assert_eq!(
             names(Event::PostToolUse, "mcp__plugin_context7__query-docs"),
-            ["broken-crate-notice", "context7-ledger", "gates-off-notice", "design-rulings-notice", "quiet-agent-notice"]
+            ["broken-crate-notice", "context7-ledger", "gates-off-notice", "design-rulings-notice", "quiet-agent-notice", "kept-message"]
         );
         assert_eq!(names(Event::SubagentStart, ""), ["subagent-gate-guide"]);
     }

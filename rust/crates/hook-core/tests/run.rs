@@ -92,7 +92,7 @@ fn an_event_with_a_hook_or_a_rider_that_has_no_port_is_not_answered() {
     static CREW: Fake = fake("broken-crate-notice", |_| panic!("nothing of the event may run"));
     let home = Home::new();
     let read = json!({ "hook_event_name": "PostToolUse", "session_id": "s1", "tool_name": "Read" });
-    let without = vec!["asked-capture", "gates-off-notice", "design-rulings-notice", "quiet-agent-notice"];
+    let without = vec!["asked-capture", "gates-off-notice", "design-rulings-notice", "quiet-agent-notice", "kept-message"];
     assert_eq!(home.answer(&runner(&[&CREW]), home.call(read)), Err(NotAnswered::Unported(without)));
     assert_eq!(home.answer(&runner(&[]), home.call(workflow())), Err(NotAnswered::Unported(vec!["workflow-gate"])));
     assert!(!fs::exists(home.dir.path("state")).unwrap(), "no marker");
@@ -393,9 +393,10 @@ fn a_rider_runs_after_its_carrier() {
     static BESIDE: Fake = fake("gates-off-notice", |_| Ok(Answer::pass()));
     static LAST: Fake = fake("design-rulings-notice", |_| Ok(Answer::pass()));
     static QUIET: Fake = fake("quiet-agent-notice", |_| Ok(Answer::pass()));
+    static KEPT: Fake = fake("kept-message", |_| Ok(Answer::pass()));
     let home = Home::new();
     let read = json!({ "hook_event_name": "PostToolUse", "session_id": "s1", "tool_name": "Read" });
-    let all = runner(&[&CARRIER, &ASKED, &BESIDE, &LAST, &QUIET]);
+    let all = runner(&[&CARRIER, &ASKED, &BESIDE, &LAST, &QUIET, &KEPT]);
     assert!(home.answer(&all, home.call(read)).unwrap().stdout.contains("a question was recorded"));
     assert_eq!(*ORDER.lock().unwrap(), ["carrier", "asked"]);
 }
