@@ -70,7 +70,7 @@ fn host_triple(cwd: &str, env: &Env) -> String {
     HOST_LINE.captures(&String::from_utf8_lossy(&ran.stdout)).map_or_else(String::new, |c| c[1].to_string())
 }
 
-fn configs(args: &[String]) -> Vec<&str> {
+pub fn configs(args: &[String]) -> Vec<&str> {
     let mut own = args.iter().take_while(|arg| *arg != "--");
     let mut values = Vec::new();
     while let Some(arg) = own.next() {

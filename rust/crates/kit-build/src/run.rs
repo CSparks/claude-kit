@@ -148,6 +148,18 @@ fn note_round(line: &mut Value, round: Option<&Round>) {
     }
 }
 
+/// An explicit --config can be an inline assignment or a file relative to Cargo's cwd.
+fn overrides(args: &[String], cwd: &str, key: &str) -> bool {
+    kit_broker::slots::cargo_metadata_read::configs(args).into_iter().any(|value| {
+        let has_key = |table: toml::Table| table.get("build").is_some_and(|build| build.get(key).is_some());
+        if let Ok(table) = value.parse::<toml::Table>() {
+            return has_key(table);
+        }
+        let file = jspath::resolve(Style::native(), cwd, &[value]);
+        kit_base::local_files::read_text(&file).ok().and_then(|s| s.parse().ok()).is_some_and(has_key)
+    })
+}
+
 /// Waits for cores and runs the command under them.
 pub fn run_gated(build: &Build) -> i32 {
     let Build { args, cwd, env, judged, .. } = *build;
@@ -155,15 +167,24 @@ pub fn run_gated(build: &Build) -> i32 {
     let target_dir = target_dir_of(args, env, &scope.target_dir, cwd);
     let split = !scope.build_dir.is_empty() && scope.build_dir != target_dir;
     let outputs = std::iter::once(target_dir.as_str()).chain(split.then_some(scope.build_dir.as_str()));
-    for dir in outputs.clone() {
-        if let Some(refused) = foreign_target(dir, args, cwd) {
+    let known = !scope.target_dir.is_empty();
+    let private = kit_broker::slots::cargo_metadata_read::private_target(args, env, known) || (known && overrides(args, cwd, "target-dir"));
+    let explicit_build = known && (env.non_empty("CARGO_BUILD_BUILD_DIR").is_some() || overrides(args, cwd, "build-dir"));
+    // A member's leftover lockfile cannot redefine Cargo's workspace.
+    let (source_args, root) = if scope.workspace_root.is_empty() { (args, cwd) } else { (&[][..], scope.workspace_root.as_str()) };
+    for (index, dir) in outputs.clone().enumerate() {
+        if let Some(refused) = foreign_target(dir, source_args, root) {
+            if !((index == 0 && private) || ((index == 1 || !split) && explicit_build)) {
+                eprintln!("{}", refused.replacen("refused:", "warning: inherited output:", 1));
+                continue;
+            }
             eprintln!("{refused}\n{}", not_built("the target folder was refused (above)"));
             return EXIT_REFUSED;
         }
     }
     // Others queue for the workspace's own target folder, so no `-j` keeps a build narrow there.
     let wider = without_jobs(args);
-    let build = if wider != args && !kit_broker::slots::cargo_metadata_read::private_target(args, env, !scope.target_dir.is_empty()) {
+    let build = if wider != args && !private {
         eprintln!("[build-budget] -j set aside: other builds queue for this target folder, so this one takes the free cores; a --target-dir of its own keeps -j");
         &Build { args: &wider, ..*build }
     } else {

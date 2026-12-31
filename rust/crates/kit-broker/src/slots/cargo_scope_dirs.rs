@@ -35,6 +35,7 @@ pub struct Scope {
     pub crates: usize,
     pub target_dir: String,
     pub build_dir: String,
+    pub workspace_root: String,
 }
 
 fn slash(path: &str) -> String {
@@ -294,7 +295,7 @@ pub fn scope_of(meta: &Value, picked: &Selection, cwd: &str, kinds: &Kinds) -> R
         via.insert(path.clone(), Value::from(format!("{ROOT_FILE_VIA}{}", built.join(", "))));
         push_once(&mut scope, path);
     }
-    Ok(Scope { scope, via, reason, crates: parents.len(), target_dir: text(meta, "target_directory").to_string(), build_dir: text(meta, "build_directory").to_string() })
+    Ok(Scope { workspace_root: text(meta, "workspace_root").to_string(), scope, via, reason, crates: parents.len(), target_dir: text(meta, "target_directory").to_string(), build_dir: text(meta, "build_directory").to_string() })
 }
 
 /// The names of the crates a recorded scope was reached through; a root file or a whole directory names none.
@@ -340,7 +341,7 @@ pub fn compiled_scope(args: &[String], cwd: &str, cargo: &str, env: &Env) -> Sco
     let unread = |reason: String| {
         let mut via = Map::new();
         via.insert(whole.clone(), Value::from(WHOLE_DIR_VIA));
-        Scope { scope: vec![whole.clone()], via, reason, crates: 0, target_dir: String::new(), build_dir: String::new() }
+        Scope { workspace_root: String::new(), scope: vec![whole.clone()], via, reason, crates: 0, target_dir: String::new(), build_dir: String::new() }
     };
     match &*read_metadata(args, cwd, cargo, env) {
         Ok(meta) => scope_of(meta, &selection(args), &at.cwd, &built_kinds(args))
