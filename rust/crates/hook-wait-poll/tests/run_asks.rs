@@ -27,8 +27,12 @@ fn ask(repo: &TempDir, agent: &str) -> Option<String> {
 
 /// `ask` with the command `builds` is called by.
 fn ask_with(repo: &TempDir, agent: &str, builds: &str) -> Option<String> {
+    send(repo, agent, &format!("{builds} --result run-1-a"))
+}
+
+fn send(repo: &TempDir, agent: &str, command: &str) -> Option<String> {
     let mut payload: Value = json!({ "hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Bash",
-        "tool_input": { "command": format!("{builds} --result run-1-a") }, "cwd": repo.path("") });
+        "tool_input": { "command": command }, "cwd": repo.path("") });
     if !agent.is_empty() {
         payload["agent_id"] = agent.into();
     }
@@ -45,6 +49,60 @@ fn a_second_ask_on_a_running_run_is_refused_in_one_line() {
     assert!(refusal.contains("run-1-a") && refusal.contains("orchestrator resumes you"), "{refusal}");
     assert_eq!(ask(&repo, "a2"), None, "each agent has its own ask");
     assert!(ask_with(&repo, "a2", "kit builds").is_some(), "one ask, however the command is called");
+}
+
+/// A handoff names the command for the coordinator (KIT-T2664).
+#[test]
+fn text_that_names_the_command_is_no_ask() {
+    let repo = repo();
+    assert_eq!(ask(&repo, "a1"), None, "the ask is spent");
+    let said = "Handoff: it still runs, read it with builds --result run-1-a when it ends";
+    for command in [
+        format!("t notes X-T1 \"{said}\""),
+        format!("t notes X-T1 '{said}'"),
+        format!("cd /d/x && t notes X-T1 \"{said}\" && git status --short"),
+        format!("t notes X-T1 \"first line\n{said}\nit's the last\""),
+        format!("t notes X-T1 \"$(cat <<'EOF'\n{said}\nit's the last\nEOF\n)\""),
+        format!("cat > note.md <<'EOF'\n{said}\nEOF"),
+        format!("git commit -m \"{said}\""),
+    ] {
+        assert_eq!(send(&repo, "a1", &command), None, "{command}");
+    }
+}
+
+#[test]
+fn an_ask_a_shell_runs_is_counted_however_it_is_written() {
+    let missed: Vec<_> = [
+        "builds --result run-1-a",
+        "cd /d/x && builds --result run-1-a 2>&1 | tail -5",
+        "export A='b c'; builds.cmd --result run-1-a",
+        "bash -c \"cd /d/x; builds --result run-1-a\"",
+        "bash <<'EOF'\nbuilds --result run-1-a\nEOF",
+        "t notes X-T1 \"$(builds --result run-1-a)\"",
+        "echo \"$(date): $(builds --result run-1-a)\"",
+        "bash -c \"$(cat <<'EOF'\nbuilds --result run-1-a # it's run\nEOF\n)\"",
+        "echo \"$(cat <<'EOF'\nbuilds --result run-1-a # it's run\nEOF\n)\" | bash",
+        "echo 'cd x; builds --result run-1-a' | timeout 9 /usr/bin/bash",
+        "t notes X-T1 \"$(cat <<'EOF'\nit's text\nEOF\n)\"; builds --result run-1-a",
+        "t notes X-T1 \"$(cat <<'EOF'\nit's text\nEOF\nbuilds --result run-1-a)\"",
+        "echo \"$(date): `cd x; builds --result run-1-a`\"",
+        "eval \"cd x; builds --result run-1-a\"",
+        "sh -c 'cd x; builds --result run-1-a'",
+        "bash <<< \"cd x; builds --result run-1-a\"",
+        "watch -n 9 'cd x; builds --result run-1-a'",
+        "powershell -Command \"cd x; builds --result run-1-a\"",
+        "cmd /c \"cd x & builds --result run-1-a\"",
+        "if true; then builds --result run-1-a; fi",
+        "timeout 100 builds --result run-1-a",
+    ]
+    .iter()
+    .filter(|command| {
+        let repo = repo();
+        assert_eq!(ask(&repo, "a1"), None);
+        send(&repo, "a1", command).is_none()
+    })
+    .collect();
+    assert!(missed.is_empty(), "{missed:#?}");
 }
 
 #[test]
