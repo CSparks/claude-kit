@@ -27,6 +27,13 @@ fn the_rows_are_labelled_as_the_hook_labels_them() {
     });
     owned.assert_passes();
     assert!(owned.javascript.stdout.contains("[Opus 5.5]"), "{}", owned.javascript.stdout);
+    let relabelled = compare(CHECK, |side| side.write("repo/turn.jsonl", TURN), |side| {
+        let mut payload = background("npm run dev", "[sonnet 4] build it");
+        payload["transcript_path"] = json!(format!("{}/turn.jsonl", side.repo));
+        payload
+    });
+    relabelled.assert_passes();
+    assert!(relabelled.javascript.stdout.contains("[Opus 5.5] build it"), "{}", relabelled.javascript.stdout);
 }
 
 #[test]
