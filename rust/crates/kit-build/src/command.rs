@@ -10,7 +10,9 @@ use kit_broker::alias::alias_of;
 use regex::Regex;
 
 const VALUE_FLAGS: [&str; 5] = ["--config", "-Z", "-C", "--color", "--manifest-path"];
-const INFO_ONLY: [&str; 6] = ["--version", "-V", "--help", "-h", "help", "version"];
+/// What asks only for help or a version, as a flag and as a subcommand.
+const INFO_FLAGS: [&str; 4] = ["--version", "-V", "--help", "-h"];
+const INFO_WORDS: [&str; 2] = ["help", "version"];
 const SHORT_NAMES: [(&str, &str); 5] = [("b", "build"), ("c", "check"), ("t", "test"), ("r", "run"), ("d", "doc")];
 const COMPILING: [&str; 14] = ["test", "build", "check", "clippy", "bench", "nextest", "run", "ndk", "doc", "install", "fix", "rustc", "rustdoc", "miri"];
 const TESTING: [&str; 3] = ["test", "bench", "run"];
@@ -87,9 +89,25 @@ fn expanded(sub: &str, cwd: &str) -> String {
     name
 }
 
+/// Whether the line asks only for help or a version: by a flag ahead of a bare `--` that is no option's value, or by `help` or
+/// `version` as the subcommand. `cargo install` takes `--version` with a value and compiles.
+fn only_tells(tool: &str, args: &[String], cwd: &str) -> bool {
+    let own = &args[..args.iter().position(|arg| arg == "--").unwrap_or(args.len())];
+    // A tool cargo starts is given its own name first.
+    let typed = match tool.strip_prefix("cargo-") {
+        Some(name) => own.iter().map(String::as_str).find(|word| *word != name).unwrap_or_default(),
+        None => subcommand(own),
+    };
+    let installs = tool == CARGO && expanded(typed, cwd) == "install";
+    let is_value = |at: usize| at > 0 && VALUE_FLAGS.contains(&own[at - 1].as_str());
+    let names_a_release = |at: usize| installs && own[at] == "--version" && own[..at].iter().any(|word| word == typed);
+    let by_flag = own.iter().enumerate().any(|(at, arg)| INFO_FLAGS.contains(&arg.as_str()) && !is_value(at) && !names_a_release(at));
+    by_flag || INFO_WORDS.contains(&typed)
+}
+
 /// What `<tool> <args>` does in `cwd`.
 pub fn judge(tool: &str, args: &[String], cwd: &str) -> Judged {
-    if args.iter().any(|arg| INFO_ONLY.contains(&arg.as_str())) {
+    if only_tells(tool, args, cwd) {
         return Judged::default();
     }
     if tool != CARGO {
@@ -215,6 +233,12 @@ mod tests {
             assert!(judged(line).compiles && !judged(line).speaks_for_others(), "{line}");
         }
         assert!(!judged("clean").compiles);
+        for line in ["run -- --help", "run --bin x -- -V", "test -- -h", "test version", "t help", "build -p help", "run --bin version", "install --version 1.2.0 x"] {
+            assert!(judged(line).compiles, "{line}");
+        }
+        for line in ["build --help", "test -h -- x", "--version", "-V", "help build", "+nightly help", "--color always version", "install --help", "--version install x"] {
+            assert!(!judged(line).compiles, "{line}");
+        }
     }
 
     #[test]
@@ -222,6 +246,12 @@ mod tests {
         let judged = |tool: &str, line: &str| judge(tool, &words(line), "D:/no-such-folder");
         assert_eq!(judged(NEXTEST, "nextest run"), Judged { sub: NEXTEST.into(), named: NEXTEST.into(), compiles: true, runs: false, tests: true });
         assert!(judged("cargo-ndk", "ndk -t arm64-v8a build").compiles && !judged("cargo-ndk", "ndk build").tests && !judged("cargo-ndk", "--version").compiles);
+        for (tool, line) in [(NEXTEST, "nextest run version"), (NEXTEST, "nextest run -p help"), (NEXTEST, "nextest run -- --version"), ("cargo-ndk", "ndk -t arm64-v8a build -p help")] {
+            assert!(judged(tool, line).compiles, "{tool} {line}");
+        }
+        for (tool, line) in [(NEXTEST, "nextest --version"), (NEXTEST, "nextest help run"), (NEXTEST, "nextest run --help"), (NEXTEST, "help"), ("cargo-ndk", "ndk --version"), ("cargo-ndk", "ndk help")] {
+            assert!(!judged(tool, line).compiles, "{tool} {line}");
+        }
     }
 
     #[test]
