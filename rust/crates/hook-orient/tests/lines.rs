@@ -62,7 +62,16 @@ fn the_main_thread_model_and_the_open_proposals_are_said() {
     fixture.dir.write("repo/.ai/dispatch-outcomes.jsonl", &format!("{row}\n{row}\n{row}\n"));
     let start = json!({ "hook_event_name": "SessionStart", "session_id": "s1", "model": "claude-opus-5", "cwd": fixture.dir.path("repo") });
     let call = fixture.call_of(start).kit_root(&fixture.dir.path("kit")).build();
-    let text = notices::models::lines(&call, &fixture.dir.path("repo")).join("\n");
+    let section = |facts| {
+        let mut ctx = hook_orient::Ctx { root: fixture.dir.path("repo"), ..hook_orient::Ctx::new(&call, facts) };
+        notices::models::section(&mut ctx);
+        ctx.out.join("\n")
+    };
+    assert!(section(&common::NOW).starts_with("--- MODEL TABLE: not checked yet"));
+    let text = section(&common::NOW);
+    let heard = common::NOW.news("s1", common::now_ms()).join("\n");
+    assert!(heard.starts_with("MODEL TABLE: ") && heard.contains("main thread runs opus"), "{heard}");
+    assert!(text.contains("models: ") && text.contains(" (checked under a minute ago)"), "{text}");
     assert!(text.contains("!! main thread runs opus (claude-opus-5); coordination runs on sonnet (KIT-D098)"), "{text}");
     assert!(text.contains("(opus, fallback fable)"), "{text}");
     assert!(text.contains("!! dispatch: 1 open proposal(s) — implement: opus->sonnet (3 landed clean) — node scripts/dispatch-report.mjs"), "{text}");
@@ -90,7 +99,14 @@ fn the_cost_line_counts_the_files_the_harness_inlines() {
     fixture.dir.write("kit/agents/two.md", "---\ndescription: does another\n---\n");
     let call = fixture.call().kit_root(&fixture.dir.path("kit")).build();
     let orient = "o".repeat(80);
-    let line = cost::line(&call, &fixture.dir.path("repo"), &orient);
+    let line_at = |now_ms: i64| {
+        let mut call = call.clone();
+        call.clock.now_ms = now_ms;
+        cost::line(&hook_orient::Ctx { root: fixture.dir.path("repo"), ..hook_orient::Ctx::new(&call, &common::NOW) }, &orient)
+    };
+    let started = call.clock.now_ms;
+    assert!(line_at(started).contains("the skill and agent list not counted yet"));
+    let line = line_at(started);
     let javascript = node(
         "const { contextLine, estimateTokens } = await import('./scripts/context-budget.mjs'); print(contextLine({ orientTokens: estimateTokens(input.orient), root: input.root, home: input.home, kit: input.kit }));",
         &json!({ "orient": orient, "root": fixture.dir.path("repo"), "home": fixture.dir.path("home"), "kit": fixture.dir.path("kit") }),
@@ -101,7 +117,9 @@ fn the_cost_line_counts_the_files_the_harness_inlines() {
     let kept = kit_base::stat_cache::cache_dir(&call.env, &call.kit_root);
     assert_eq!(std::fs::read_dir(&kept).expect("made").count(), 1);
     fixture.dir.write("kit/agents/two.md", &format!("---\ndescription: {}\n---\n", "longer ".repeat(40)));
-    assert_ne!(cost::line(&call, &fixture.dir.path("repo"), &orient), line);
+    let later = started + 60 * 60_000;
+    assert_eq!(line_at(later), line, "the last count stands while the next one runs");
+    assert_ne!(line_at(later), line);
 }
 
 /// Two programs, one after the other.

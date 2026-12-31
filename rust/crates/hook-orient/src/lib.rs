@@ -142,36 +142,45 @@ Full rules: read {file} | q governing <hook-file> | code-graph --query surface
     ));
 }
 
-/// Every section of an adopted project's orientation, in the order the JavaScript prints them.
+/// Adds what one part of the orientation has to say.
+type Section = fn(&mut Ctx);
+
+/// Every section of an adopted project's orientation, in the order the JavaScript prints them, each with the name its time
+/// is recorded under.
+const SECTIONS: &[(&str, Section)] = &[
+    ("orient.composed", composed),
+    ("orient.rules", rules),
+    ("orient.header", notices::header),
+    ("orient.uat", notices::uat),
+    ("orient.warnings", notices::warnings),
+    ("orient.rulings", notices::rulings),
+    ("orient.framework-owns", decision_facts::notice),
+    ("orient.ruled", ruled::section),
+    ("orient.signed", signed::section),
+    ("orient.red-by-design", notices::red_by_design),
+    ("orient.settled-identity", settled::identity),
+    ("orient.decisions-identity", decisions::identity),
+    ("orient.worktree", worktree::section),
+    ("orient.prior-work", facts::prior_work),
+    ("orient.framework-drift", facts::framework_drift),
+    ("orient.session", records::session),
+    ("orient.agents", agents::section),
+    ("orient.roadmap", records::roadmap),
+    ("orient.settled-standing", settled::standing),
+    ("orient.decisions-recent", decisions::recent),
+    ("orient.kit-decisions", kit_decisions::section),
+    ("orient.in-flight", work::in_flight),
+    ("orient.mentions", comments::mentions),
+    ("orient.zombies", work::zombies),
+    ("orient.brief-misses", notices::brief_misses),
+    ("orient.lineage", records::lineage),
+    ("orient.governs", governs::section),
+    ("orient.tail", tail),
+];
+
 pub fn sections(ctx: &mut Ctx) {
-    composed(ctx);
-    rules(ctx);
-    notices::header(ctx);
-    notices::uat(ctx);
-    notices::warnings(ctx);
-    notices::rulings(ctx);
-    decision_facts::notice(ctx);
-    ruled::section(ctx);
-    signed::section(ctx);
-    notices::red_by_design(ctx);
-    settled::identity(ctx);
-    decisions::identity(ctx);
-    worktree::section(ctx);
-    facts::prior_work(ctx);
-    facts::framework_drift(ctx);
-    records::session(ctx);
-    agents::section(ctx);
-    records::roadmap(ctx);
-    settled::standing(ctx);
-    decisions::recent(ctx);
-    kit_decisions::section(ctx);
-    work::in_flight(ctx);
-    comments::mentions(ctx);
-    work::zombies(ctx);
-    notices::brief_misses(ctx);
-    records::lineage(ctx);
-    governs::section(ctx);
-    tail(ctx);
+    let env = &ctx.call.env;
+    SECTIONS.iter().for_each(|(name, section)| env.timed(name, || section(ctx)));
 }
 
 impl Check for Orient {
@@ -193,9 +202,9 @@ impl Check for Orient {
             return Ok(unbounded::orient(ctx));
         }
         sections(&mut ctx);
-        let text = budget::fit_and_keep(&mut ctx);
+        let text = call.env.timed("orient.fit", || budget::fit_and_keep(&mut ctx));
         // Added after the fitting, so no cut takes it.
-        let cost = cost::line(call, &ctx.root, &text);
+        let cost = call.env.timed("orient.cost", || cost::line(&ctx, &text));
         let mut answer = Answer::pass().print(&format!("{text}\n{cost}\n"));
         for (check, error) in ctx.faults {
             answer = answer.fault(check, error);

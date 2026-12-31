@@ -1,19 +1,20 @@
 //! SessionStart (hooks/review-lapse.mjs): review tickets that lapsed are closed and counted in one line. The database
-//! names the tickets in review and only those files are read; only when one lapsed is scripts/review-lapse.mjs started,
-//! which closes them and rebuilds the views. The start does not wait for it: the session's next event tells the count. Any
-//! failure says nothing.
+//! names the tickets in review; those files are read beside the start, and only when one lapsed is
+//! scripts/review-lapse.mjs started, which closes them and rebuilds the views. The start waits for neither: the session's
+//! next event tells the count. Any failure says nothing.
 
 use std::collections::HashSet;
 use std::fs;
 use std::io::ErrorKind;
+use std::path::Path;
 
 use hook_core::{Answer, Call, Check, Verdict};
 use kit_background_facts::{Facts, Kind, Run, SHARED};
 use kit_base::identity::resolve_user;
 use kit_base::jspath::{self, Style};
-use kit_base::paths;
 use kit_base::runner::{run_program, Program};
-use kit_store::cache::{project_items, say_once, Query, Unavailable};
+use kit_base::{paths, Env};
+use kit_store::cache::{project_items, say_once, Query};
 use kit_store::registry::{read_registry, registry_path};
 use kit_store::tickets::lapse_rule::{human_aliases, lapse_verdict};
 use serde_json::Value;
@@ -41,45 +42,45 @@ impl Check for ReviewLapse {
         if !paths::adopted(&root) {
             return Ok(Answer::pass());
         }
-        match any_lapsed(call, &root) {
+        let query = Query { stores: &["tickets"], statuses: &["review"], ..Query::default() };
+        let in_review: Vec<_> = match project_items(&call.env, &root, query) {
+            Ok(found) => found.into_iter().filter(|(item, _)| !item.file.starts_with("tickets/archive/")).map(|(_, path)| path).collect(),
             Err(why) => {
                 let session = call.payload.value().get("session_id").and_then(Value::as_str).unwrap_or("nosession");
                 return Ok(Answer::pass().note(&say_once(&call.env, session, &why).unwrap_or_default()));
             }
-            Ok(false) => return Ok(Answer::pass()),
-            Ok(true) => {}
+        };
+        if in_review.is_empty() {
+            return Ok(Answer::pass());
         }
         let script = jspath::join(Style::native(), &[&call.kit_root, "scripts", "review-lapse.mjs"]);
-        let told = self.facts.tell(&SWEEP, [call.payload.session_id(), &root], &call.env, call.clock.now_ms, move |run| sweep(run, &script));
+        let look = move |run: &Run| if any_lapsed(run, &in_review) { sweep(run, &script) } else { Some(String::new()) };
+        let told = self.facts.tell(&SWEEP, [call.payload.session_id(), &root], &call.env, call.clock.now_ms, look);
         Ok(told.iter().fold(Answer::pass(), |answer, line| answer.print(&format!("{line}\n"))))
     }
 }
 
-fn maintainers(call: &Call) -> HashSet<String> {
-    let registry = read_registry(&registry_path(&call.env));
-    let user = resolve_user(&call.env, registry.user.as_str());
+fn maintainers(env: &Env) -> HashSet<String> {
+    let registry = read_registry(&registry_path(env));
+    let user = resolve_user(env, registry.user.as_str());
     human_aliases(&user, &[])
 }
 
-/// True when the sweep would close a ticket. A ticket that cannot be read ends the sweep, as it does the script's.
-fn any_lapsed(call: &Call, root: &str) -> Result<bool, Unavailable> {
-    let query = Query { stores: &["tickets"], statuses: &["review"], ..Query::default() };
-    let found = project_items(&call.env, root, query)?;
-    let humans = maintainers(call);
+/// True when the sweep would close one of these tickets. A ticket that cannot be read ends the sweep, as it does the
+/// script's.
+fn any_lapsed(run: &Run, in_review: &[impl AsRef<Path>]) -> bool {
+    let humans = maintainers(&run.env);
     let mut lapsed = false;
-    for (item, path) in found {
-        if item.file.starts_with("tickets/archive/") {
-            continue;
-        }
-        let bytes = match fs::read(&path) {
+    for path in in_review {
+        let bytes = match fs::read(path) {
             Ok(bytes) => bytes,
             // Moved to the archive since the database was filled.
             Err(error) if error.kind() == ErrorKind::NotFound => continue,
-            Err(_) => return Ok(false),
+            Err(_) => return false,
         };
-        lapsed |= lapse_verdict(&String::from_utf8_lossy(&bytes), call.clock.now_ms, &humans).eligible;
+        lapsed |= lapse_verdict(&String::from_utf8_lossy(&bytes), run.now_ms, &humans).eligible;
     }
-    Ok(lapsed)
+    lapsed
 }
 
 /// Runs the sweep and says how many tickets it closed.
