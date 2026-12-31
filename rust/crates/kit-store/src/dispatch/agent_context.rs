@@ -14,7 +14,8 @@ use super::{js_string, slice16, string_or_empty, truthy, Row, JS_SPACE};
 use crate::frameworks::agent_outcome::last_context_tokens;
 use crate::frameworks::cap_routing::Project;
 use crate::frameworks::dispatch_readonly::read_only_row;
-use crate::subagent_transcript::{checked_output, claude_home, spread};
+use crate::agent_files::spread;
+use crate::subagent_transcript::{checked_output, claude_home};
 use crate::tickets::model_tag::Definitions;
 
 const NAMED_LINES: usize = 3;

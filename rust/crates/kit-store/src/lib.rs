@@ -10,6 +10,7 @@ pub mod transcript;
 
 pub mod js;
 
+pub mod agent_files;
 pub mod agent_reconcile;
 pub mod block_triage;
 pub mod closure_scans;

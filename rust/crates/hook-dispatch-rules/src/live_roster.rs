@@ -1,5 +1,7 @@
 //! The roster rows of a project whose agent still runs (hooks/lib/live-roster.mjs).
 
+use std::cell::LazyCell;
+
 use kit_base::clock::Clock;
 use kit_base::Env;
 use kit_store::agent_reconcile::{reconcile_agents, Reconcile};
@@ -19,7 +21,8 @@ pub const LIVE_ROW_WINDOW_MS: i64 = 2 * 60 * 60 * 1000;
 
 /// The collapsed roster with agents that died without a stop reconciled to killed or stale, each verdict written.
 pub fn read_reconciled(root: &str, clock: Clock, env: &Env, kit_root: &str) -> Vec<Row> {
-    let ladder = read_ladder(env, kit_root);
+    // Only a verdict written needs the table.
+    let ladder = LazyCell::new(|| read_ladder(env, kit_root));
     let home = claude_home(env);
     let holders = Holders { dir: holders_dir(env) };
     let registry = read_registry(&registry_path(env));

@@ -1,19 +1,16 @@
 //! Where a delegated agent shows it is alive (hooks/lib/subagent-transcript.mjs): its subagent transcripts under the
 //! Claude home, and a non-empty `outputFile`. A `row` is one roster row.
 
-use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
-use std::panic::resume_unwind;
 use std::sync::{Arc, OnceLock};
-use std::thread;
 
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
 use kit_base::{jstext, local_files, stat_cache, Env};
 use serde_json::{Map, Value};
 
-use crate::folder_names::names_in;
+use crate::agent_files::{dirs_in, file_key, AgentFiles};
 
 pub const LIVE_WINDOW_MS: f64 = 30.0 * 60.0 * 1000.0;
 const TAIL_BYTES: u64 = 16 * 1024;
@@ -27,8 +24,8 @@ pub struct ClaudeDirs {
     /// `CLAUDE_CONFIG_DIR`, where the harness writes transcripts when it is set.
     config: Option<String>,
     temps: Vec<String>,
-    /// The agent transcripts of every session by file name, listed at the first question and shared by one event.
-    transcripts: Arc<OnceLock<HashMap<String, Vec<String>>>>,
+    /// The agent transcripts of every session, listed at the first question and shared by one event.
+    transcripts: Arc<OnceLock<AgentFiles>>,
     /// The output folders with their links followed, shared the same way.
     roots: Arc<OnceLock<Roots>>,
     /// The environment the listing's time is told to.
@@ -117,10 +114,6 @@ fn join(parts: &[&str]) -> String {
     jspath::join(Style::native(), parts)
 }
 
-fn dirs_in(dir: &str) -> Vec<String> {
-    names_in(dir).folders.iter().map(|name| join(&[dir, name])).collect()
-}
-
 fn text<'a>(row: &'a Value, key: &str) -> &'a str {
     row.get(key).and_then(Value::as_str).unwrap_or("")
 }
@@ -129,41 +122,8 @@ fn transcript_name(id: &str) -> String {
     format!("agent-{id}.jsonl")
 }
 
-/// Folders listed at once: a machine holds a hundred session folders, and each listing waits on the disk.
-const LISTERS: usize = 8;
-
-/// `each` of every item, in the items' order, on up to [`LISTERS`] threads.
-pub(crate) fn spread<R: Send>(items: &[String], each: impl Fn(&str) -> R + Sync) -> Vec<R> {
-    let share = items.len().div_ceil(LISTERS).max(1);
-    thread::scope(|scope| {
-        let parts: Vec<_> = items.chunks(share).map(|part| scope.spawn(|| part.iter().map(|item| each(item)).collect::<Vec<R>>())).collect();
-        parts.into_iter().flat_map(|part| part.join().unwrap_or_else(|panic| resume_unwind(panic))).collect()
-    })
-}
-
-fn all_transcripts(home: &str) -> HashMap<String, Vec<String>> {
-    let mut found: HashMap<String, Vec<String>> = HashMap::new();
-    let sessions: Vec<String> = spread(&dirs_in(&join(&[home, "projects"])), dirs_in).into_iter().flatten().collect();
-    let listed = spread(&sessions, |session| {
-        let dir = join(&[session, "subagents"]);
-        let names = names_in(&dir);
-        (dir, names)
-    });
-    for (dir, names) in &listed {
-        for name in &names.others {
-            found.entry(file_key(name)).or_default().push(join(&[dir, name]));
-        }
-    }
-    found
-}
-
-/// Windows finds a file whatever the case of its name.
-fn file_key(name: &str) -> String {
-    if cfg!(windows) { name.to_lowercase() } else { name.to_string() }
-}
-
 fn subagent_files(id: &str, dirs: &ClaudeDirs) -> Vec<String> {
-    dirs.transcripts.get_or_init(|| dirs.env.timed("any.walk", || all_transcripts(&dirs.home))).get(&file_key(&transcript_name(id))).cloned().unwrap_or_default()
+    dirs.transcripts.get_or_init(|| dirs.env.timed("any.walk", || AgentFiles::under(&dirs.home))).named(&transcript_name(id))
 }
 
 fn mtime(path: &str) -> Option<f64> {
@@ -365,24 +325,6 @@ pub fn stopped_by_harness(row: &Value, dirs: &ClaudeDirs) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn every_session_folder_is_listed_and_in_the_folders_order() {
-        let home = std::env::temp_dir().join(format!("kit-all-transcripts-{}", std::process::id()));
-        for project in 0..5 {
-            for session in 0..7 {
-                let dir = home.join(format!("projects/p{project}/s-{session}/subagents"));
-                fs::create_dir_all(&dir).expect("made");
-                fs::write(dir.join("agent-a1.jsonl"), "").expect("written");
-            }
-        }
-        let found = all_transcripts(&home.to_string_lossy());
-        let paths: Vec<String> = found["agent-a1.jsonl"].iter().map(|path| jspath::slashed(path)).collect();
-        let mut ordered = paths.clone();
-        ordered.sort();
-        assert_eq!((paths.len(), &paths), (35, &ordered));
-        fs::remove_dir_all(&home).expect("removed");
-    }
 
     #[test]
     fn an_agent_is_in_the_session_whose_subagent_folder_holds_its_transcript() {
