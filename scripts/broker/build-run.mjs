@@ -7,7 +7,7 @@
 // (-j, CARGO_BUILD_JOBS, RUST_TEST_THREADS, NEXTEST_TEST_THREADS) cut to the cores it holds, its whole process tree at
 // lowered CPU priority (lower still while a game runs). A program `cargo run` starts is not a build: the hold ends when
 // it starts, and on Windows it gets the priority the build was called with.
-// Every `cargo clean` is refused here (clean-guard.mjs, KIT-T2222).
+// Only a table of cargo's own commands is carried out here, no clean and no alias (clean-guard.mjs, KIT-T2222).
 // Anything else that does not compile, and a tool started by a build that already holds cores (CLAUDE_KIT_BUILD_HELD),
 // runs untouched. A build queued past MAX_WAIT_S exits EXIT_QUEUED with one line naming who holds the cores, from which
 // root and for how long, then the readout; never waits in silence. A held build that reaches its test run phase has its hold shrunk to what the tests use
@@ -39,7 +39,7 @@ import { budgetConfigPath } from './build-budget.mjs';
 import { acquireBuildSlot } from './build-slot.mjs';
 import { kindOf } from './slot-order.mjs';
 import { classify, namedSub, shownArgs } from './build-classify.mjs';
-import { cleanRefusal } from './clean-guard.mjs';
+import { lineRefusal } from './clean-guard.mjs';
 import { killTree } from './children.mjs';
 import { alignSources } from './content-align.mjs';
 import { describeHolder, formatSnapshot } from './build-status.mjs';
@@ -293,8 +293,8 @@ async function main([tool, ...args]) {
   if (!real) { process.stderr.write(`${notBuiltLine(`${tool}: not found on PATH`)}\n`); return EXIT_NOT_FOUND; }
   const cwd = process.cwd();
   const judged = classify(tool, args, cwd);
-  const unclean = tool === 'cargo' && cleanRefusal({ args, ...judged, typed: namedSub(tool, args, cwd) });
-  if (unclean) { process.stderr.write(`${unclean}\n`); return EXIT_REFUSED; }
+  const refused = tool === 'cargo' && lineRefusal(args);
+  if (refused) { process.stderr.write(`${refused}\n`); return EXIT_REFUSED; }
   const verdict = process.env[HELD_ENV] ? { gated: false } : judged;
   if (verdict.gated) {
     const targetDir = targetDirOf(args, process.env, '', cwd);

@@ -153,9 +153,8 @@ console.log([show('xtask', '-p', secret), show('unit', '--skip', secret), show('
 fn no_record_of_the_node_runner_holds_a_secret() {
     let at = Fixture::new("node-secret", 4);
     let game = at.game();
-    at.write("game/.cargo/config.toml", "[alias]\nxtask = \"run -p game --\"\n");
     let config = format!("registries.mine.token=\"{SECRET}\"");
-    let calls: [&[&str]; 3] = [&["test", "--test", "aim", "--config", &config], &["xtask", "-p", SECRET], &["run", SECRET]];
+    let calls: [&[&str]; 2] = [&["test", "--test", "aim", "--config", &config], &["run", SECRET]];
     let blocker = at.hold("other", 1, &at.path("game/target"));
     let mut runs: Vec<_> = calls
         .iter()

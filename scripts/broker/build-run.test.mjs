@@ -238,9 +238,9 @@ test('KIT-T1677 copyName: the per-run copy sits beside the test binary, same ext
 });
 
 test('a build that does not compile, and a tool a build started, pass untouched without taking cores', () => {
-  const fmt = run(['fmt', '-j', '24']);
-  assert.deepEqual(fmt.seen.args, ['fmt', '-j', '24']);
-  assert.equal(fmt.slotsMade, false);
+  const tree = run(['tree', '-j', '24']);
+  assert.deepEqual(tree.seen.args, ['tree', '-j', '24']);
+  assert.equal(tree.slotsMade, false);
   const nested = run(['test', '-j', '24'], { [HELD_ENV]: '1' });
   assert.deepEqual(nested.seen.args, ['test', '-j', '24']);
 });
