@@ -54,6 +54,9 @@ pub(crate) struct Running {
     /// It goes on after its Post.
     background: bool,
     end_ms: OnceLock<i64>,
+    /// When its agent's next call began: its end if it was interrupted, which no event tells. A call sent in one message
+    /// with the next still runs then, and its own end counts once it is known.
+    next_ms: OnceLock<i64>,
     registry: String,
     /// How long HEAD's log was before the call.
     pub log_length: OnceLock<u64>,
@@ -108,7 +111,7 @@ impl Running {
     }
 
     fn ran_between(&self, from_ms: i64, to_ms: i64) -> bool {
-        self.start_ms <= to_ms && self.end_ms.get().is_none_or(|&end| self.background || end > from_ms)
+        self.start_ms <= to_ms && self.end_ms.get().or_else(|| self.next_ms.get()).is_none_or(|&end| self.background || end > from_ms)
     }
 
     pub fn changes(&self, call: &Call) -> Result<Arc<Changes>, String> {
@@ -172,6 +175,7 @@ pub(crate) fn begin(call: &Call, lost: bool) -> Option<Arc<Running>> {
         lost,
         background: call.payload.tool_input().get("run_in_background").is_some_and(|flag| flag == true),
         end_ms: OnceLock::new(),
+        next_ms: OnceLock::new(),
         registry: registry_path(&call.env),
         log_length: OnceLock::new(),
         baseline: OnceLock::new(),
@@ -188,9 +192,8 @@ pub(crate) fn begin(call: &Call, lost: bool) -> Option<Arc<Running>> {
     if let Some(first) = calls.iter().find(|running| running.is(call)) {
         return Some(Arc::clone(first));
     }
-    // An agent has one foreground call that can write at a time, so an earlier one with no end was interrupted.
     for earlier in calls.iter().filter(|running| !running.background && running.session == new.session && running.agent == new.agent) {
-        earlier.end_ms.get_or_init(|| new.start_ms);
+        earlier.next_ms.get_or_init(|| new.start_ms);
     }
     calls.push(Arc::new(new));
     calls.last().cloned()

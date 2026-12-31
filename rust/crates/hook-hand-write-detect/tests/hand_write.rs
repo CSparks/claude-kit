@@ -146,6 +146,19 @@ fn an_interrupted_call_ends_when_its_agent_starts_the_next_one() {
     assert!(told(&repo, "node scratch.js", || repo.write("src/b.mjs", NEW)).contains("src/b.mjs"));
 }
 
+/// The second call of a message is judged while the first still runs (KIT-T2652).
+#[test]
+fn a_call_with_another_behind_it_in_its_message_runs_until_its_own_end() {
+    let repo = Repo::new();
+    let mine = repo.start(CHECK, "ALONE", "builds --run \"node x.js\"");
+    let patch = repo.start(CHECK, "PAIR", "git apply x.patch");
+    repo.start(CHECK, "PAIR", "cargo build");
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    repo.write("src/a.mjs", NEW);
+    assert!(patch.end(CHECK).0.refusal.is_none(), "either call may have done it");
+    assert_eq!(mine.end(CHECK).0.refusal, None);
+}
+
 #[test]
 fn nobody_is_blamed_for_a_file_another_call_may_have_changed() {
     let repo = Repo::new();
