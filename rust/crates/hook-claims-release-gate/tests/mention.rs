@@ -108,10 +108,23 @@ fn a_real_call_is_refused_however_it_is_hidden() {
 }
 
 #[test]
-fn a_hook_entry_behind_a_hidden_end_is_seen() {
+fn a_control_character_beside_a_hook_entry_or_a_release_is_refused_unparsed() {
     let side = Side::new("mention-entry");
-    for command in ["echo x\rnode hooks/flush.mjs", "echo x 2>&1\rnode hooks/flush.mjs", "echo x # note\rnode hooks/flush.mjs"] {
-        assert_eq!(answer(&side, "PowerShell", command, "subAgent1").0, 2, "{command:?}");
+    for command in [
+        "node --title=\u{1}x hooks/flush.mjs",
+        "echo x\rnode hooks/flush.mjs",
+        "echo x 2>&1\rnode hooks/flush.mjs",
+        "echo x # note\rnode hooks/flush.mjs",
+        "echo x\r\n\rnode \"hooks/\"flush.mjs",
+        "claims --done a.rs\u{1}",
+        "echo \u{1b} \"cla\"ims --re'lease' a55dead0",
+    ] {
+        for (tool, agent) in [("Bash", ""), ("Bash", "subAgent1"), ("PowerShell", "subAgent1")] {
+            let (status, said) = answer(&side, tool, command, agent);
+            assert!(status == 2 && said.contains("control character"), "{tool} {agent}: {command:?}: {said}");
+        }
     }
-    assert_eq!(answer(&side, "Bash", "echo node hooks/flush.mjs", "subAgent1").0, 0);
+    for command in ["echo node hooks/flush.mjs", "echo x\r\necho node hooks/flush.mjs\r\n", "node --title=\u{1}x tools/build.mjs"] {
+        assert_eq!(answer(&side, "Bash", command, "").0, 0, "{command:?}");
+    }
 }

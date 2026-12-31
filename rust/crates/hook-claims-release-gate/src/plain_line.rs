@@ -54,10 +54,10 @@ fn names_stamps(text: &str) -> bool {
     text.replace(['"', '\''], "").to_lowercase().contains(STAMPS)
 }
 
-/// A control character a shell may end a command at where the parsed line no longer shows it. A caller gives no exemption to
-/// a raw command that holds one.
-pub fn hides_an_end(c: char) -> bool {
-    c.is_control() && c != '\n' && c != '\t'
+/// Whether the raw command holds a control character other than a tab and the ends of its lines. A shell may read a command
+/// around one that a parsed line does not show.
+pub fn holds_control(command: &str) -> bool {
+    command.replace("\r\n", "\n").contains(|c: char| c.is_control() && c != '\n' && c != '\t')
 }
 
 /// `printf` with an option: `-v` sets a variable a later command may run, as `GIT_EDITOR`.

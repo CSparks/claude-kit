@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use kit_shell::shell_segments::{blind_segments, is_wholly_quoted, segments, shell_of_tool, shell_tokens, unquote_spans};
 use regex::Regex;
 
-use crate::plain_line::{hides_an_end, prints_or_reads};
+use crate::plain_line::prints_or_reads;
 
 const CLAIMS: &str = "claims";
 const STAMP_WORDS: [&str; 8] =
@@ -191,7 +191,13 @@ fn names_flag(command: &str, tool: &str, wanted: fn(&str) -> bool, hard: &[&str]
     let words = words_of(command);
     let named = |one: &str| words.iter().any(|word| word.eq_ignore_ascii_case(one));
     (hard.iter().any(|one| named(one)) || (named(CLAIMS) && words.iter().any(|word| wanted(word))))
-        && (command.contains(hides_an_end) || !prints_or_reads(&segments(command, shell_of_tool(tool)), &STAMP_WORDS))
+        && !prints_or_reads(&segments(command, shell_of_tool(tool)), &STAMP_WORDS)
+}
+
+/// Whether the words of a release stand anywhere in `seen`, a command in lower case without its quotes.
+pub fn mentions_release(seen: &str) -> bool {
+    (seen.contains(CLAIMS) && ["--done", "--release"].iter().any(|flag| seen.contains(flag)))
+        || STAMP_WORDS.iter().any(|word| seen.contains(&word.to_lowercase()))
 }
 
 /// True when a subagent's command must be refused.

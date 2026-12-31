@@ -18,8 +18,9 @@ mod plain_line;
 mod release_match;
 pub mod stamp;
 
-use entries::{entry_named, hook_run, spawns_entry};
-use release_match::{names_done, names_release, release_target};
+use entries::{entry_named, hook_run, names_entry, spawns_entry};
+use plain_line::holds_control;
+use release_match::{mentions_release, names_done, names_release, release_target};
 use stamp::{carries_stamp, issue_stamp, stamped_command};
 
 pub const CHECK: &dyn Check = &ClaimsReleaseGate;
@@ -89,6 +90,27 @@ fn gated(call: &Call, check: &str) -> bool {
     call.adopted() && !call.excluded(check, &call.root())
 }
 
+/// The refusal of a raw command that names a release or a hook entry beside a control character. It is not parsed: no
+/// reading of it is known to be the shell's.
+fn control_refusal(call: &Call, command: &str, seen: &str) -> Option<String> {
+    if !holds_control(command) {
+        return None;
+    }
+    let check = if mentions_release(seen) {
+        CHECK_ID
+    } else if names_entry(seen) {
+        HOOK_RUN_CHECK
+    } else {
+        return None;
+    };
+    gated(call, check).then(|| {
+        format!(
+            "\nBLOCKED: this command names a release of files or a kit hook entry point and holds a control character, so what the shell makes of it is not known.\nSend it again without the control character (a carriage return may stand only before a line end).\n{}",
+            exclude_footer(check, &call.transcript())
+        )
+    })
+}
+
 fn subagent(call: &Call, command: &str, seen: &str) -> Answer {
     let tool = call.payload.tool_name();
     let release = seen.contains("release") || seen.contains("claims");
@@ -131,6 +153,9 @@ impl Check for ClaimsReleaseGate {
         let seen = plain(command);
         if !["release", "claims", "js"].iter().any(|word| seen.contains(word)) {
             return Ok(Answer::pass());
+        }
+        if let Some(refusal) = control_refusal(call, command, &seen) {
+            return Ok(Answer::refuse(refusal));
         }
         let agent = call.agent();
         if !agent.is_empty() {
