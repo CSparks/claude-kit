@@ -14,7 +14,7 @@ use kit_shell::judges::search_log::log_search;
 use kit_shell::judges::search_outside::resolved_segments;
 use kit_shell::judges::search_shape::classify_calls;
 use kit_shell::judges::store_search::{file_operands, is_item_path};
-use kit_shell::shell_cwd::command_cwd_each;
+use kit_shell::shell_cwd::read_cwd_each;
 use kit_shell::shell_lexer::reason;
 use kit_shell::shell_segments::{segments, shell_of_tool, shell_tokens, AMBIGUOUS_MESSAGE};
 use kit_store::exclusions::{exclude_footer, path_excluded};
@@ -216,7 +216,7 @@ impl Gate<'_> {
         let resolved = if ambiguous { Vec::new() } else { resolved_segments(&parts, shell) };
         // Where each segment runs, read from the line once; a line with no `cd` runs where the session is.
         let folders = if CD_WORD.is_match(&judged) {
-            command_cwd_each(&judged, &parts.parts, self.process_cwd(), shell, &self.call.env)
+            read_cwd_each(&judged, &parts.parts, self.process_cwd(), shell, &self.call.env)
         } else {
             Vec::new()
         };

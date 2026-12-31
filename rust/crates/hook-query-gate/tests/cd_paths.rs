@@ -41,6 +41,22 @@ fn a_file_outside_every_repo_is_read_through_a_cd_that_surely_ran() {
     assert!(!refused(whole), "the reported read");
     assert!(refused(format!("{set}\nfor i in 1 2; do head -c 600 \"$S/n50.md\"; unset S; done")), "read again after a change");
     assert!(refused(format!("{set}\npython -I c.py\nhead -c 600 \"$S/n50.md\"")), "run before the read");
+    // A loop behind the `cd` that changes no folder: the reported command, its names shortened.
+    let looped = r#"for f in Practice.png Aerial.png; do grep -o "href=\"[^\"]*$f\"" n50.md | head -1; done"#;
+    assert!(!refused(format!("{cd}; {looped}")), "the reported loop");
+    let back = format!("cd \"{}\"", posix(repo));
+    for got_through in [
+        looped.to_string(),
+        format!("for f in a b; do {cd}; done; {grep}"),
+        format!("{cd}; for f in a b; do {grep}; {back}; done"),
+        format!("{cd}; for f in a b; do {back}; done; {grep}"),
+        format!("{cd}; for f in a b; do pushd \"{}\"; done; {grep}", posix(repo)),
+        format!("{cd}; for f in a b; do eval '{back}'; done; {grep}"),
+        format!("{cd}; for f in a b; do if true; then {back}; fi; done; {grep}"),
+        format!("ls | for f in a b; do {cd}; done; {grep}"),
+    ] {
+        assert!(refused(got_through.clone()), "{got_through:?}");
+    }
     for got_through in [format!("ls |\n{cd}; {grep}"), format!("false &&\n{cd}; {grep}"), grep.to_string()] {
         assert!(refused(got_through.clone()), "{got_through:?}");
     }

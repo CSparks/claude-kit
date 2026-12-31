@@ -55,9 +55,21 @@ const STRUCTURE_WORDS: [&str; 20] = [
     "switch", "function", "coproc", "try", "trap", "!",
 ];
 
+/// The words of a loop over a list. What it runs moves the shell only by one of the words below.
+const LOOP_WORDS: [&str; 3] = ["for", "do", "done"];
+const FOLDER_WORDS: [&str; 5] = ["cd", "chdir", "pushd", "popd", "eval"];
+const SCRIPT_WORDS: [&str; 2] = ["source", "."];
+
+/// True when `word`, in or behind a loop, may move the shell. `starting`: it is a command's first word.
+fn may_move(word: &str, starting: bool) -> bool {
+    let named = |words: &[&str]| words.iter().any(|one| word.eq_ignore_ascii_case(one));
+    named(&FOLDER_WORDS) || (starting && (named(&SCRIPT_WORDS) || word.starts_with(['$', '`'])))
+}
+
 /// True for the one shape in which a `cd` surely moves the shell for what follows: top-level commands joined by `&&`,
 /// `;`, newlines or pipes no `cd` stands in, with no group, compound, function or background anywhere in the line.
-fn plain_line(command: &str, shell: &str) -> bool {
+/// With `loops`, a `for ..; do ..; done` may stand in the line too, when nothing from it on moves the shell.
+fn plain_line(command: &str, shell: &str, loops: bool) -> bool {
     // Read as `segments` reads it: the data a heredoc feeds is no part of the line's shape.
     let text = inert_text(command, shell);
     let lexed = lex(&text, LexOptions { shell, flat: true, blind: false });
@@ -71,6 +83,7 @@ fn plain_line(command: &str, shell: &str) -> bool {
     let (mut piped, mut moves) = (false, false);
     // The `|` or `&&` with no command word after it yet, and whether a line break followed it.
     let (mut open, mut broken) = ("", false);
+    let mut looped = false;
     for token in &lexed.tokens {
         if token.kind == TokenKind::Comment || comments.iter().any(|c| c.contains(&token.start)) {
             continue;
@@ -93,6 +106,14 @@ fn plain_line(command: &str, shell: &str) -> bool {
             TokenKind::Close => depth -= 1,
             TokenKind::Word => {
                 let word = token.raw.as_str();
+                if loops && starting && LOOP_WORDS.contains(&word) {
+                    (looped, open, broken) = (true, "", false);
+                    starting = word == "do";
+                    continue;
+                }
+                if looped && may_move(&token.value, starting) {
+                    return false;
+                }
                 let braced = word.starts_with('{') || (word.ends_with('}') && !word.contains("${"));
                 let structure = starting && STRUCTURE_WORDS.contains(&word.to_ascii_lowercase().as_str());
                 let cd = word.eq_ignore_ascii_case("cd");
@@ -132,12 +153,12 @@ struct Walk<'a> {
 }
 
 impl<'a> Walk<'a> {
-    fn new(command: &'a str, start: &str, shell: &'a str, env: &'a Env) -> Walk<'a> {
+    fn new(command: &'a str, start: &str, shell: &'a str, env: &'a Env, plain: bool) -> Walk<'a> {
         Walk {
             command,
             shell,
             env,
-            plain: plain_line(command, shell),
+            plain,
             here: vec![start.to_string()],
             stopped: Vec::new(),
             moved: start.to_string(),
@@ -189,7 +210,7 @@ impl<'a> Walk<'a> {
 fn folders(command: &str, start: &str, upto: Option<usize>, shell: &str, env: &Env) -> (Vec<String>, String) {
     let parts = segments(command, shell).parts;
     let upto = upto.unwrap_or(parts.len()).min(parts.len());
-    let mut walk = Walk::new(command, start, shell, env);
+    let mut walk = Walk::new(command, start, shell, env, plain_line(command, shell, false));
     for part in parts.iter().take(upto) {
         walk.step(part);
     }
@@ -210,7 +231,16 @@ pub fn command_cwd(command: &str, start: &str, upto: Option<usize>, shell: &str,
 
 /// [`command_cwd`] before each segment of `parts`, the segments of `command`, from one reading of the line.
 pub fn command_cwd_each(command: &str, parts: &[Segment], start: &str, shell: &str, env: &Env) -> Vec<String> {
-    let mut walk = Walk::new(command, start, shell, env);
+    each(Walk::new(command, start, shell, env, plain_line(command, shell, false)), parts)
+}
+
+/// [`command_cwd_each`] for a judge of reads: a `cd` in front of a loop that moves the shell nowhere is followed into it.
+/// A judge of writes keeps the narrower reading.
+pub fn read_cwd_each(command: &str, parts: &[Segment], start: &str, shell: &str, env: &Env) -> Vec<String> {
+    each(Walk::new(command, start, shell, env, plain_line(command, shell, true)), parts)
+}
+
+fn each(mut walk: Walk, parts: &[Segment]) -> Vec<String> {
     parts
         .iter()
         .map(|part| {
