@@ -32,13 +32,7 @@ pub fn profile_folder(args: &[String], target_dir: &str, cwd: &str) -> String {
         let at = own.iter().position(|arg| *arg == flag || arg.strip_prefix(flag).is_some_and(|rest| rest.starts_with('=')))?;
         if own[at] == flag { own.get(at + 1).copied() } else { own[at].get(flag.len() + 1..) }
     };
-    let profile = match value("--profile").unwrap_or("") {
-        _ if own.contains(&"--release") || own.contains(&"-r") => "release",
-        "" if matches!(crate::command::subcommand(args), "bench" | "install") && !own.contains(&"--debug") => "release",
-        "" | "dev" | "test" => "debug",
-        "bench" => "release",
-        named => named,
-    };
+    let profile = kit_broker::slots::to_compile::profile_dir(args, crate::command::subcommand(args));
     let target = if target_dir.is_empty() { jspath::join(Style::native(), &[cwd, "target"]) } else { target_dir.to_string() };
     jspath::join(Style::native(), &[&target, value("--target").unwrap_or(""), profile])
 }

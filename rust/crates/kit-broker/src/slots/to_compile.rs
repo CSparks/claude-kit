@@ -29,21 +29,23 @@ fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     None
 }
 
-fn profile_dir(args: &[String]) -> &str {
-    let release = args.iter().take_while(|a| *a != "--").any(|a| a == "--release" || a == "-r");
+pub fn profile_dir<'a>(args: &'a [String], sub: &str) -> &'a str {
+    let has = |flag: &str| args.iter().take_while(|a| *a != "--").any(|a| a == flag);
     match flag(args, "--profile") {
+        _ if has("--release") || has("-r") => "release",
         Some("dev" | "test") => "debug",
         Some("release" | "bench") => "release",
         Some(named) => named,
-        None if release => "release",
+        None if matches!(sub, "bench" | "install") && !has("--debug") => "release",
         None => "debug",
     }
 }
 
 /// The library names that have a usable artifact in the folders this command writes dependencies to.
-fn compiled(args: &[String], target_dir: &str, metadata_only: bool) -> HashSet<String> {
+fn compiled(args: &[String], target_dir: &str, sub: &str) -> HashSet<String> {
+    let metadata_only = METADATA_ONLY.contains(&sub);
     let join = |parts: &[&str]| jspath::join(Style::native(), parts);
-    let profile = profile_dir(args);
+    let profile = profile_dir(args, sub);
     let mut folders = vec![join(&[target_dir, profile, "deps"])];
     if let Some(triple) = flag(args, "--target") {
         folders.push(join(&[target_dir, triple, profile, "deps"]));
@@ -71,6 +73,19 @@ pub fn missing_dependencies(args: &[String], sub: &str, target_dir: &str, cwd: &
     // Another platform's packages are never built, so they would count as missing for ever.
     let Some(meta) = read_platform_metadata(args, cwd, cargo, env) else { return 0 };
     let wanted = dependency_libs(&meta,&selection(args), &workspace_args(args, cwd).cwd, &built_kinds(args));
-    let found = compiled(args, target_dir, METADATA_ONLY.contains(&sub));
+    let found = compiled(args, target_dir, sub);
     wanted.iter().filter(|name| !found.contains(*name)).count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn benches_count_dependencies_from_the_selected_profile() {
+        for (line, expected) in [("bench", "release"), ("bench --profile dev", "debug"), ("bench --profile=custom", "custom")] {
+            let args = line.split_whitespace().map(str::to_string).collect::<Vec<_>>();
+            assert_eq!(profile_dir(&args, "bench"), expected, "{line}");
+        }
+    }
 }
