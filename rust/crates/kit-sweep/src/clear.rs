@@ -61,6 +61,18 @@ fn spared_by_programs<'a>(survey: &'a Survey, folder: &Folder, look: &Look) -> i
     }
 }
 
+fn whole_folder_busy(folder: &Folder, look: &Look) -> Option<String> {
+    in_use(folder, look).or_else(|| (!programs_in(folder, look).is_empty()).then(|| "a program is running out of it".to_string()))
+}
+
+fn isolate(folder: &Folder, latest: impl FnOnce() -> Look, rename: impl FnOnce() -> std::io::Result<()>) -> Result<(), String> {
+    // A program can start during the recursive idle check. Windows can still rename its folder.
+    if let Some(busy) = whole_folder_busy(folder, &latest()) {
+        return Err(busy);
+    }
+    rename().map_err(|why| format!("could not isolate idle folder: {why}"))
+}
+
 impl Clearing<'_> {
     fn is_late(&self) -> bool {
         now_ms() > self.deadline
@@ -141,9 +153,7 @@ impl Clearing<'_> {
     /// Never recursively remove the live name. A build starting after the rename gets a new directory.
     fn clear_folder(&self, item: &Item, idle_since: f64, cleared: &mut Cleared) -> Result<Option<String>, String> {
         let folder = &self.survey.folders[item.folder];
-        let look = self.machine.look();
-        let runs = || (!programs_in(folder, &look).is_empty()).then(|| "a program is running out of it".to_string());
-        if let Some(busy) = in_use(folder, &look).or_else(runs) {
+        if let Some(busy) = whole_folder_busy(folder, &self.machine.look()) {
             return Ok(Some(busy));
         }
         let root = std::path::Path::new(folder.dir());
@@ -173,13 +183,15 @@ impl Clearing<'_> {
         // If interrupted after the rename, the next idle pass revalidates the sibling from scratch.
         let ledger = crate::ledger::Ledger::of(self.machine.env);
         ledger.remember_folder(path);
-        // Windows refuses a rename with an open descendant, including our own locks.
-        // Unix permits it, so keep every lock until the directory has moved.
-        #[cfg(windows)]
-        drop(locks);
-        if let Err(why) = std::fs::rename(root, &aside) {
+        let moved = isolate(folder, || self.machine.look(), || {
+            // Release our Windows lock handles only after the final process scan.
+            #[cfg(windows)]
+            drop(locks);
+            std::fs::rename(root, &aside)
+        });
+        if let Err(why) = moved {
             ledger.forget_folder(path);
-            return Ok(Some(format!("could not isolate idle folder: {why}")));
+            return Ok(Some(why));
         }
         let mut isolated = item.clone();
         isolated.paths = vec![path.to_string()];
@@ -220,5 +232,28 @@ impl Clearing<'_> {
             }
         }
         Ok(cleared)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::discover::BuildDir;
+    use crate::guard::Process;
+
+    #[test]
+    fn a_program_starting_after_the_idle_check_prevents_rename() {
+        let dir = "/app/target".to_string();
+        let build = BuildDir { dir: dir.clone(), primary: true, cargo: true, profiles: vec![], lanes: vec![] };
+        let folder = Folder {
+            build, real: dir.clone(), project: "app".into(), repo: "/app".into(), hold: None,
+            in_cargo_folder: false, holds_spared: false, paths: vec![dir],
+        };
+        let latest = || Look {
+            processes: Some(vec![Process::new(42, "game.exe", "/app/target/debug/game.exe", "")]),
+            holds: Some(vec![]),
+        };
+        let result = isolate(&folder, latest, || panic!("renamed a running program"));
+        assert!(result.is_err_and(|why| why.contains("program is running")));
     }
 }
