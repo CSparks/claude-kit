@@ -54,8 +54,29 @@ fn a_refusal_never_calls_the_writers_own_build_anothers() {
     assert!(text.starts_with("BLOCKED: a cargo build still compiles src/f0.rs"), "{text}");
     let text = game.edit("a", "src/f1.rs", 0).refusal.expect("half a batch");
     assert!(text.contains("KIT-T1281") && text.contains("because a cargo build was compiling it"), "{text}");
-    assert!(text.contains("Send that edit again first, as it was: it waits for the build by itself"), "{text}");
+    assert!(text.contains("Send that edit again first, word for word: it waits for the build by itself"), "{text}");
     assert!(!text.contains("builds --wait"), "{text}");
+}
+
+#[test]
+fn a_refused_edit_says_to_send_it_unchanged_and_a_changed_one_is_refused_until_it_lands() {
+    let game = Crate::new("running-changed");
+    let sent = |text: &str| {
+        let mut call = game.call(SESSION, "a", "src/f0.rs", 0);
+        let mut payload = call.payload.value().clone();
+        payload["tool_input"]["old_string"] = json!("one");
+        payload["tool_input"]["new_string"] = json!(text);
+        call.payload = hook_core::Payload::from_value(payload).expect("a payload");
+        CHECK.run(&call).unwrap().refusal
+    };
+    game.build_starts();
+    let first = sent("two").expect("held past the cap");
+    assert!(first.contains("Send the edit again word for word.") && first.contains("a changed version is refused"), "{first}");
+    game.build_ends();
+    let changed = sent("three").expect("the first one is not sent again yet");
+    assert!(changed.contains("word for word") && changed.contains("A changed\nversion of it is refused like the rest"), "{changed}");
+    assert_eq!(sent("two"), None, "sent again unchanged");
+    assert_eq!(sent("three"), None, "the new version after it");
 }
 
 #[test]

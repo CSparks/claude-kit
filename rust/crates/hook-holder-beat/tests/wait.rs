@@ -53,7 +53,7 @@ fn a_build_that_outlasts_the_wait_refuses_the_edit_in_three_lines_and_is_logged(
     let text = game.edit("a", "src/f0.rs", HELD.as_millis() as u64).refusal.expect("held past the cap");
     assert!(started.elapsed() >= HELD);
     assert_eq!(text.lines().count(), 3, "{text}");
-    for part in ["check-id checkout-holder", "cargo test -p game", &format!("pid {}, ", std::process::id()), "Send the edit again."] {
+    for part in ["check-id checkout-holder", "cargo test -p game", &format!("pid {}, ", std::process::id()), "Send the edit again word for word."] {
         assert!(text.contains(part), "{part}: {text}");
     }
     assert_eq!(game.story("a"), pairs(&[("start", ""), ("end", "refused at the cap")]));

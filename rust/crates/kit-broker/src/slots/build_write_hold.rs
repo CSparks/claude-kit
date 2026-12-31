@@ -226,8 +226,8 @@ pub fn batch_refusal_message(file: &str, earlier: &Value, footer: &str) -> Strin
             clock(&shown(earlier.get("ts")))
         ),
         "A batch of edits lands whole or not at all: letting the rest through would leave the crate half edited (a method refused, its users written)".to_string(),
-        "for every other writer. Send that edit again first, as it was: it waits for the build by itself and starts the batch over. Then send".to_string(),
-        format!("the rest. This refusal lapses {BATCH_REFUSAL_S} s after that edit was refused."),
+        "for every other writer. Send that edit again first, word for word: it waits for the build by itself and starts the batch over. A changed".to_string(),
+        format!("version of it is refused like the rest: send that, and the rest, once it has landed. This refusal lapses {BATCH_REFUSAL_S} s after that edit was refused."),
         String::new(),
         footer.to_string(),
     ]
@@ -240,7 +240,7 @@ pub fn still_held_message(file: &str, hold: &Value, waited_s: u64, half_edited: 
     let warnings: String = half_edited.iter().filter(|line| line.contains("HALF EDITED")).map(|line| format!(" {}", line.trim())).collect();
     let build = describe_hold(hold, at.now_ms).replace(['\r', '\n'], " ");
     format!(
-        "BLOCKED: another writer's cargo build still compiles {file} after a {waited_s} s wait (check-id checkout-holder).\n  build: {build}\n  Send the edit again.{warnings}"
+        "BLOCKED: another writer's cargo build still compiles {file} after a {waited_s} s wait (check-id checkout-holder).\n  build: {build}\n  Send the edit again word for word. For {BATCH_REFUSAL_S} s a changed version is refused, as any other edit of the same crate is: send that once this one has landed.{warnings}"
     )
 }
 
