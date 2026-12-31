@@ -16,7 +16,7 @@ const RUNNER = fileURLToPath(new URL('./build-run.mjs', import.meta.url));
 const REACHED = 'fake cargo reached';
 const REFUSED = 64;
 const REAL = findReal('cargo');
-const ALIASED = [...[...CARRIED_OUT].filter((word) => !word.startsWith('-')), 'clippy', 'fmt', 'nextest', 'b', 'c', 't', 'r', 'd'];
+const ALIASED = [...CARRIED_OUT, 'clippy', 'fmt', 'nextest', 'b', 'c', 't', 'r', 'd'];
 
 /// A checkout whose own config gives every name of `ALIASED` to the command `to`.
 function machine(t, to = 'clean') {
@@ -40,11 +40,12 @@ function machine(t, to = 'clean') {
 
 test('a line of the table reaches cargo and every other is refused', (t) => {
   const { run } = machine(t);
-  for (const line of [...CARRIED_OUT, '+nightly test clean', 'test -- clean', 'rustc -- -C opt-level=3', 'build -p clean']) {
+  assert.deepEqual([...CARRIED_OUT].filter((word) => word.startsWith('-')), [], 'a command may follow an option');
+  for (const line of [...CARRIED_OUT, '--version', '+nightly --version', '+nightly test clean', 'test -- clean', 'rustc -- -C opt-level=3', 'build -p clean']) {
     const r = run(line);
     assert.deepEqual([r.status, r.stdout.trim()], [0, REACHED], `${line}: ${r.stderr}`);
   }
-  for (const line of ['clean', '+nightly clean', '-q build', '--config a=1 wipe', '-C ../other build', '+a +b build', 'wipe', 'a.b', '-- clean', 'help clean', 'version', '', 'fmt', 't']) {
+  for (const line of ['clean', '+nightly clean', '-q build', '--config a=1 wipe', '-C ../other build', '+a +b build', 'wipe', 'a.b', '-- clean', '--version clean', '--version wipe', '--version b', '+nightly --version clean', 'help clean', 'version', '', 'fmt', 't']) {
     const r = run(line);
     assert.deepEqual([r.status, r.stdout], [REFUSED, ''], line);
     assert.match(r.stderr, /Use the Rust runner/);

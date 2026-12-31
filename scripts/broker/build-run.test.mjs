@@ -246,10 +246,10 @@ test('a build that does not compile, and a tool a build started, pass untouched 
 });
 
 test('KIT-T1550: starting a .cmd wrapper raises no deprecation warning, however many times it starts', () => {
-  const strict = run(['--version', 'a b'], { NODE_OPTIONS: '--throw-deprecation' });
+  const strict = run(['tree', 'a b'],{ NODE_OPTIONS: '--throw-deprecation' });
   assert.equal(strict.status, 0, strict.stderr);
   assert.doesNotMatch(strict.stderr, /DEP0190/);
-  assert.deepEqual(strict.seen.args, ['--version', 'a b']);
+  assert.deepEqual(strict.seen.args, ['tree', 'a b']);
 });
 
 test('KIT-T1550: a tool that cannot be started is named and exits 126, not silently', () => {
