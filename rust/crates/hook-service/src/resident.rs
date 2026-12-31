@@ -55,7 +55,8 @@ impl Service<'_> {
         let ahead = Ahead::on(place.dir(), &root, env);
         let pauses = Pauses::on(&place.pauses(), Clock::system().now_ms);
         let meter = Meter::new(place.times());
-        let host = Host { runner: Runner::new(ported()), machine: env.clone(), kit_root: root.clone(), meter, ahead, later: Default::default(), pauses };
+        let (later, modes) = Default::default();
+        let host = Host { runner: Runner::new(ported()), machine: env.clone(), kit_root: root.clone(), meter, ahead, later, modes, pauses };
         let server = Server::new(host, lease.token.clone(), port);
         let accepting = Arc::clone(&server);
         thread::Builder::new().name("accept".into()).spawn(move || accepting.accept(listener))?;

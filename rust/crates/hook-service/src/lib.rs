@@ -30,6 +30,7 @@ pub mod later;
 pub mod lifetime;
 pub mod loaded;
 pub mod meter;
+pub mod modes;
 pub mod once;
 pub mod page_port;
 pub mod pause;

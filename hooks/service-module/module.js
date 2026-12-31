@@ -16,7 +16,7 @@ const unanswered = error =>
   `BLOCKED: no check judged this call (check-id hook-service): ${reasonOf(error)}.\n` +
   'Try once more; if it repeats, report it to the coordinator.'
 
-/** What a PreToolUse command hook reads, but for the permission mode: no event before the call tells it, and no hook reads it. */
+/** What a PreToolUse command hook reads, but for the permission mode: nothing tells it here, and the service puts in the last it heard. */
 async function toolPayload($, e) {
   const { tool, tool_use_id, ...tool_input } = e
   const agent_id = callerOf(e)

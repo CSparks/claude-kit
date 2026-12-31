@@ -14,6 +14,7 @@ use serde_json::{json, Map, Value};
 use crate::ahead::Ahead;
 use crate::later::Later;
 use crate::meter::Meter;
+use crate::modes::Modes;
 use crate::pause::Pauses;
 use crate::session_env::session_env;
 
@@ -41,6 +42,7 @@ pub struct Host {
     pub meter: Meter,
     pub ahead: Ahead,
     pub later: Later,
+    pub modes: Modes,
     pub pauses: Pauses,
 }
 
@@ -54,7 +56,8 @@ fn command_dir(payload: &Payload, cwd: &str, env: &Env) -> String {
 
 fn read_call(host: &Host, event: Event, body: &str) -> Result<Call, String> {
     let mut request = stdin::parse_payload(body).map_err(|error| error.to_string())?;
-    let payload = request.get_mut("payload").map(Value::take).unwrap_or_default();
+    let mut payload = request.get_mut("payload").map(Value::take).unwrap_or_default();
+    host.modes.settle(&mut payload);
     let payload = Payload::from_value(payload).map_err(|error| error.to_string())?;
     if payload.event() != event {
         return Err(format!("the request says {event} and its payload {}", payload.event()));
