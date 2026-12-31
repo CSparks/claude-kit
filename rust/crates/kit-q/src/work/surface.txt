@@ -72,3 +72,6 @@ usage: q.mjs [--json] [--no-db] [--root <dir>] <query> [args]
   sessions [--project <s>]    list Claude Code terminal sessions, newest first (KIT-T100)
   session <id-prefix>         timestamped conversation dump of one session
   said <words...>             full-text search what was SAID across all sessions
+  records [<session or agent id> | <file.jsonl> …]   the raw transcript records of the last 24 h, or of the ones named: tool calls and results, hooks, attachments (KIT-T2642)
+                              --type assistant,hook_success · --tool Bash,Edit · --hook PreToolUse · --match <regex> · --failed · --since 2h · --project <part of its folder> · --agents
+                              --by type|tool|hook|hour|day|session|agent|model   counts in place of records · --json   the records as they are written · --limit N, 0 for all

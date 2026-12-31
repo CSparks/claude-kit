@@ -96,7 +96,12 @@ fn the_usage_is_told_as_the_javascript_tells_it() {
     let road = machine.0.join("road");
     assert_alike(&machine, &["recent --help", "gates --help", "sessions --help", "open --json --help", "sql --help", "fts --help"].map(words), &road);
     for line in ["", "--help", "-h", "help", "nothing --help"].map(words) {
-        let (mut old, new) = (machine.node(&line, &road), machine.rust_alone(&line, &road));
+        let (mut old, mut new) = (machine.node(&line, &road), machine.rust_alone(&line, &road));
+        // The last verb is this program's alone.
+        for text in [&mut new.stdout, &mut new.stderr] {
+            let told = String::from_utf8_lossy(text);
+            *text = told.split_once("  records [").map_or(&*told, |(shared, _)| shared).as_bytes().to_vec();
+        }
         // The JavaScript breaks the line where the usage names the sign for a line's end.
         for text in [&mut old.stdout, &mut old.stderr] {
             *text = String::from_utf8_lossy(text).replace("per line, \n in the pattern", "per line, \\n in the pattern").into_bytes();

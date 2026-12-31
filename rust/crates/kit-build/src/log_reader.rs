@@ -1,6 +1,7 @@
 //! `builds --log [<project>] [--since 2h] [--failed]`: who waited for which build, how each build and edit went, and the
 //! totals. A project is named by its folder, or by its path; what lies inside it counts to it.
 
+use kit_base::time::span_ms;
 use kit_base::Env;
 use kit_broker::slots::build_log::log_dir;
 use kit_broker::slots::iso_time::iso_string;
@@ -24,18 +25,6 @@ struct Asked {
     project: Option<String>,
     since_ms: i64,
     failed: bool,
-}
-
-fn span_ms(text: &str) -> Option<i64> {
-    let unit = match text.chars().last()? {
-        's' => 1,
-        'm' => 60,
-        'h' => 3600,
-        'd' => 86_400,
-        _ => return None,
-    };
-    let count: i64 = text[..text.len() - 1].parse().ok().filter(|count| *count > 0)?;
-    count.checked_mul(unit * 1000)
 }
 
 fn asked(args: &[String]) -> Option<Asked> {

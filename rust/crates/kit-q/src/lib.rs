@@ -27,6 +27,7 @@ pub mod multiline;
 pub mod pattern;
 pub mod prefilter;
 pub mod project;
+pub mod records;
 pub mod registry;
 pub mod render;
 pub mod rev;

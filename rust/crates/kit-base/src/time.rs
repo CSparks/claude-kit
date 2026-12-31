@@ -13,6 +13,19 @@ pub fn age_days(path: &str, now_ms: i64) -> Option<i64> {
     Some(((now_ms as f64 - mtime_ms(&meta)) / MS_PER_DAY as f64).floor() as i64)
 }
 
+/// The milliseconds of a span as a command line gives it: a whole number above 0 with `s`, `m`, `h` or `d`.
+pub fn span_ms(text: &str) -> Option<i64> {
+    let unit = match text.chars().last()? {
+        's' => 1_000,
+        'm' => 60_000,
+        'h' => 3_600_000,
+        'd' => MS_PER_DAY,
+        _ => return None,
+    };
+    let count: i64 = text[..text.len() - 1].parse().ok().filter(|count| *count > 0)?;
+    count.checked_mul(unit)
+}
+
 fn number(text: &str, width: usize) -> Option<u32> {
     (text.len() == width && text.bytes().all(|b| b.is_ascii_digit())).then(|| text.parse().ok()).flatten()
 }

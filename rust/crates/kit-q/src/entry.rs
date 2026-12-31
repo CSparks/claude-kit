@@ -18,10 +18,10 @@ use crate::index::{Indexes, Source};
 use crate::show::{shown, Shown};
 use crate::fts::Found;
 use crate::work::{self, help, How};
-use crate::{fts, gap_hints, lines, registry, row, unserved, Stop};
+use crate::{fts, gap_hints, lines, records, registry, row, unserved, Stop};
 
-/// The verbs this program answers beside those about work items.
-pub const ANSWERED: &[&str] = &["code", "sym", "file", "lines", "show", "gates", "fts"];
+/// The verbs this program answers beside those about work items. The JavaScript has no `records`.
+pub const ANSWERED: &[&str] = &["code", "sym", "file", "lines", "show", "gates", "fts", "records"];
 /// The option that stands for the verb `topic`, whatever verb is named.
 const TOPIC: &str = "--topic";
 /// The options these verbs take; any other is filed as a gap by the JavaScript.
@@ -133,6 +133,7 @@ fn answer(ctx: &Rc<Ctx>, line: &Line, place: &Place, now_ms: i64) -> Result<Answ
             return judged.map_or_else(|| gates(ctx, args, root).map(Answer::Text), |answer| Ok(Answer::Judged(answer)));
         }
         "fts" => return search_store(ctx, line, args, place),
+        "records" => return records::records(ctx, args, line.json, now_ms).map(|(text, notes)| Answer::Found(Found { text, notes })),
         _ => {}
     }
     if let (Some(spec), rest) = registry::take(args) {
