@@ -21,8 +21,9 @@ pub const CHECK: &dyn Check = &TestExeInPlace;
 pub struct TestExeInPlace;
 
 const ID: &str = "test-exe-in-place";
-/// The permission mode whose questions the agent's call waits for.
-const AUTO_MODE: &str = "auto";
+/// The permission modes that put no question on screen. The hooks module sends no mode before a call, and such a call is
+/// taken to ask.
+const ASKS_NOTHING: [&str; 2] = ["bypassPermissions", "dontAsk"];
 const BUILD_RUNNER: &str = if cfg!(windows) { "kit-build.exe" } else { "kit-build" };
 
 /// Every command that runs a program by path holds one of these.
@@ -66,7 +67,7 @@ impl Check for TestExeInPlace {
         if !names_a_program(command) {
             return Ok(Answer::pass());
         }
-        if let Some(path) = asked_writes::written_program(command).filter(|_| call.payload.permission_mode() == AUTO_MODE) {
+        if let Some(path) = asked_writes::written_program(command).filter(|_| !ASKS_NOTHING.contains(&call.payload.permission_mode())) {
             let root = git_root(&call.cwd, &call.env);
             if adopted(&root) && !path_excluded(&root, asked_writes::ID, &path.replace('\\', "/")) {
                 return Ok(Answer::refuse(asked_writes::message(&path, &exclude_footer(asked_writes::ID, &call.transcript()))));

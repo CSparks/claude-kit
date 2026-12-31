@@ -62,7 +62,7 @@ fn a_published_kit_names_its_own_program_which_passes() {
 }
 
 #[test]
-fn a_write_claude_code_asks_about_is_refused_under_auto_mode_in_a_kit_project() {
+fn a_write_claude_code_asks_about_is_refused_in_a_kit_project_unless_the_mode_asks_nothing() {
     let dir = TempDir::new("asked-writes");
     dir.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n");
     dir.write("repo/.git/HEAD", "ref: refs/heads/main\n");
@@ -74,6 +74,11 @@ fn a_write_claude_code_asks_about_is_refused_under_auto_mode_in_a_kit_project() 
         TestCall::new(payload).cwd(&dir.path(folder)).run(CHECK).expect("runs").refusal.unwrap_or_default()
     };
     let copy = "cp target/debug/examples/a.exe target/debug/examples/a-r2.exe";
+    // The fields hooks/service-module/module.js sends before a call: no permission mode among them.
+    let removed = format!("cd {}; rm -f target/debug/a.exe; echo done", dir.path("repo").replace('\\', "/"));
+    let sent = json!({ "session_id": "S1", "transcript_path": "/t/s1.jsonl", "cwd": dir.path("repo"), "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": removed }, "tool_use_id": "t1" });
+    let live = TestCall::new(sent).cwd(&dir.path("repo")).run(CHECK).expect("runs");
+    assert!(live.is_refusal(), "a call that names no mode: {live:?}");
     let refused = ask("repo", "auto", copy);
     assert!(refused.contains("build-folder-program") && refused.contains("target/debug/examples/a-r2.exe") && refused.contains("target/run/"), "{refused}");
     assert_eq!(ask("repo", "auto", "mkdir -p target/run && cp target/debug/examples/a.exe target/run/a-r2.exe"), "");
