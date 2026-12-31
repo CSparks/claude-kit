@@ -117,6 +117,11 @@ fn quiet_ms(machine: &Machine) -> i64 {
     if off { 0 } else { QUIET_MS }
 }
 
+fn separate(build: &str, target: &str) -> bool {
+    let key = |path: &str| crate::refusals::comparable(&jspath::normalize(Style::native(), path));
+    !build.is_empty() && key(build) != key(target)
+}
+
 /// What the build's ticket and its hold say of it.
 fn meta_of(build: &Build, scope: &Scope, target_dir: &str) -> Map<String, Value> {
     let mut meta = Map::new();
@@ -125,7 +130,7 @@ fn meta_of(build: &Build, scope: &Scope, target_dir: &str) -> Map<String, Value>
     meta.insert("scopeReason".into(), scope.reason.clone().into());
     meta.insert("writer".into(), build.env.get(WRITER_ENV).unwrap_or("").into());
     meta.insert("targetDir".into(), target_dir.into());
-    if !scope.build_dir.is_empty() && scope.build_dir != target_dir {
+    if separate(&scope.build_dir, target_dir) {
         meta.insert("buildDir".into(), scope.build_dir.clone().into());
     }
     meta.insert("crates".into(), scope.crates.into());
@@ -165,7 +170,7 @@ pub fn run_gated(build: &Build) -> i32 {
     let Build { args, cwd, env, judged, .. } = *build;
     let scope = compiled_scope(args, cwd, build.cargo, env);
     let target_dir = target_dir_of(args, env, &scope.target_dir, cwd);
-    let split = !scope.build_dir.is_empty() && scope.build_dir != target_dir;
+    let split = separate(&scope.build_dir, &target_dir);
     let outputs = std::iter::once(target_dir.as_str()).chain(split.then_some(scope.build_dir.as_str()));
     let known = !scope.target_dir.is_empty();
     let private = kit_broker::slots::cargo_metadata_read::private_target(args, env, known) || (known && overrides(args, cwd, "target-dir"));
@@ -348,4 +353,22 @@ pub fn run_gated(build: &Build) -> i32 {
     }
     log.end(more, &granted.seen, exit);
     exit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn cargo_spellings_share_one_output_folder() {
+        let cwd = r"D:\x";
+        for path in ["target/probe", "./target/probe", "D:/x/target"] {
+            let args = ["--target-dir".into(), path.into()];
+            let target = target_dir_of(&args, &Env::from_process(), "", cwd);
+            let reported = if path.starts_with("D:") { path.to_string() } else { format!(r"{cwd}\{path}") };
+            assert!(!separate(&reported, &target), "{reported} vs {target}");
+            assert!(separate(r"D:\x\objects", &target));
+        }
+    }
 }
