@@ -15,7 +15,7 @@ use kit_shell::shell_segments::{segments, shell_of_tool, shell_tokens, unquote_s
 use regex::Regex;
 
 use crate::heredocs::without_plain_heredocs;
-use crate::release_match::{command_word, prints_only};
+use crate::release_match::{command_word, only_prints, tokens_of};
 
 const LAUNCHERS: [&str; 3] = ["compat-run.mjs", "compat-core.mjs", "shell-checks.mjs"];
 const RUNTIMES: [&str; 3] = ["node", "bun", "deno"];
@@ -155,11 +155,11 @@ fn line_runs(text: &str, shell: &str, depth: usize, top: bool) -> bool {
             text.split_whitespace().map(|w| w.trim_start_matches(['"', '\'', '$', '(', '<', '>', '`']).to_string()).collect();
         return runs(&words, shell, depth);
     }
-    if prints_only(&parsed.parts) || (top && parse_only(&parsed.parts)) {
+    if only_prints(&parsed.parts, shell) || (top && parse_only(&parsed.parts)) {
         return false;
     }
     parsed.parts.iter().enumerate().any(|(i, segment)| {
-        let tokens = without_prose(&parsed.parts, i, shell, shell_tokens(&segment.text));
+        let tokens = without_prose(&parsed.parts, i, shell, tokens_of(&segment.text, shell));
         runs(&tokens, shell, depth)
             || (depth < MAX_NESTING
                 && command_runs(&segment.text, shell).iter().any(|run| line_runs(&run.text, run.shell, depth + 1, false)))

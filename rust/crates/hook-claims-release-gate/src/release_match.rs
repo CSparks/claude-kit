@@ -11,8 +11,6 @@ const STAMP_WORDS: [&str; 8] =
     ["releaseDead", "releaseAgent", "releaseClaims", "releaseOwn", "recordDoneCall", "takeDoneCall", "CLAUDE_KIT_CLAIMS_STAMP", "claims-stamps"];
 const INERT_COMMANDS: [&str; 6] = ["echo", "printf", "q", "t", "cap", "rem"];
 const READING_COMMANDS: [&str; 7] = ["cd", "cut", "grep", "head", "tail", "tr", "wc"];
-/// Lists a folder, which must not be the one of the stamps.
-const LISTING: &str = "ls";
 const WRAPPERS: [&str; 8] = ["env", "sudo", "time", "nohup", "exec", "command", "call", "start"];
 const MORE_WRAPPERS: [&str; 2] = ["xargs", "timeout"];
 const INTERPRETERS: [&str; 11] =
@@ -30,7 +28,7 @@ fn pattern(source: &str) -> Regex {
 static SEPARATORS: LazyLock<Regex> = LazyLock::new(|| pattern(r"[\s/.=:,;(){}$<>|&@!*?\[\]]+"));
 static SUBSTITUTION: LazyLock<Regex> = LazyLock::new(|| pattern(r"\$\(|`|[<>]\("));
 static COMMAND_EXTENSION: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\.(?:exe|cmd)$"));
-static ASSIGNMENT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[A-Za-z_]\w*="));
+static ASSIGNMENT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?="));
 static OPENER: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:\$\(|[(`{]|[<>]\()+"));
 static SUBSTITUTION_BODY: LazyLock<Regex> = LazyLock::new(|| pattern(r"\$\(([^)]*)\)|`([^`]*)`"));
 static SINGLE_QUOTED: LazyLock<Regex> = LazyLock::new(|| pattern(r"'[^']*'"));
@@ -47,9 +45,57 @@ fn pieces(token: &str) -> Vec<String> {
         .collect()
 }
 
-/// The command word of a segment's tokens: its base name, lower case.
+const POWERSHELL: &str = "powershell";
+/// What PowerShell runs a command in, wherever it stands in the words of another.
+const GROUPS: [char; 4] = ['(', ')', '{', '}'];
+
+fn is_assignment(token: &str) -> bool {
+    ASSIGNMENT.is_match(&unquote_spans(token))
+}
+
+/// The tokens of a segment; in PowerShell each unquoted group mark is one of its own, so the command in a group leads.
+pub fn tokens_of(text: &str, shell: &str) -> Vec<String> {
+    if shell != POWERSHELL {
+        return shell_tokens(text);
+    }
+    let mut apart = String::with_capacity(text.len());
+    let mut from = 0;
+    let mut add = |plain: &str, quoted: &str| {
+        for c in plain.chars() {
+            if GROUPS.contains(&c) {
+                apart.extend([' ', c, ' ']);
+            } else {
+                apart.push(c);
+            }
+        }
+        apart.push_str(quoted);
+    };
+    for span in QUOTED_SPAN.find_iter(text) {
+        add(&text[from..span.start()], span.as_str());
+        from = span.end();
+    }
+    add(&text[from..], "");
+    shell_tokens(&apart)
+}
+
+/// Whether the words of a segment run a command of their own.
+fn runs_within(text: &str, shell: &str) -> bool {
+    SUBSTITUTION.is_match(text) || (shell == POWERSHELL && QUOTED_SPAN.replace_all(text, "").contains(GROUPS))
+}
+
+/// The parsed command is one echo/printf/q/t/cap/rem segment that runs no command within: it only prints.
+pub fn only_prints(parts: &[Segment], shell: &str) -> bool {
+    let [only] = parts else { return false };
+    INERT_COMMANDS.contains(&command_word(&shell_tokens(&only.text)).as_str()) && !runs_within(&only.text, shell)
+}
+
+/// The command word of a segment's tokens: its base name, lower case; "" for an assignment, which is no command.
 pub fn command_word(tokens: &[String]) -> String {
-    let word = unquote_spans(tokens.first().map_or("", String::as_str)).replace('\\', "/");
+    let first = tokens.first().map_or("", String::as_str);
+    if is_assignment(first) {
+        return String::new();
+    }
+    let word = unquote_spans(first).replace('\\', "/");
     let base = word.rsplit('/').next().unwrap_or("");
     COMMAND_EXTENSION.replace(base, "").to_lowercase()
 }
@@ -66,29 +112,17 @@ fn quoted_body(token: &str) -> Option<&str> {
     (token.len() >= 2 && is_wholly_quoted(token) && token.contains(char::is_whitespace)).then(|| &token[1..token.len() - 1])
 }
 
-/// The parsed command is one echo/printf/q/t/cap/rem segment with no command substitution: it only prints.
-pub fn prints_only(parts: &[Segment]) -> bool {
-    let [only] = parts else { return false };
-    INERT_COMMANDS.contains(&command_word(&shell_tokens(&only.text)).as_str()) && !SUBSTITUTION.is_match(&only.text)
-}
-
 /// Every command of the line prints, searches, moves to a folder or filters such output, with no command substitution and
 /// no redirect to a file: whatever its words name, nothing runs them.
-fn reads_only(parts: &[Segment]) -> bool {
+fn only_reads(parts: &[Segment], shell: &str) -> bool {
     !parts.is_empty()
         && parts.iter().all(|segment| {
-            let tokens = shell_tokens(&segment.text);
-            let word = command_word(&tokens);
+            let word = command_word(&shell_tokens(&segment.text));
             let bare = QUOTED_SPAN.replace_all(&segment.text, "");
-            let lists = || word == LISTING && !tokens.iter().flat_map(|token| pieces(token)).any(|piece| is_among(&piece, &STAMP_WORDS));
-            (among(&word, [&INERT_COMMANDS, &READING_COMMANDS]) || lists())
-                && !SUBSTITUTION.is_match(&segment.text)
+            among(&word, [&INERT_COMMANDS, &READING_COMMANDS])
+                && !runs_within(&segment.text, shell)
                 && !NO_FILE_REDIRECT.replace_all(&bare, "").contains(['<', '>'])
         })
-}
-
-fn is_among(word: &str, list: &[&str]) -> bool {
-    list.iter().any(|one| word.eq_ignore_ascii_case(one))
 }
 
 fn among(word: &str, lists: [&[&str]; 2]) -> bool {
@@ -178,7 +212,7 @@ impl Scan<'_> {
             let tokens: Vec<String> = if ambiguous {
                 segment.text.split_whitespace().map(str::to_string).collect()
             } else {
-                shell_tokens(&segment.text)
+                tokens_of(&segment.text, self.shell)
             };
             let openers = tokens.iter().enumerate().skip(1).filter(|(_, t)| OPENER.is_match(t)).map(|(k, _)| k);
             for start in std::iter::once(0).chain(openers) {
@@ -188,7 +222,8 @@ impl Scan<'_> {
             for body in SUBSTITUTION_BODY.captures_iter(&unquoted) {
                 self.scan(body.get(1).or_else(|| body.get(2)).map_or("", |m| m.as_str()), depth);
             }
-            let fed = command_word(&tokens);
+            let lead = tokens.iter().position(|token| !is_assignment(token)).unwrap_or(tokens.len());
+            let fed = command_word(&tokens[lead..]);
             if segment.after == "|"
                 && among(&fed, [&INTERPRETERS, &MORE_INTERPRETERS]) | among(&fed, [&RUNTIMES, &MORE_RUNTIMES])
                 && text.split_whitespace().any(names_claims)
@@ -218,7 +253,7 @@ fn names_flag(command: &str, tool: &str, wanted: fn(&str) -> bool, hard: &[&str]
     let shell = shell_of_tool(tool);
     let parsed = segments(command, shell);
     let ambiguous = parsed.ambiguous();
-    if !ambiguous && (prints_only(&parsed.parts) || reads_only(&parsed.parts)) {
+    if !ambiguous && (only_prints(&parsed.parts, shell) || only_reads(&parsed.parts, shell)) {
         return false;
     }
     let tokens: Vec<String> = if ambiguous {
@@ -227,7 +262,7 @@ fn names_flag(command: &str, tool: &str, wanted: fn(&str) -> bool, hard: &[&str]
         parsed.parts.iter().flat_map(|s| shell_tokens(&s.text)).collect()
     };
     let words: Vec<String> = tokens.iter().flat_map(|t| pieces(t)).collect();
-    if words.iter().any(|w| is_among(w, hard)) {
+    if words.iter().any(|w| hard.iter().any(|hard| w.eq_ignore_ascii_case(hard))) {
         return true;
     }
     if !words.iter().any(|w| wanted(w)) {

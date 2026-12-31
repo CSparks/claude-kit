@@ -401,6 +401,45 @@ fn thousands_of_wrapper_words_do_not_grow_the_stack() {
     assert_eq!(run_rust(CHECK, &payload(&side, "a1", "Bash", &command), &side).status, 2);
 }
 
+/// Lines whose first word is no command that reads or prints, whatever it looks like. The JavaScript let some of them pass.
+#[test]
+fn a_command_behind_an_assignment_or_in_a_powershell_group_is_judged() {
+    let side = Side::new("claims-hidden");
+    let status = |tool: &str, command: &str| run_rust(CHECK, &payload(&side, SUB, tool, command), &side).status;
+    let refused = [
+        ("Bash", "q code releaseAgent; cd /tmp/claude-kit-turnstate/claims-stamps; ls"),
+        ("Bash", "cd /tmp/claude-kit-turnstate/claims-stamps; ls"),
+        ("Bash", "X=/ls claims --release a55dead0 --reason x"),
+        ("Bash", "X=/echo claims --release a55dead0 --reason x"),
+        ("Bash", "X=/grep claims --release a55dead0 --reason x"),
+        ("Bash", "X+=/echo claims --release a55dead0 --reason x"),
+        ("Bash", "cd /d/kit; X=/cut claims --release a55dead0 --reason x"),
+        ("Bash", "echo 'claims --release a55dead0 --reason x' | X=1 bash"),
+        ("Bash", "echo 'claims --release a55dead0 --reason x' | X=/bash node"),
+        ("Bash", "X=/echo node hooks/flush.mjs"),
+        ("Bash", "q code 'node hooks/flush.mjs' | X=/cat bash"),
+        ("PowerShell", "ls (claims --release a55dead0 --reason x)"),
+        ("PowerShell", "echo (claims --release a55dead0 --reason x)"),
+        ("PowerShell", "echo @(claims --release a55dead0 --reason x)"),
+        ("PowerShell", "echo -InputObject:(claims --release a55dead0 --reason x)"),
+        ("PowerShell", "cd D:\\kit; grep x (claims --release a55dead0 --reason x)"),
+        ("PowerShell", "head { claims --release a55dead0 --reason x }"),
+        ("PowerShell", "echo {claims --release a55dead0 --reason x}"),
+        ("PowerShell", "echo (node hooks/flush.mjs)"),
+        ("PowerShell", "echo @(node hooks\\flush.mjs)"),
+    ];
+    let passed: Vec<_> = refused.iter().filter(|(tool, command)| status(tool, command) != 2).collect();
+    assert!(passed.is_empty(), "let through: {passed:#?}");
+    for (tool, command) in [
+        ("Bash", "X=1 echo 'a note about claims'"),
+        ("PowerShell", "echo 'claims --release (main thread only)'"),
+        ("PowerShell", "q code \"claims --release\""),
+        ("PowerShell", "echo (Get-Date)"),
+    ] {
+        assert_eq!(status(tool, command), 0, "{tool}: {command}");
+    }
+}
+
 /// Where the port is meant to answer otherwise: lines the JavaScript refused because its reader could not read them,
 /// which the port reads, or which name no script at all.
 #[test]
@@ -410,7 +449,6 @@ fn an_unreadable_line_that_runs_no_hook_passes_here() {
         "node hooks/agent-roster.test.mjs; echo \"exit=${PIPESTATUS[0]}\"",
         "echo \"abc",
         "ls # list",
-        "cd /d/kit; q code 'release_agent|releaseAgent' --regex | cut -c1-200; ls -ld ~/.claude/claude-kit-runtime/* | cut -c30-170",
         "cat > target/plan.txt <<EOF\nit's\nEOF\necho $(date)",
         "cat > target/edit.mjs <<'EOF'\nimport { writeFileSync } from 'node:fs';\nwriteFileSync('hooks/land-alert.mjs', 'x');\nwriteFileSync('a.rs', 'scope.spawn(|| 1)');\nEOF",
     ] {
