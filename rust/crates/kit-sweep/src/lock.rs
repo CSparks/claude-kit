@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::stat::{entries, join};
+use crate::stat::{listed, join};
 
 static LOCK_FILE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\.cargo.*lock$").expect("fixed pattern"));
 /// What Windows answers a read of a file another program holds.
@@ -15,7 +15,7 @@ static LOCK_FILE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\.cargo.*lock
 const HELD_ERRORS: [u32; 2] = [windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION, windows_sys::Win32::Foundation::ERROR_LOCK_VIOLATION];
 
 pub fn lock_files(profile: &str) -> Vec<String> {
-    entries(profile).into_iter().filter(|entry| LOCK_FILE.is_match(&entry.name)).map(|entry| join(profile, &entry.name)).collect()
+    listed(profile).unwrap_or_default().into_iter().filter(|entry| LOCK_FILE.is_match(&entry.name)).map(|entry| join(profile, &entry.name)).collect()
 }
 
 /// Whether one is locked now. Elsewhere than on Windows a lock does not show, and the answer is no.

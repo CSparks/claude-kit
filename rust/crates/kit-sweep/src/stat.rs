@@ -121,26 +121,35 @@ pub fn is_folder(path: &str) -> bool {
 /// The entries of a folder, `None` when it cannot be read: in the file system's order on Windows and by name elsewhere, as
 /// Node lists them.
 pub fn listed(dir: &str) -> Option<Vec<Entry>> {
-    collect_entries(std::fs::read_dir(dir).ok()?)
+    read_entries(dir, true)
 }
 
-fn collect_entries(entries: impl Iterator<Item = std::io::Result<std::fs::DirEntry>>) -> Option<Vec<Entry>> {
-    let mut found: Vec<Entry> = entries
-        .map(|entry| {
-            let entry = entry.ok()?;
-            let kind = entry.file_type().ok()?;
-            Some(Entry { name: entry.file_name().into_string().ok()?, is_dir: kind.is_dir(), is_link: kind.is_symlink() })
-        })
-        .collect::<Option<_>>()?;
+fn read_entries(dir: &str, strict: bool) -> Option<Vec<Entry>> {
+    collect_entries(std::fs::read_dir(dir).ok()?, strict)
+}
+
+fn collect_entries(entries: impl Iterator<Item = std::io::Result<std::fs::DirEntry>>, strict: bool) -> Option<Vec<Entry>> {
+    let describe = |entry: std::fs::DirEntry| {
+        let kind = entry.file_type().ok()?;
+        Some(Entry { name: entry.file_name().into_string().ok()?, is_dir: kind.is_dir(), is_link: kind.is_symlink() })
+    };
+    let mut found = Vec::new();
+    for entry in entries {
+        match entry.ok().and_then(describe) {
+            Some(entry) => found.push(entry),
+            None if strict => return None,
+            None => continue,
+        }
+    }
     if !cfg!(windows) {
         found.sort_by(|a, b| a.name.cmp(&b.name));
     }
     Some(found)
 }
 
-/// The same, empty for a folder that cannot be read.
+/// Best-effort discovery. Safety checks use listed() to require a complete result.
 pub fn entries(dir: &str) -> Vec<Entry> {
-    listed(dir).unwrap_or_default()
+    read_entries(dir, false).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -148,8 +157,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn discovery_keeps_readable_entries_after_an_error() {
+        let failed = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let entries = std::iter::once(Err(failed)).chain(std::fs::read_dir(env!("CARGO_MANIFEST_DIR")).unwrap());
+        assert!(collect_entries(entries, false).unwrap_or_default().iter().any(|entry| entry.name == "Cargo.toml"));
+    }
+
+    #[test]
     fn one_unreadable_entry_invalidates_a_directory() {
         let failed = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
-        assert!(collect_entries(std::iter::once(Err(failed))).is_none());
+        assert!(collect_entries(std::iter::once(Err(failed)), true).is_none());
     }
 }
