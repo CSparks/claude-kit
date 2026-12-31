@@ -1,5 +1,4 @@
-//! The build storage of this machine, read from the ledger without walking anything (scripts/build-sweep/status.mjs,
-//! the parts the session start reaches).
+//! The build storage of this machine, read from the ledger without walking anything.
 
 use kit_base::Env;
 use serde_json::Value;
@@ -16,7 +15,8 @@ use super::storage_config::{limits_for, read_storage_config, storage_config_path
 const NEAR_SHARE: f64 = 0.9;
 const STALE_DAYS: f64 = 3.0;
 const MS_PER_DAY: f64 = 86_400_000.0;
-const COMMAND: &str = "node <kit>/scripts/build-sweep.mjs";
+/// The command line of the sweep, as a reader types it.
+pub const COMMAND: &str = "<kit>/bin/kit-build sweep";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DriveStatus {
@@ -64,7 +64,7 @@ pub fn output_line(status: &DriveStatus) -> String {
     if line.is_empty() { "none measured".to_string() } else { line }
 }
 
-fn room_line(d: &DriveStatus) -> String {
+pub fn room_line(d: &DriveStatus) -> String {
     format!(
         "{} {} GB free of {}, floor {}; build output {} GB, cap {}",
         d.drive.id,

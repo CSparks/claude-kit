@@ -50,6 +50,8 @@ fn the_lines_are_the_javascripts_near_a_limit_and_quiet_within_it() {
     let ours = build_storage_lines(now, &scratch.root(), &env);
     let theirs = javascript(&[("CLAUDE_KIT_SWEEP_HOME", home.as_str()), ("CLAUDE_KIT_SWEEP_SCHEDULED", "1")]);
     assert_eq!(ours.len(), 4, "{ours:?}");
+    // The old lines name the old command.
+    let theirs: Vec<String> = theirs.iter().map(|line| line.replace("node <kit>/scripts/build-sweep.mjs", crate::builds::status::COMMAND)).collect();
     assert_eq!(without_free(&ours), without_free(&theirs));
     scratch.write("sweep/claude-kit-build-storage.json", r#"{"mode":"enforce","capGb":100000,"floorGb":0.000001}"#);
     scratch.write("sweep/build-sweep.log", &format!("{}\n", json!({ "at": iso_string(now) })));

@@ -1,11 +1,14 @@
-//! `build-sweep`: `[root...] [--dry-run] [--walk] --json`, one full pass; `--check`, only drives past a limit; `--after-build
-//! <folder>`, the same once that build folder is on record. Any other line is the JavaScript's (scripts/build-sweep.mjs).
+//! `build-sweep`: `[root...] [--dry-run] [--walk]`, one full pass; `--nightly`, the daily job, a full pass that looks for new
+//! build folders first; `--check`, only drives past a limit; `--after-build <folder>`, the same once that build folder is on
+//! record. `--json` gives the receipt whole. `--status` reads out what the drives hold, `--install` and `--uninstall` set the
+//! daily job up and take it away.
 //!
 //! The roots are, when none is named, the folder most registered projects lie in and each project outside it.
 
 use std::io::Write;
 
 use kit_base::jstext;
+use kit_base::quiet_work::step_back;
 use kit_broker::builds::receipt::sweep_home;
 use kit_store::command::{Answer, Call, FAILED};
 use serde_json::Value;
@@ -14,23 +17,38 @@ use crate::discover::build_dir_at;
 use crate::holds::{holds_path, read_holds};
 use crate::ledger::Ledger;
 use crate::machine::Machine;
+use crate::readout::status_lines;
 use crate::roots::{excluded_roots, scan_roots};
 use crate::spared::Spared;
 use crate::stat::join;
 use crate::survey::Scope;
 use crate::sweep::{sweep, Wish};
+use crate::task;
+use crate::told::receipt_lines;
 
 pub const AFTER_BUILD: &str = "--after-build";
 pub const CHECK: &str = "--check";
+pub const NIGHTLY: &str = "--nightly";
+pub const USAGE: &str = "[root...] [--dry-run] [--walk] [--json], --nightly, --check, --after-build <folder>, --status, --install or --uninstall";
 const LOG: &str = "build-sweep.log";
 /// One minute under the five a routine run may take: the folder in hand is finished after it.
 const TIME_LIMIT_MS: f64 = 240_000.0;
 
+/// What a line asks for beside a sweep.
+#[derive(Clone, Copy)]
+enum Other {
+    Status,
+    Install,
+    Uninstall,
+}
+
 #[derive(Default)]
 struct Line {
+    other: Option<Other>,
     roots: Vec<String>,
     built: Option<String>,
     is_check: bool,
+    is_nightly: bool,
     dry_run: bool,
     walk: bool,
     json: bool,
@@ -43,14 +61,18 @@ fn line(call: &Call) -> Option<Line> {
         match word.as_str() {
             AFTER_BUILD => line.built = Some(words.next().filter(|dir| !dir.is_empty())?.clone()),
             CHECK => line.is_check = true,
+            NIGHTLY => line.is_nightly = true,
             "--dry-run" => line.dry_run = true,
             "--walk" => line.walk = true,
             "--json" => line.json = true,
+            "--status" => line.other = Some(Other::Status),
+            "--install" => line.other = Some(Other::Install),
+            "--uninstall" => line.other = Some(Other::Uninstall),
             other if other.starts_with('-') => return None,
             root => line.roots.push(call.resolve(root)),
         }
     }
-    (line.json || line.is_check || line.built.is_some()).then_some(line)
+    Some(line)
 }
 
 /// Whether a line is one the shim sends: nobody waits for it and nobody reads its receipt.
@@ -81,37 +103,55 @@ fn log(call: &Call, receipt: &Value) {
     let _ = opened.and_then(|mut file| file.write_all(format!("{}\n", jstext::to_json(&line)).as_bytes()));
 }
 
-/// Carries the line out here and now, `None` when the JavaScript has to.
+fn said(lines: &[String]) -> Answer {
+    Answer { stdout: format!("{}\n", lines.join("\n")), ..Answer::default() }
+}
+
+fn failed(why: &str) -> Answer {
+    Answer { stderr: format!("{why}\n"), code: FAILED, ..Answer::default() }
+}
+
+/// Carries the line out here and now, `None` for a line that is none of its own ([`USAGE`]).
 pub fn run(call: &Call) -> Option<Answer> {
     let line = line(call)?;
+    let done = match line.other {
+        None => run_sweep(call, line),
+        Some(Other::Status) => Ok(said(&status_lines(&call.cwd, &call.env))),
+        Some(Other::Install) => task::install(&call.cwd, &call.env).map(|what| said(&[what])),
+        Some(Other::Uninstall) => task::uninstall(&call.cwd, &call.env).map(|what| said(&[what])),
+    };
+    Some(done.unwrap_or_else(|why| failed(&why)))
+}
+
+fn run_sweep(call: &Call, line: Line) -> Result<Answer, String> {
     if line.built.as_ref().is_some_and(|target| !record_build(call, target)) {
-        return Some(Answer::default());
+        return Ok(Answer::default());
     }
-    let failed = |why: &str| Some(Answer { stderr: format!("{why}\n"), code: FAILED, ..Answer::default() });
     let roots = if line.roots.is_empty() { scan_roots(&call.env, &call.cwd) } else { line.roots };
     if roots.is_empty() {
-        return failed("build-sweep: no root given and the registry has no projects");
+        return Err("build-sweep: no root given and the registry has no projects".to_string());
     }
-    let (trigger, idle) = match (&line.built, line.is_check) {
-        (Some(_), _) => ("after-build", false),
-        (None, true) => ("check", false),
-        _ => ("manual", true),
+    let (trigger, idle, walk) = match (&line.built, line.is_check, line.is_nightly) {
+        (Some(_), _, _) => ("after-build", false, false),
+        (None, true, _) => ("check", false, false),
+        (None, false, true) => ("nightly", true, true),
+        (None, false, false) => ("manual", true, line.walk),
     };
-    let wish = Wish { trigger, idle, walk: idle && line.walk, dry_run: line.dry_run, limit_ms: TIME_LIMIT_MS };
-    let holds = match read_holds(&holds_path(&call.env)) {
-        Ok(holds) => holds,
-        Err(why) => return failed(&format!("build-sweep: nothing is swept while the hold list cannot be read ({why})")),
-    };
+    if trigger != "manual" {
+        step_back();
+    }
+    let wish = Wish { trigger, idle, walk, dry_run: line.dry_run, limit_ms: TIME_LIMIT_MS };
+    let holds = read_holds(&holds_path(&call.env)).map_err(|why| format!("build-sweep: nothing is swept while the hold list cannot be read ({why})"))?;
     let scope = Scope { roots, spared: Spared::new(&excluded_roots(&call.env), holds, &call.cwd) };
-    let receipt = match sweep(&scope, &wish, &Machine { env: &call.env, cwd: &call.cwd }) {
-        Ok(receipt) => receipt,
-        Err(why) => return failed(&why),
-    };
+    let receipt = sweep(&scope, &wish, &Machine { env: &call.env, cwd: &call.cwd })?;
     if !line.dry_run && receipt["busy"] != true && (idle || receipt["removed"] != 0) {
         log(call, &receipt);
     }
-    let stdout = if line.json { format!("{}\n", jstext::to_json(&receipt)) } else { String::new() };
-    Some(Answer { stdout, ..Answer::default() })
+    Ok(match (line.json, is_unattended(&call.args)) {
+        (true, _) => said(&[jstext::to_json(&receipt)]),
+        (false, true) => Answer::default(),
+        (false, false) => said(&receipt_lines(&receipt)),
+    })
 }
 
 /// The build folder a command line of the shim's names, whatever its spelling.

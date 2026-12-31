@@ -108,7 +108,7 @@ fn not_ours(judged: &Judged) -> Option<String> {
 
 fn sweep_here(call: Call) -> i32 {
     let Some(answer) = kit_sweep::command::run(&call) else {
-        eprintln!("kit-build sweep: --after-build <folder>, --check, or [root...] [--dry-run] [--walk] --json");
+        eprintln!("kit-build sweep: {}", kit_sweep::command::USAGE);
         return EXIT_REFUSED;
     };
     print!("{}", answer.stdout);

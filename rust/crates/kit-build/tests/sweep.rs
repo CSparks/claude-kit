@@ -29,4 +29,15 @@ fn a_build_has_its_folder_measured_without_node() {
     let receipt: serde_json::Value = serde_json::from_slice(&checked.stdout).unwrap();
     assert!(receipt["profiles"] == 1 && receipt["removed"] == 0 && receipt["drives"][0]["output"].as_u64() > Some(0), "{receipt}");
     assert_eq!(run(&["--no-such-word"]).status.code(), Some(64));
+
+    // As the daily task starts it.
+    let mut task = kit_base::start::hidden("conhost.exe");
+    // The host ends its program when its input ends.
+    task.args(["--headless", env!("CARGO_BIN_EXE_kit-build"), "sweep", "--nightly"]).stdin(std::process::Stdio::piped()).env_clear().envs(at.env.iter());
+    let mut task = task.stdout(std::process::Stdio::null()).spawn().unwrap();
+    let input = task.stdin.take();
+    until("the daily job has ended", || task.try_wait().unwrap().is_some());
+    drop(input);
+    let log = std::fs::read_to_string(at.path("sweep/build-sweep.log")).unwrap();
+    assert!(log.contains(r#""trigger":"nightly""#) && log.contains(r#""walked":true"#), "{log}");
 }
