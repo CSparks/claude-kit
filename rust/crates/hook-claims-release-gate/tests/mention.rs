@@ -124,7 +124,18 @@ fn a_control_character_beside_a_hook_entry_or_a_release_is_refused_unparsed() {
             assert!(status == 2 && said.contains("control character"), "{tool} {agent}: {command:?}: {said}");
         }
     }
-    for command in ["echo node hooks/flush.mjs", "echo x\r\necho node hooks/flush.mjs\r\n", "node --title=\u{1}x tools/build.mjs"] {
+    assert_eq!(answer(&side, "Bash", "echo x\r\necho node hooks/flush.mjs", "").0, 2, "lines ended by a carriage return");
+    for command in ["echo node hooks/flush.mjs", "node --title=\u{1}x tools/build.mjs"] {
         assert_eq!(answer(&side, "Bash", command, "").0, 0, "{command:?}");
+    }
+}
+
+#[test]
+fn each_of_the_two_checks_holds_where_the_other_is_excluded() {
+    let both = "node --title=\u{1}x hooks/flush.mjs; claims --done a.rs";
+    for (excluded, status) in [("claims-release", 2), ("hook-entry-run", 2), ("\"*\"", 0)] {
+        let side = Side::new("mention-excluded");
+        std::fs::write(format!("{}/.claude-kit-ignore.yaml", side.repo), format!("{excluded}:\n  - \"**\"\n")).expect("the exclusion");
+        assert_eq!(answer(&side, "Bash", both, "").0, status, "without {excluded}");
     }
 }

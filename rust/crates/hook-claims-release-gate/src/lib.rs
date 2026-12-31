@@ -96,19 +96,12 @@ fn control_refusal(call: &Call, command: &str, seen: &str) -> Option<String> {
     if !holds_control(command) {
         return None;
     }
-    let check = if mentions_release(seen) {
-        CHECK_ID
-    } else if names_entry(seen) {
-        HOOK_RUN_CHECK
-    } else {
-        return None;
-    };
-    gated(call, check).then(|| {
-        format!(
-            "\nBLOCKED: this command names a release of files or a kit hook entry point and holds a control character, so what the shell makes of it is not known.\nSend it again without the control character (a carriage return may stand only before a line end).\n{}",
-            exclude_footer(check, &call.transcript())
-        )
-    })
+    let named = [(mentions_release(seen), CHECK_ID), (names_entry(seen), HOOK_RUN_CHECK)];
+    let (_, check) = named.into_iter().find(|(is_named, check)| *is_named && gated(call, check))?;
+    Some(format!(
+        "\nBLOCKED: this command names a release of files or a kit hook entry point and holds a control character, so what the shell makes of it is not known.\nSend it again without the control character; lines end in a newline alone, with no carriage return.\n{}",
+        exclude_footer(check, &call.transcript())
+    ))
 }
 
 fn subagent(call: &Call, command: &str, seen: &str) -> Answer {

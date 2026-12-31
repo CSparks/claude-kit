@@ -54,10 +54,10 @@ fn names_stamps(text: &str) -> bool {
     text.replace(['"', '\''], "").to_lowercase().contains(STAMPS)
 }
 
-/// Whether the raw command holds a control character other than a tab and the ends of its lines. A shell may read a command
-/// around one that a parsed line does not show.
+/// Whether the raw command holds a control character other than a tab and a newline. A shell may read a command around one
+/// that a parsed line does not show.
 pub fn holds_control(command: &str) -> bool {
-    command.replace("\r\n", "\n").contains(|c: char| c.is_control() && c != '\n' && c != '\t')
+    command.contains(|c: char| c.is_control() && c != '\n' && c != '\t')
 }
 
 /// `printf` with an option: `-v` sets a variable a later command may run, as `GIT_EDITOR`.
