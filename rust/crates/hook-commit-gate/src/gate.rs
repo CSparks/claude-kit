@@ -35,7 +35,7 @@ use crate::parse::{from_root, message, pathspec_files, plain_commit_paths, same_
 use crate::pins::{restored_message, unnamed_message, Pins};
 use crate::repo::{unanswered, Repo, HEAD, STAGED};
 use crate::staged_patch::{self, Staged, ROUTE};
-use crate::{coverage, docs, provenance, records, scratch, unchecked};
+use crate::{coverage, docs, provenance, records, unchecked};
 
 const CODE: &str = "ts tsx js jsx mjs cjs rs py go java rb php cs swift kt c cc cpp cxx h hpp css scss sass less vue svelte sql";
 /// Kept of the gate's time to say which git took the rest.
@@ -52,6 +52,8 @@ pub fn more(count: usize) -> Option<String> {
     (count > MAX_SHOWN).then(|| format!("  +{} more", count - MAX_SHOWN))
 }
 
+const TEMP_MAKER: &str = "mktemp";
+const TEMP_REPO_WAY: &str = "\nA commit in a folder the same command makes is judged in the folder the command starts in. For a repository in a temp folder, make the folder in one call, then `git -C <its full path> commit` in the next, the path written out.\n";
 const UNTOLD: &str = "\nWhich files this commit takes cannot be told from the command, so it was judged by every changed file here. Name them after `--`.\n";
 const TREE_ADD_WARNING: &str = "\n⚠ tree-wide `git add` in the shared workflow-data repo (claude-kit-data).\n\n  -A / . stage the WHOLE repo regardless of cwd, so this sweeps every other\n  project's subtree — including a live session's half-written edits — into your commit.\n\n  Add by explicit pathspec instead:\n    git -C <data-repo> add -- projects/<name>\n";
 
@@ -420,15 +422,12 @@ pub fn judge(call: &Call) -> Answer {
         let whole = typed.iter().find(|add| [EVERYTHING, WHOLE_TREE].contains(&add.path.as_str()));
         return whole.map_or_else(Answer::pass, |add| Answer::pass().warn(adds_in(&git_root(&add.dir, env), &typed, env).1));
     }
-    if scratch::holds_every_commit(command, shell, env) {
-        return Answer::pass();
-    }
     let mut passed = Answer::pass();
     for commit in commits {
         let answer = judge_one(call, command, shell, &typed, commit);
         if let Some(refusal) = answer.refusal {
-            let form = if command.contains(scratch::MAKER) { scratch::FORM } else { "" };
-            return Answer { warnings: passed.warnings + &answer.warnings, refusal: Some(refusal + form), ..answer };
+            let way = if command.contains(TEMP_MAKER) { TEMP_REPO_WAY } else { "" };
+            return Answer { warnings: passed.warnings + &answer.warnings, refusal: Some(refusal + way), ..answer };
         }
         if !passed.warnings.contains(&answer.warnings) {
             passed = passed.warn(&answer.warnings);

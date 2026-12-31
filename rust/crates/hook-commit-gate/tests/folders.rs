@@ -82,6 +82,28 @@ fn a_commit_behind_a_bracketed_folder_change_is_judged_in_its_own_repo() {
     assert!(!judged(&repo, "git -C rapid-game add b.rs; git commit -m x").is_empty());
 }
 
+/// The way a refused commit in a new temp folder is told to take.
+#[test]
+fn a_commit_in_a_folder_written_out_is_judged_by_that_folders_own_repo() {
+    let repo = Repo::new();
+    repo.write("src/a.mjs", "export const a = 3;\n");
+    repo.git(&["add", "--", "src/a.mjs"]);
+    let scratch = repo.dir.path("scratch");
+    repo.git(&["init", "-q", &scratch]);
+    repo.dir.write("scratch/a.rs", "fn main() {}\n");
+    let slashed = scratch.replace('\\', "/");
+    for command in [
+        format!("git -C '{scratch}' commit -m seed"),
+        format!("git -C \"{slashed}\" add -A && git -C \"{slashed}\" commit -m seed"),
+        format!("cd \"{slashed}\" && git add -A && git commit -m seed"),
+    ] {
+        assert_eq!(judged(&repo, &command), "", "{command}");
+    }
+    let refused = judged(&repo, "T=$(mktemp -d) && cd \"$T\" && git init -q && git commit -m seed");
+    assert!(refused.contains("BLOCKED") && refused.contains("git -C <its full path> commit"), "{refused}");
+    assert!(!judged(&repo, "git commit -m seed").contains("full path"));
+}
+
 #[test]
 fn a_git_that_cannot_answer_refuses_the_commit_and_says_why() {
     let repo = Repo::new();

@@ -18,7 +18,6 @@ mod provenance;
 mod push_coverage;
 mod records;
 mod repo;
-mod scratch;
 mod staged_patch;
 mod unchecked;
 
