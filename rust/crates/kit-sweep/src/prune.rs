@@ -146,7 +146,32 @@ fn remove(path: &str) -> bool {
             _ => return true,
         }
     }
-    stat(path).is_none()
+    matches!(std::fs::symlink_metadata(path), Err(why) if why.kind() == ErrorKind::NotFound)
+}
+
+/// Only used on failure. Subtract a conservative upper bound on remaining bytes. Counting
+/// every hard link separately can understate progress but never earns space that is still in use.
+pub fn partial_bytes(item: &Item) -> u64 {
+    fn left(path: &str) -> Option<u64> {
+        if !std::path::Path::new(path).try_exists().ok()? {
+            return Some(0);
+        }
+        let found = stat(path)?;
+        if found.is_link {
+            return None;
+        }
+        if !found.is_dir {
+            return Some(found.size);
+        }
+        crate::stat::listed(path)?.iter().map(|entry| left(&join(path, &entry.name))).sum()
+    }
+    // A unit's final fingerprint directory was excluded when the unit was weighed.
+    let count = match item.kind {
+        Kind::Unit | Kind::Test => item.paths.len().saturating_sub(1),
+        _ => item.paths.len(),
+    };
+    let remaining: Option<u64> = item.paths.iter().take(count).map(|path| left(path)).sum();
+    remaining.map_or(0, |bytes| item.bytes.saturating_sub(bytes))
 }
 
 /// Deletes the item, true when all of it is gone. `profile` is the folder it lies in; a whole folder has none, and its caller has

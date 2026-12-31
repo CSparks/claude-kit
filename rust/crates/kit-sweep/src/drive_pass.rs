@@ -144,6 +144,7 @@ fn left_alone(run: &Run, plan: &Plan, drive: &str) -> Vec<Value> {
 #[derive(Default)]
 struct Cleared {
     items: Vec<Item>,
+    partial: Vec<Item>,
     bytes: u64,
     failed: u64,
     blocked: Vec<(usize, String)>,
@@ -162,6 +163,7 @@ fn clear_drive(run: &Run, plan: &mut Plan, due: Vec<Item>, need: f64) -> Result<
         let round = clearing.clear(&chosen, run.idle_since, &mut |at| plan.refresh(at))?;
         all.bytes += round.bytes;
         all.failed += round.failed;
+        all.partial.extend(round.partial);
         for (folder, reason) in round.blocked {
             taken.dirs.push(run.survey.folders[folder].dir().to_string());
             match all.blocked.iter_mut().find(|(known, _)| *known == folder) {
@@ -236,7 +238,11 @@ pub fn pass_drive(run: &Run, profiles: Vec<usize>, orders: &Orders) -> Result<Pa
     } else {
         Cleared::default()
     };
-    report["cleared"] = bytes_of(&cleared.items).into();
+    let bytes = bytes_of(&cleared.items) + bytes_of(&cleared.partial);
+    report["cleared"] = bytes.into();
+    if !cleared.partial.is_empty() {
+        report["partial"] = rows(run, &cleared.partial).into();
+    }
     report["rows"] = rows(run, &cleared.items).into();
     if cleared.cut || now_ms() > run.deadline {
         report["cut"] = true.into();
@@ -247,13 +253,13 @@ pub fn pass_drive(run: &Run, profiles: Vec<usize>, orders: &Orders) -> Result<Pa
         left.extend(cleared.blocked.iter().map(|(folder, reason)| json!({ "why": "busy", "dir": jspath::slashed(run.survey.folders[*folder].dir()), "drive": drive.id, "reason": reason })));
     }
     let whole_dirs = cleared.items.iter().filter(|item| item.kind == Kind::Folder).count();
-    Ok(Pass { report, left, removed: cleared.items.len(), whole_dirs, bytes: bytes_of(&cleared.items), failed: cleared.failed })
+    Ok(Pass { report, left, removed: cleared.items.len(), whole_dirs, bytes, failed: cleared.failed })
 }
 
 /// Records a clearing: what each folder it took from holds now, and when the next may try.
 fn settle(run: &Run, drive: &Drive, trigger: &str, need: f64, cleared: &Cleared, is_cut: bool) {
     let mut touched: Vec<usize> = Vec::new();
-    for at in cleared.items.iter().filter_map(|item| item.profile) {
+    for at in cleared.items.iter().chain(&cleared.partial).filter_map(|item| item.profile) {
         if !touched.contains(&at) {
             touched.push(at);
             measure(run.ledger, run.survey, at, Read::Fresh, run.now, f64::INFINITY);

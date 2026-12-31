@@ -48,6 +48,7 @@ pub struct Cleared {
     /// The folders left as they are, and why.
     pub blocked: Vec<(usize, String)>,
     pub done: Vec<Item>,
+    pub partial: Vec<Item>,
 }
 
 /// Which items a program running out of the folder needs: its own file, and every shared library.
@@ -72,6 +73,9 @@ impl Clearing<'_> {
             cleared.done.push(item);
         } else {
             cleared.failed += 1;
+            let bytes = crate::prune::partial_bytes(&item);
+            cleared.bytes += bytes;
+            cleared.partial.push(Item { bytes, ..item });
         }
         Ok(())
     }

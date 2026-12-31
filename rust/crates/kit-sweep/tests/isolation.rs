@@ -5,6 +5,27 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use support::World;
 
+#[cfg(windows)]
+#[test]
+fn locked_second_artifact_reports_partial_bytes() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let world = World::new("partial");
+    world.a_crate("app");
+    world.build_folder("app/target", "debug");
+    let unit = support::Unit { of_crate: "old", file: "lib-old", hash: "aaaaaaaaaaaaaaaa", days: 5.0, read_days: 5.0 };
+    let first = "deps/libold-aaaaaaaaaaaaaaaa.rlib";
+    let second = "examples/old-aaaaaaaaaaaaaaaa.exe";
+    world.unit("app/target/debug", &unit, &[(first, 400), (second, 600)]);
+    world.limits(1.0, serde_json::json!({}));
+    let path = |file: &str| world.at(&format!("app/target/debug/{file}"));
+    let _held = std::fs::File::options().read(true).share_mode(3).open(path(second)).unwrap();
+    let receipt = world.new_side(&[&world.at(""), "--json"]);
+    assert!(!Path::new(&path(first)).exists() && Path::new(&path(second)).exists(), "{receipt}");
+    assert_eq!(receipt["failed"], 1);
+    assert_eq!(receipt["removed"], 0);
+    assert_eq!(receipt["bytes"], 400, "{receipt}");
+}
+
 #[test]
 fn another_process_holds_the_nested_lane() {
     const KEY: &str = "KIT_TEMP_LANE_TEST";
