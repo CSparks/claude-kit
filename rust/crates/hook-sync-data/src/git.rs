@@ -98,6 +98,8 @@ impl Repo<'_> {
             };
             return Done { code, out: Vec::new(), err: "a planted fault".to_string() };
         }
+        #[cfg(test)]
+        let _held = crate::worker::tests::hold(args);
         self.start(args, env, stdin)
     }
 

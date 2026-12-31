@@ -1,10 +1,13 @@
 //! One sync of a project's store into the data repo (hooks/sync-data.mjs), run off the reply's path. What it says is
 //! left for the next Stop; what failed also stands in the alert orient shows until a sync lands.
 
+use std::fs;
+use std::io::{self, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 
 use hook_file_rules::data_repo::data_project_pathspec;
+use hook_file_rules::git_refs::git_dirs;
 use kit_base::paths::central_data_root;
 use kit_base::Env;
 use kit_store::frameworks::block_once::{clear_sighting, first_sighting};
@@ -16,6 +19,27 @@ use crate::power_cut::{clear_dead_locks, damaged};
 use crate::state::{Refs, State};
 use crate::unfinished::none_open;
 use crate::waiting::{long, watched, Step};
+
+#[cfg(test)]
+#[path = "worker_tests.rs"]
+pub mod tests;
+
+/// The copy a writer of a store file puts beside it and renames over it (`.SESSION.md.<pid>.tmp`).
+const WRITERS_COPY: &str = ".*.tmp";
+
+/// Has the repo's own list of ignored files name the writers' copies. An excluding pathspec is no substitute: one that
+/// starts with a wildcard keeps `git add` out of every new folder.
+fn ignore_writers_copies(data: &str) -> io::Result<()> {
+    let dirs = git_dirs(data).ok_or(io::ErrorKind::NotFound)?;
+    let folder = Path::new(&dirs.common).join("info");
+    let list = fs::read_to_string(folder.join("exclude")).unwrap_or_default();
+    if list.lines().any(|line| line == WRITERS_COPY) {
+        return Ok(());
+    }
+    fs::create_dir_all(&folder)?;
+    let gap = if list.is_empty() || list.ends_with('\n') { "" } else { "\n" };
+    fs::OpenOptions::new().create(true).append(true).open(folder.join("exclude"))?.write_all(format!("{gap}{WRITERS_COPY}\n").as_bytes())
+}
 
 /// What the next Stop says; `refuse` holds that Stop.
 struct Said {
@@ -104,13 +128,13 @@ fn sync(project: &str, data: &str, env: &Env, step: &Step) -> Result<String, Sai
         warned = format!("[sync-data] .ai does not resolve to {data}/projects/<name> — syncing the WHOLE data repo (may include other projects)\n");
     }
     let repo = Repo { step: step.clone(), ..Repo::new(data, env) };
-    let step = |args: &[&str]| {
-        let scoped: &[&str] = if scope.is_empty() { &[] } else { &["--", &scope] };
-        repo.need(&[args, scoped].concat()).map_err(|failure| unsynced(&failure.error))
-    };
+    let scoped: &[&str] = if scope.is_empty() { &[] } else { &["--", &scope] };
+    let step = |args: &[&str]| repo.need(&[args, scoped].concat()).map_err(|failure| unsynced(&failure.error));
     let settled = || none_open(&repo).map_err(|failure| unsynced(&failure.error));
     settled()?;
     clear_dead_locks(data);
+    // Without the rule a copy that is still there is synced as a file, which loses nothing.
+    let _ = ignore_writers_copies(data);
     let has_remote = !repo.need(&["remote"]).map_err(|failure| unsynced(&failure.error))?.trim().is_empty();
     let changed = step(&["status", "--porcelain", "-z", "--untracked-files=all"])?;
     let damaged = damaged(data, &changed);
@@ -137,7 +161,12 @@ fn sync(project: &str, data: &str, env: &Env, step: &Step) -> Result<String, Sai
     let subject = if scope.is_empty() { "sync: workflow data".to_string() } else { format!("sync: workflow data ({scope})") };
     // The reading above took its time.
     settled()?;
-    step(if scope.is_empty() { &["add", "-A"] } else { &["add"] })?;
+    // A store file moved or removed between git's look and its read fails the whole `add`; the next look does not see it.
+    let add: &[&str] = if scope.is_empty() { &["add", "-A"] } else { &["add"] };
+    if step(add).is_err() {
+        settled()?;
+        step(add)?;
+    }
     // `add` stages nothing for a nested repository's own edits or a change another sync just took, and `commit` then
     // fails with the status of the whole data repo, other projects' files and all.
     if step(&["diff", "--cached", "--name-only"])?.trim().is_empty() {
