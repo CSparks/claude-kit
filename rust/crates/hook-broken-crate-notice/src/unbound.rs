@@ -11,11 +11,14 @@ use kit_base::local_path::LocalPath;
 use kit_base::paths;
 use kit_broker::rust_modules::code_only;
 use kit_store::exclusions::path_excluded;
-use kit_store::subagent_transcript::message_edits;
 use serde_json::Value;
 
+use crate::claims::Batch;
 use crate::unchecked::change;
 use crate::CHECK_ID;
+
+/// The claim's key: the names the edit put in.
+const MISSING: &str = "names";
 
 /// The types every file has without an import.
 const PRELUDE: &[&str] = &[
@@ -192,26 +195,26 @@ pub fn unbound(before: &str, put: &str, now: &str) -> Vec<String> {
     found
 }
 
-/// The note for an edit whose import is neither in the file nor in a later edit of its message.
-pub(crate) fn note(call: &Call) -> Option<String> {
+/// The names an edit puts in a file that has none of them.
+pub(crate) fn claim(call: &Call) -> Option<(String, Value)> {
     let change = change(call)?;
     let file = call.payload.tool_input().get("file_path")?.as_str().filter(|file| file.ends_with(".rs"))?;
     let local = LocalPath::of(file, &call.cwd).filter(LocalPath::stays_local)?;
-    let mut missing = unbound(change.before, change.put, &local.read_text().ok()?);
+    let missing = unbound(change.before, change.put, &local.read_text().ok()?);
     if missing.is_empty() {
         return None;
     }
     let root = paths::git_root_of_file(local.as_str(), &call.env);
-    if !paths::adopted(&root) || path_excluded(&root, CHECK_ID, local.as_str()) {
-        return None;
-    }
-    let later = message_edits(&call.transcript(), call.payload.tool_use_id()).map(|message| message.later).unwrap_or_default();
-    let same_file = |input: &&serde_json::Map<String, Value>| {
-        let named = input.get("file_path").and_then(Value::as_str).unwrap_or("");
-        named.replace('\\', "/").eq_ignore_ascii_case(&file.replace('\\', "/"))
-    };
-    let coming: Vec<&str> = later.iter().filter(same_file).filter_map(|input| input.get("new_string").or_else(|| input.get("content"))?.as_str()).collect();
-    missing.retain(|name| !coming.iter().any(|text| text.contains(name.as_str())));
+    (paths::adopted(&root) && !path_excluded(&root, CHECK_ID, local.as_str())).then(|| (MISSING.to_string(), Value::from(missing)))
+}
+
+/// The note for the names of `claim` that neither the file nor a later edit of the message has.
+pub(crate) fn told(claim: &Value, batch: &Batch) -> Option<String> {
+    let names: Vec<&str> = claim[MISSING].as_array()?.iter().filter_map(Value::as_str).collect();
+    let file = claim["file"].as_str()?;
+    let now = LocalPath::full(file).filter(LocalPath::stays_local)?.read_text().ok()?;
+    let mut missing = unbound("", &names.join("\n"), &now);
+    missing.retain(|name| !batch.coming(file).any(|text| text.contains(name.as_str())));
     (!missing.is_empty()).then(|| {
         format!(
             "{file} now names {}, which it neither declares nor imports, so no build of its crate passes. Send the import now, \

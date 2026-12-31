@@ -8,6 +8,8 @@
 //! unchecked (KIT-T2557), and one that names an item its file does not import (KIT-T2653), on the call the event already
 //! makes.
 
+mod arguments;
+mod claims;
 mod derives;
 mod long_hold;
 mod signature;
@@ -50,7 +52,7 @@ impl Check for BrokenCrateNotice {
         let agent = call.agent();
         let held = (agent.is_empty() && !call.time_is_up()).then(|| long_hold::take(&call.env, session)).flatten();
         let mut answer = self.broken(call, session, &agent)?;
-        for note in [unlinked::note, derives::note, signature::note, unbound::note, unchecked::note] {
+        for note in [unlinked::note, derives::note, claims::note, unchecked::note] {
             if let Some(text) = note(call).filter(|_| !call.time_is_up()) {
                 answer = answer.context(text);
             }
