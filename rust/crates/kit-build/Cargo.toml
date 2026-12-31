@@ -13,6 +13,7 @@ kit-sweep = { path = "../kit-sweep" }
 hook-file-rules = { path = "../hook-file-rules" }
 regex.workspace = true
 serde_json.workspace = true
+toml = { version = "1", default-features = false, features = ["parse", "std", "serde"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_Threading"] }

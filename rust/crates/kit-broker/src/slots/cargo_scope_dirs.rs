@@ -100,7 +100,7 @@ fn members<'a>(meta: &'a Value, key: &str) -> Vec<&'a Value> {
 }
 
 /// The packages a command line builds, and the reason when the selection cannot be resolved against the graph.
-fn roots<'a>(meta: &'a Value, picked: &Selection, cwd: &str) -> (Vec<&'a Value>, String) {
+pub fn roots<'a>(meta: &'a Value, picked: &Selection, cwd: &str) -> (Vec<&'a Value>, String) {
     let all = members(meta, "workspace_members");
     if picked.workspace {
         return (all, String::new());

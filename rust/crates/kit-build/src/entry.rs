@@ -120,6 +120,14 @@ fn carry_out(kit: &Kit, tool: &str, real: &str, args: &[String], judged: &Judged
         return run_untouched(real, args, env);
     }
     let cargo = if tool == CARGO { real.to_string() } else { find_real(CARGO, env, &kit.root, cwd).unwrap_or_else(|| CARGO.to_string()) };
+    // Reuse the scope query when identifying a test harness after the queue grants cores.
+    let event;
+    let env = if crate::test_threads::requested(judged, args) {
+        event = env.for_event();
+        &event
+    } else {
+        env
+    };
     run_gated(&Build { kit, tool, real, cargo: &cargo, args, judged, cwd, env })
 }
 

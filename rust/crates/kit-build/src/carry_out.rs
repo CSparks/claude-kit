@@ -247,7 +247,8 @@ impl Granted<'_> {
     pub fn run_own(&mut self) -> i32 {
         let Build { args, cwd, env, judged, real, .. } = *self.build;
         let mut env = self.pooled(held_env(env, self.slot.granted));
-        let clamped = clamp_jobs(args, self.slot.granted);
+        let mut clamped = clamp_jobs(args, self.slot.granted);
+        crate::test_threads::limit(self.build, &mut clamped, self.slot.granted);
         let copied = with_copy_runner(&clamped, &judged.sub, cwd, &env);
         if judged.runs && copied.is_some() {
             env.set(PROGRAM_PRIORITY_ENV, &own_number().to_string());
