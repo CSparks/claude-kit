@@ -17,15 +17,15 @@ use crate::unlinked::Shared;
 use crate::CHECK_ID;
 
 /// What the file held before the edit, and the text the edit put there.
-struct Change<'a> {
-    before: &'a str,
-    put: &'a str,
+pub(crate) struct Change<'a> {
+    pub before: &'a str,
+    pub put: &'a str,
     /// `before` is only the text an edit replaced: the harness sends no earlier file for some edits.
     partial: bool,
     created: bool,
 }
 
-fn change(call: &Call) -> Option<Change<'_>> {
+pub(crate) fn change(call: &Call) -> Option<Change<'_>> {
     let input = call.payload.tool_input();
     let text = |key: &str| input.get(key).and_then(Value::as_str);
     let response = call.payload.tool_response();
