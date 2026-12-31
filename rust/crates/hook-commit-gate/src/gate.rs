@@ -426,8 +426,9 @@ pub fn judge(call: &Call) -> Answer {
     let mut passed = Answer::pass();
     for commit in commits {
         let answer = judge_one(call, command, shell, &typed, commit);
-        if answer.refusal.is_some() {
-            return Answer { warnings: passed.warnings + &answer.warnings, ..answer };
+        if let Some(refusal) = answer.refusal {
+            let form = if command.contains(scratch::MAKER) { scratch::FORM } else { "" };
+            return Answer { warnings: passed.warnings + &answer.warnings, refusal: Some(refusal + form), ..answer };
         }
         if !passed.warnings.contains(&answer.warnings) {
             passed = passed.warn(&answer.warnings);

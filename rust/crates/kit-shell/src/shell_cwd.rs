@@ -131,11 +131,6 @@ fn plain_line(command: &str, shell: &str, loops: bool) -> bool {
     true
 }
 
-/// True for a line whose `cd` steps surely move the shell for what follows them ([`plain_line`]).
-pub fn is_plain_line(command: &str, shell: &str) -> bool {
-    plain_line(command, shell, false)
-}
-
 /// Whether the segment after this operator starts outside the `&&` chain and the pipelines in it.
 fn ends_chain(operator: &str) -> bool {
     !matches!(operator, "&&" | "|")
