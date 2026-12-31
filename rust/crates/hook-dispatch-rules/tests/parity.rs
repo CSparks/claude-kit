@@ -106,7 +106,8 @@ fn the_rules_answer_as_the_javascript_does() {
     let root = kit_root();
     let protocol = Protocol { env: &env, kit_root: &root, clock: Clock::fixed(0, 0) };
     for name in gate_names() {
-        let mine = gate_text(&protocol, name, None).expect("a readable table").expect("a known gate");
+        // The JavaScript still starts the program in the build folder (KIT-T2661).
+        let mine = gate_text(&protocol, name, None).expect("a readable table").expect("a known gate").replace("start its copy `target/run/", "start `target/debug/");
         let theirs = js["gates"][name].as_str().expect("the gate text");
         let (mine, theirs) = (dateless(&mine), dateless(theirs));
         if mine != theirs {
