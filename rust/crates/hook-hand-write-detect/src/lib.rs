@@ -15,6 +15,10 @@ use kit_store::exclusions::{exclude_footer, path_excluded};
 use kit_store::frameworks::hand_writes::{add_hand_writes, hold_remedy};
 use tree_changes::{drop_saved_elsewhere, Changes, Kind};
 
+pub mod edits;
+
+use edits::drop_landed_edits;
+
 pub const CHECK: &dyn Check = &HandWriteDetect;
 
 const SOURCE: &str = "source-shell-write";
@@ -78,7 +82,8 @@ fn findings(changes: &Changes, call: &Call) -> Vec<Finding> {
     let own = || written().filter(|file| changes.kind == Kind::Unlisted && !file.shared && file.from.is_none()).map(|file| &file.rel);
     let gone = changes.gone.iter().chain(&changes.committed_gone).filter(|file| changes.kind == Kind::Unlisted && !file.shared).map(|file| &file.rel);
     let mut source: Vec<String> = own().filter(|rel| !below(rel, &legacy) && is_source_path(rel, &call.env)).cloned().collect();
-    // Asked only about a file that would be named: reading transcripts is the dear part.
+    // Asked only about a file that would be named: reading the ledger again and the transcripts is the dear part.
+    drop_landed_edits(root, &mut source, changes.start_ms, call);
     drop_saved_elsewhere(root, &mut source, changes.start_ms, call);
     add(
         SOURCE,

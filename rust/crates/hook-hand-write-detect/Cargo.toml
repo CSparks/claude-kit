@@ -11,7 +11,7 @@ tree-changes = { path = "../tree-changes" }
 kit-base.workspace = true
 kit-shell.workspace = true
 kit-store.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 hook-commit-gate = { path = "../hook-commit-gate" }
-serde_json.workspace = true
