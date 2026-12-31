@@ -27,7 +27,10 @@ fn payload(event: &str, side: &Side) -> Value {
     json!({ "hook_event_name": event, "session_id": "parity", "cwd": side.repo })
 }
 
-/// The check once its background work is done: what the JavaScript waits for is then in its place in the list.
+const JAVASCRIPT_SWEEP: &str = "node <kit>/scripts/build-sweep.mjs";
+
+/// The check once its background work is done: what the JavaScript waits for is then in its place in the list. The sweep it
+/// names is given the JavaScript's name.
 struct Informed;
 
 impl Check for Informed {
@@ -43,7 +46,9 @@ impl Check for Informed {
         static INLINE: Facts = Facts::starting_with(Job::run);
         let check = Housekeeping { facts: &INLINE };
         check.run(call)?;
-        check.run(call)
+        let mut answer = check.run(call)?;
+        answer.printed = answer.printed.replace(kit_broker::builds::status::COMMAND, JAVASCRIPT_SWEEP);
+        Ok(answer)
     }
 }
 
