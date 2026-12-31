@@ -69,7 +69,10 @@ pub struct Commit<'a> {
     cited: String,
     message_file: String,
     unreadable: String,
+    /// For the debug log alone: no agent reads them where the commit goes on.
     pub notes: String,
+    /// What the agent reads with a commit that goes on.
+    told: Option<String>,
     /// The index and nothing beside it, with no path named.
     is_bare: bool,
 }
@@ -302,11 +305,7 @@ impl Commit<'_> {
         if let Some(found) = self.repo_rules() {
             return Some(found);
         }
-        let untested = coverage::untested_changes(&self.repo, &self.changed, &self.cited, &|f| self.excluded("crate-test-coverage", f));
-        if let Some(warning) = untested {
-            self.notes.push_str(&warning);
-            self.notes.push('\n');
-        }
+        self.told = coverage::untested_changes(&self.repo, &self.changed, &self.cited, &|f| self.excluded("crate-test-coverage", f));
         let (clash, unavailable) = records::id_integrity(&self.repo, &self.changed);
         if let Some(why) = unavailable {
             self.notes.push_str(&say_once(self.repo.env, self.writer.session, &why).unwrap_or_default());
@@ -376,7 +375,7 @@ impl Commit<'_> {
             Some(refusal) => Answer::refuse(refusal),
             None => {
                 self.log_provenance();
-                Answer::pass()
+                Answer { context: self.told.take(), ..Answer::pass() }
             }
         };
         answer.note(&self.notes)
@@ -421,17 +420,20 @@ pub fn judge(call: &Call) -> Answer {
         let whole = typed.iter().find(|add| [EVERYTHING, WHOLE_TREE].contains(&add.path.as_str()));
         return whole.map_or_else(Answer::pass, |add| Answer::pass().note(adds_in(&git_root(&add.dir, env), &typed, env).1));
     }
-    let mut notes = String::new();
+    let mut passed = Answer::pass();
     for commit in commits {
         let answer = judge_one(call, command, shell, &typed, commit);
         if answer.refusal.is_some() {
-            return Answer { notes: notes + &answer.notes, ..answer };
+            return Answer { notes: passed.notes + &answer.notes, ..answer };
         }
-        if !notes.contains(&answer.notes) {
-            notes.push_str(&answer.notes);
+        if !passed.notes.contains(&answer.notes) {
+            passed = passed.note(&answer.notes);
+        }
+        if let Some(told) = answer.context {
+            passed = passed.context(told);
         }
     }
-    Answer::pass().note(&notes)
+    passed
 }
 
 fn judge_one(call: &Call, command: &str, shell: &'static str, typed: &[Add], commit: Typed) -> Answer {
@@ -477,6 +479,7 @@ fn judge_one(call: &Call, command: &str, shell: &'static str, typed: &[Add], com
         message_file: said.path,
         unreadable: said.unreadable,
         notes: warning.to_string(),
+        told: None,
         is_bare,
         dir,
     }

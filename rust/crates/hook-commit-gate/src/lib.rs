@@ -15,6 +15,7 @@ mod ownership;
 mod parse;
 mod pins;
 mod provenance;
+mod push_coverage;
 mod records;
 mod repo;
 mod staged_patch;

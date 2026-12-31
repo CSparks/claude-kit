@@ -2,6 +2,7 @@
 //! that crate named as tested (hooks/lib/crate-coverage.mjs and crate-embeds.mjs). A changed source the map gives no
 //! test is warned of, as a framework's push refuses it (KIT-T2419).
 
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
@@ -10,16 +11,17 @@ use serde_json::Value;
 
 use crate::docs::{changed_surfaces, crate_of, functionality};
 use crate::embeds::{embedded, Embed};
+use crate::push_coverage::{self, Crate};
 use crate::repo::Repo;
 
 const MAP_FILE: &str = "test-map.json";
 const SHOWN: usize = 6;
 
-fn pattern(source: &str) -> Regex {
+pub fn pattern(source: &str) -> Regex {
     Regex::new(source).unwrap_or_else(|error| unreachable!("fixed pattern: {error}"))
 }
 
-static TEST_FILE: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?:^|/)tests\.rs$|_tests\.rs$"));
+pub static TEST_FILE: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?:^|/)tests\.rs$|_tests\.rs$"));
 static NO_TEST: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\[no-test:\s*[^\]\s][^\]]*\]"));
 static TESTED: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\[tested:([^\]]*)\]"));
 /// A test file cargo builds a target of: an integration test, or any file of the source tree.
@@ -156,29 +158,41 @@ fn uncovered(repo: &Repo, files: &[String], staged: bool) -> Option<String> {
     Some(lines.join("\n"))
 }
 
-/// The warning naming each changed source of a mapped crate that no test target covers.
+/// Whether the push finds a test of `rel`, a file of the crate; `None` where nothing judges the crate. `read` holds the crates
+/// read so far.
+fn has_test(repo: &Repo, krate: &str, rel: &str, read: &mut HashMap<String, Crate>) -> Option<bool> {
+    let map = read_map(repo, krate);
+    let is_mapped = map.as_ref().is_some_and(|map| covering(map, rel).iter().any(|test| TARGET.is_match(test)));
+    if !push_coverage::judges(repo, krate) {
+        return map.map(|_| is_mapped);
+    }
+    let is_listed = map.as_ref().is_some_and(|map| map["covers"].get(rel).is_some());
+    Some(is_mapped || (!is_listed && read.entry(krate.to_string()).or_insert_with(|| Crate::read(repo.path(krate))).covers(rel)))
+}
+
+/// The warning naming each changed source that no test target covers.
 pub fn untested_changes(repo: &Repo, changed: &[String], message: &str, excluded: &dyn Fn(&str) -> bool) -> Option<String> {
     if NO_TEST.is_match(message) {
         return None;
     }
+    let mut read = HashMap::new();
     let bare = |file: &&String| {
         if !file.ends_with(".rs") || TEST_FILE.is_match(file) || excluded(file) || !repo.exists(file) {
             return false;
         }
         let Some(krate) = crate_of(repo, file) else { return false };
         let rel = below(&krate, file);
-        rel.starts_with("src/")
-            && !CRATE_ROOTS.contains(&rel)
-            && read_map(repo, &krate).is_some_and(|map| !covering(&map, rel).iter().any(|test| TARGET.is_match(test)))
+        rel.starts_with("src/") && !CRATE_ROOTS.contains(&rel) && has_test(repo, &krate, rel, &mut read) == Some(false)
     };
     let found: Vec<String> = changed.iter().filter(bare).map(|file| format!("  {file}")).collect();
     if found.is_empty() {
         return None;
     }
-    let mut lines = vec![format!("warning (crate-test-coverage): no covering test in the crate's {MAP_FILE}, so the push refuses:")];
+    let mut lines = vec!["warning (crate-test-coverage): these have no covering test, so the push will be refused:".to_string()];
     lines.extend(capped(found));
-    lines.push("Before the push: add a test that covers each, regenerate the map (node scripts/gate/crate-map.mjs <crate dir>),".to_string());
-    lines.push("or say [no-test: <reason>] in every commit message that touches the file.".to_string());
+    lines.push("Before the push, for each: a #[cfg(test)] module in it, <file>_tests.rs beside it, or a tests/<name>.rs that names its module".to_string());
+    lines.push(format!("(crate::<module>::, not a glob import). A test that covers it unnamed goes under \"extra\" in the crate's {MAP_FILE}. Then regenerate"));
+    lines.push("the map: node scripts/gate/crate-map.mjs <crate dir>. No test needed: [no-test: <reason>] in every commit message of the file.".to_string());
     Some(lines.join("\n"))
 }
 
