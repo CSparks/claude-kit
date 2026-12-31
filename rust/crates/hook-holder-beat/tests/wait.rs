@@ -6,6 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use game::{pairs, Crate, HELD, LONG_MS, MARGIN_MS, SESSION, WAITERS};
+use hook_core::runs::WHOLE_EVENT;
 use hook_core::testing::TEST_NOW_MS;
 use hook_core::{Answer, Call, Check, Runner, Verdict};
 use hook_holder_beat::stopped::note_stopped;
@@ -40,7 +41,7 @@ fn a_held_edit_waits_and_lands_when_the_build_goes_and_both_ends_are_logged() {
     assert!(end["build"]["command"].as_str().unwrap().ends_with("cargo test -p game"));
     assert!(end["start"].as_str() < end["end"].as_str());
     assert_eq!(call.env.starts() + call.env.shared_starts(), 0, "no program is started");
-    assert!(u64::from(CHECK.budget_for(&call).ms) >= waited, "the wait is in the run's budget");
+    assert!(u64::from(CHECK.waited_ms(&call)) >= waited, "the wait is told apart from the run");
     assert!(game.edit("b", "src/f0.rs", LONG_MS).refusal.expect("claimed").contains("KIT-T1114"));
 }
 
@@ -337,10 +338,10 @@ fn another_sessions_edit_is_answered_while_many_edits_wait() {
         for one in waiting {
             let answered = one.join().unwrap();
             assert_eq!(answered.outcome.status, 0, "{}", answered.outcome.stderr);
-            // The wait is no slow run: it is added to the run's time budget. What the check itself takes moves with the
+            // The wait is no slow run: the event took it, the check did not. What the check itself takes moves with the
             // load of the machine and is held to its budget by the tests of single edits.
-            let run = answered.runs.iter().find(|run| run.hook == "holder-beat").expect("the check ran");
-            assert!(u128::from(run.budget.ms) >= HELD.as_millis(), "the wait is in the run's budget: {run:?}");
+            let ms = |hook: &str| answered.runs.iter().find(|run| run.hook == hook).expect("it ran").ms;
+            assert!(ms(WHOLE_EVENT) - ms("holder-beat") >= HELD.as_secs_f64() * 1e3, "{:?}", answered.runs);
         }
     });
 }

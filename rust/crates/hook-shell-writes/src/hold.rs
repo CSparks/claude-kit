@@ -227,11 +227,6 @@ impl Check for ShellHold {
         Budget { ms: BUDGET_MS, starts: 0 }
     }
 
-    /// A wait is no cost of the check.
-    fn budget_for(&self, call: &Call) -> Budget {
-        Budget { ms: BUDGET_MS.saturating_add(waited_ms(call)), starts: 0 }
-    }
-
     fn run(&self, call: &Call) -> Verdict {
         if call.event() == Event::PreToolUse {
             return before(call);

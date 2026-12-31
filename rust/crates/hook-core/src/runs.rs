@@ -70,7 +70,8 @@ pub struct Failure {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Run {
     pub hook: &'static str,
-    /// How long it ran. What the core adds, and a wait for a thread, is in the row of the whole event alone.
+    /// How long it worked. What the core adds, a wait for a thread and [`crate::Check::waited_ms`] are in the row of the
+    /// whole event alone.
     pub ms: f64,
     pub starts: u32,
     pub budget: Budget,

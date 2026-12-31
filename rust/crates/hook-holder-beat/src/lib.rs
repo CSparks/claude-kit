@@ -121,9 +121,8 @@ impl Check for HolderBeat {
         Budget { ms: BUDGET_MS, starts: 0 }
     }
 
-    /// A wait is no cost of the check.
-    fn budget_for(&self, call: &Call) -> Budget {
-        Budget { ms: BUDGET_MS.saturating_add(waited_ms(call)), starts: 0 }
+    fn waited_ms(&self, call: &Call) -> u32 {
+        waited_ms(call)
     }
 
     fn run(&self, call: &Call) -> Verdict {
@@ -192,11 +191,12 @@ impl<'a> Edit<'a> {
 
     fn judge(&mut self) -> Verdict {
         let writer = writer_id(self.session, &self.agent);
-        if self.is_guarded() {
-            if let Some(text) = self.follows_a_refusal(&writer)? {
+        let env = &self.call.env;
+        if env.timed("beat.guarded", || self.is_guarded()) {
+            if let Some(text) = env.timed("beat.batch", || self.follows_a_refusal(&writer))? {
                 return Ok(self.refuse(Refused::Batch { text }));
             }
-            if let Some(text) = self.strands_uses() {
+            if let Some(text) = env.timed("beat.removal", || self.strands_uses()) {
                 if let Some(root) = removed_in_use::crate_root(&self.file) {
                     self.hold_back_the_message(&writer, &[root]);
                 }
@@ -204,7 +204,7 @@ impl<'a> Edit<'a> {
                 let log = EditLog::new(self.call, &self.tree, &self.rel, &self.agent);
                 return Ok(with_log_fault(Answer::refuse(text), log.end(outcome::STRANDS, self.now, None, &[])));
             }
-            match self.refusal_or_mark(&writer)? {
+            match env.timed("beat.holders", || self.refusal_or_mark(&writer))? {
                 None => {}
                 Some(Refused::Held(hold)) => return self.wait_out(&writer, hold),
                 Some(refused) => return Ok(self.refuse(refused)),
@@ -212,7 +212,7 @@ impl<'a> Edit<'a> {
         } else if let Ok(Some(hold)) = self.compiled_by(None) {
             self.beside = Some((hold, outcome::EXCLUDED));
         }
-        if let Some(refused) = self.admit(&writer)? {
+        if let Some(refused) = env.timed("beat.admit", || self.admit(&writer))? {
             return Ok(self.refuse(refused));
         }
         let failed = self.beside.take().and_then(|(hold, why)| {

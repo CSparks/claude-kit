@@ -61,7 +61,8 @@ pub trait Check: Send + Sync {
         false
     }
 
-    /// How long `run` waited on this call; asked of a check that runs first.
+    /// How long `run` waited on this call, as for a build to end; asked after it. A wait is no cost of the check
+    /// ([`crate::Run::ms`]).
     fn waited_ms(&self, _call: &Call) -> u32 {
         0
     }

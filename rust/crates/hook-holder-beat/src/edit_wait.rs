@@ -94,7 +94,7 @@ impl Edit<'_> {
         };
         let mut log = EditLog::new(call, &self.tree, &self.rel, &self.agent);
         log.begin(&hold);
-        let waited = wait(call, &mut EditWaiter { edit: self, writer }, hold);
+        let waited = call.env.timed("beat.wait", || wait(call, &mut EditWaiter { edit: self, writer }, hold));
         let hold = waited.hold;
         let failure = match waited.end {
             End::Free => {

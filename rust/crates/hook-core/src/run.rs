@@ -273,7 +273,8 @@ impl Runner {
             failures.push(failure(check, FailureCause::FailedOpen, said.join(" | ")));
         }
         let did = did.unwrap_or(if outcome.status == REFUSED { Did::Refused } else { Did::Warned });
-        let run = Run { hook: check.name(), ms, starts, budget: check.budget_for(call), did };
+        let worked_ms = (ms - f64::from(check.waited_ms(call))).max(0.0);
+        let run = Run { hook: check.name(), ms: worked_ms, starts, budget: check.budget_for(call), did };
         Ran { row: Row { hook: check.name().to_string(), rider, outcome }, run, failures }
     }
 

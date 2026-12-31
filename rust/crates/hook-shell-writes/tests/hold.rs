@@ -33,7 +33,7 @@ fn a_pull_during_a_build_waits_and_runs_after_it() {
     let crate_dir = format!("{repo}/crates/a");
     let waits_for = marks_in(&[&crate_dir], later, Place { cwd: &repo, env: &call.env }).unwrap();
     assert_eq!(waits_for.len(), 1, "a build of a crate of the repo that asks now waits for the pull");
-    assert!(u64::from(HOLD.budget_for(&call).ms) >= HELD.as_millis() as u64);
+    assert!(u128::from(HOLD.waited_ms(&call)) >= HELD.as_millis());
     assert_eq!(call.env.starts() + call.env.shared_starts(), 0, "no program is started");
     HOLD.run(&game.call("PostToolUse", "git pull", "pull-1", LONG_MS)).unwrap();
     assert!(game.marked().is_empty(), "the mark goes with the call");
