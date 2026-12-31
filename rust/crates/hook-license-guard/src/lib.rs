@@ -91,7 +91,7 @@ pub fn judge(call: &Call, registry: &dyn Registry) -> Verdict {
     }
 
     let answer = if blocked.is_empty() {
-        Answer::pass().note(&ledger_note(&cleared)).note(&unchecked_note(&unchecked))
+        Answer::pass().note(&ledger_note(&cleared)).warn(&unchecked_note(&unchecked))
     } else {
         Answer::refuse(refusal_text(&blocked) + &exclude_footer(HOOK, &call.transcript()))
     };

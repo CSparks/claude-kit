@@ -45,6 +45,9 @@ fn added(sent: Answer, named: Answer, call: &Call) -> Answer {
     if let Some(text) = named.context.filter(|text| out.context.as_ref() != Some(text)) {
         out = out.context(text);
     }
+    if out.warnings != named.warnings {
+        out.warnings.push_str(&named.warnings);
+    }
     if out.notes != named.notes {
         out.notes.push_str(&named.notes);
     }

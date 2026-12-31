@@ -121,6 +121,6 @@ impl Check for WorktreeGuard {
         }
         // Only an implicit directory can be an accident; a named one was chosen.
         let warning = (named.is_none() && drifted && !excluded("worktree-cwd")).then(|| drift_warning(&calls, &call.cwd, &call.transcript())).flatten();
-        Ok(Answer::pass().note(&warning.unwrap_or_default()))
+        Ok(Answer::pass().warn(&warning.unwrap_or_default()))
     }
 }

@@ -181,5 +181,5 @@ fn a_file_that_is_there_and_does_not_open_is_refused() {
 #[test]
 fn a_run_by_name_passes_with_a_notice() {
     let answer = run(json!({ "name": "saved" }), "/repo");
-    assert!(!answer.is_refusal() && answer.notes.contains("not linted"));
+    assert!(!answer.is_refusal() && answer.warnings.contains("not linted"));
 }

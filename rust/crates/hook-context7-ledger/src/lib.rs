@@ -44,7 +44,7 @@ impl Check for Context7Ledger {
         // An unwritable ledger never holds up the call.
         let _ = append_row(&ledger_path(call), &json!({ "ts": call.iso_now(), "tool": tool, "query": query }));
         Ok(match covering_doc(call, &query) {
-            Some(file) => Answer::pass().note(&format!(
+            Some(file) => Answer::pass().warn(&format!(
                 "[context7-ledger] KB already covers this: research/{file} — read it before the next metered call (KIT-D055: kit KB first, context7 last). Distil this answer back into that doc.\n"
             )),
             None => Answer::pass(),

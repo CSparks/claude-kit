@@ -112,12 +112,12 @@ impl Check for CommitStamp {
             let file = match ticket_file(call, &root, &id) {
                 Ok(Some(file)) => file,
                 Ok(None) => {
-                    answer = answer.note(&format!("[commit-stamp] {id}: no ticket file found, not stamped\n"));
+                    answer = answer.warn(&format!("[commit-stamp] {id}: no ticket file found, not stamped\n"));
                     continue;
                 }
                 Err(why) => {
                     let said = cache::say_once(&call.env, call.payload.session_id(), &why);
-                    return Ok(said.map_or(answer.clone(), |line| answer.note(&line)));
+                    return Ok(said.map_or(answer.clone(), |line| answer.warn(&line)));
                 }
             };
             let text = String::from_utf8_lossy(&std::fs::read(&file)?).into_owned();

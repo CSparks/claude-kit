@@ -54,10 +54,11 @@ fn sort(into: &mut Verdicts, gate: &'static str, verdict: Verdict) {
         Err(why) => return into.notes.push(unjudged(gate, why)),
     };
     into.notes.extend(answer.faults.iter().map(|fault| unjudged(gate, format!("{}: {}", fault.check, fault.message))));
+    let beside = answer.notes + &answer.warnings;
     if let Some(refusal) = answer.refusal {
-        return into.blocks.push(Said { gate, text: jstext::trim(&(answer.notes + &refusal)).to_string() });
+        return into.blocks.push(Said { gate, text: jstext::trim(&(beside + &refusal)).to_string() });
     }
-    let text = joined([&answer.notes, answer.context.as_deref().unwrap_or("")]);
+    let text = joined([&beside,answer.context.as_deref().unwrap_or("")]);
     if !text.is_empty() {
         into.notes.push(Said { gate, text });
     }

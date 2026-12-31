@@ -199,7 +199,7 @@ impl Check for WaitPoll {
                 answer.refusal = Some(text + &exclude_footer(CHECK_ID, &call.transcript()));
                 break;
             }
-            answer = answer.note(&text);
+            answer = answer.warn(&text);
         }
         turns.write(&root, &state, &slot);
         Ok(answer)

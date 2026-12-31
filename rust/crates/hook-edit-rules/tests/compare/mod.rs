@@ -18,8 +18,8 @@ const STATE_FOLDERS: [&str; 2] = ["state", "holders"];
 fn files(dir: &Path, found: &mut Vec<(String, String)>) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let path = entry.path();
-        // The launcher's own heartbeats: the service's work in the port.
-        if entry.file_name() == "gate-heartbeats" {
+        // The launcher's own heartbeats, the service's work in the port; and what a writer was told, kept by the port alone.
+        if ["gate-heartbeats", "block-once"].iter().any(|own| entry.file_name() == *own) {
             continue;
         }
         if path.is_dir() {

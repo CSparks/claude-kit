@@ -35,6 +35,7 @@ use kit_shell::source_path::is_temp_path;
 use kit_store::config::legacy_dir;
 use kit_store::dispatch::limits::{file_length_verdict, FILE_HARD, FILE_SOFT, OVERSIZED_NET_GROWTH_ALLOWED};
 use kit_store::exclusions::{exclude_footer, marker_excluded_lines, path_excluded, rel_for_glob, Excluded};
+use kit_store::frameworks::block_once::first_sighting;
 use kit_store::frameworks::turn_writes::{record_submodule_activity, record_turn_write};
 use kit_store::registry::{read_registry, registry_path};
 use kit_store::tool_writes::{record_predicted_write, writer_id};
@@ -194,8 +195,16 @@ impl Gate<'_> {
         Answer::refuse(format!("{}{text}", self.said))
     }
 
+    /// Whether the warnings differ from the last ones this writer had for the file, by more than a count.
+    fn is_new_to_writer(&self) -> bool {
+        let writer = writer_id(self.call.payload.session_id(), &self.call.agent());
+        let said = self.said.replace(|c: char| c.is_ascii_digit(), "");
+        first_sighting(&format!("pre-write|{writer}|{}", self.norm), &said, &self.call.env)
+    }
+
     fn pass(&mut self) -> Answer {
-        let answer = Answer::pass().note(&self.said);
+        let is_told = !self.said.is_empty() && self.replay.is_none() && self.is_new_to_writer();
+        let answer = if is_told { Answer::pass().warn(&self.said) } else { Answer::pass().note(&self.said) };
         match self.context.take() {
             Some(context) => answer.context(context),
             None => answer,

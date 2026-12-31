@@ -64,9 +64,9 @@ fn another_tool_leaves_no_row() {
 fn a_library_the_kit_documents_gets_a_note() {
     let ledger = Fixture::new();
     let linked = ledger.fire(RESOLVE, json!({ "libraryName": "Drizzle ORM", "query": "migrations" }));
-    assert!(!linked.is_refusal() && linked.notes.contains("research/lib-drizzle.md"), "{linked:?}");
+    assert!(!linked.is_refusal() && linked.warnings.contains("research/lib-drizzle.md"), "{linked:?}");
     let bare = ledger.fire(DOCS, json!({ "libraryId": "/tanstack/query", "query": "invalidation" }));
-    assert!(bare.notes.contains("research/lib-tanstack-query.md"), "{bare:?}");
+    assert!(bare.warnings.contains("research/lib-tanstack-query.md"), "{bare:?}");
     assert_eq!(ledger.rows().len(), 2);
 }
 

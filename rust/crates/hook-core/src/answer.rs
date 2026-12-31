@@ -7,7 +7,7 @@
 //! | plain text on stdout, exit 0 | [`Answer::print`] |
 //! | `updatedInput` | [`Answer::change_input`] |
 //! | `systemMessage` | [`Answer::tell_user`] |
-//! | text on stderr, exit 0 | [`Answer::note`] |
+//! | text on stderr, exit 0 | [`Answer::warn`] where the agent is to read it, [`Answer::note`] for the log |
 //! | `checkFault(gate, check, error)` and the hook goes on | [`Answer::fault`] |
 //! | an error that reaches the hook's own `checkFault` | `?`, or `Err` from [`crate::Check::run`] |
 
@@ -36,6 +36,7 @@ pub struct Answer {
     pub changed_input: Option<Map<String, Value>>,
     pub user_message: Option<String>,
     pub printed: String,
+    pub warnings: String,
     pub notes: String,
     pub faults: Vec<Fault>,
 }
@@ -80,7 +81,14 @@ impl Answer {
         self
     }
 
-    /// Text for the transcript alone.
+    /// A warning the agent reads however the call ends: in the event's context, or with the refusal. An event that
+    /// carries no context keeps it as a note.
+    pub fn warn(mut self, text: &str) -> Answer {
+        self.warnings.push_str(text);
+        self
+    }
+
+    /// Text for the debug log alone: nobody reads it.
     pub fn note(mut self, text: &str) -> Answer {
         self.notes.push_str(text);
         self

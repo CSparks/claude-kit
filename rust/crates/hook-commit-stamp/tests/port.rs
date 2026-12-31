@@ -55,7 +55,7 @@ fn a_commit_stamps_each_ticket_it_implements_once() {
     let ticket = || std::fs::read_to_string(repo.path(".ai/tickets/KIT-T001-a.md")).expect("the ticket");
     let first = call(&repo, "git commit -m x").run(CHECK).expect("stamps");
     assert!(first.notes.contains("KIT-T001: landed "), "{first:?}");
-    assert!(first.notes.contains("KIT-T009: no ticket file found"), "{first:?}");
+    assert!(first.warnings.contains("KIT-T009: no ticket file found"), "{first:?}");
     let stamped = ticket();
     assert!(stamped.contains("(landed) ") && stamped.contains("one thing (implements KIT-T001, KIT-T009)"), "{stamped}");
     call(&repo, "git commit -m x").run(CHECK).expect("again");

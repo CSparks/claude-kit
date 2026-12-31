@@ -73,7 +73,7 @@ impl Check for ResumeCheck {
             if !call.excluded(WASTE_CHECK, &root) {
                 let flag = waste_flag(row, &call.env, &|lines: &[&str]| collapse_repeats(lines, MIN_RUN));
                 if !flag.is_empty() {
-                    answer = answer.note(&format!("!! resuming {id} ({}):{flag}\n", scope(row)));
+                    answer = answer.warn(&format!("!! resuming {id} ({}):{flag}\n", scope(row)));
                 }
             }
         }
@@ -89,7 +89,7 @@ impl Check for ResumeCheck {
             let handoffs = match handoffs(call, &root, &tickets, &agent) {
                 Ok(counts) => counts,
                 Err(why) => {
-                    answer = answer.note(&format!("{why}\n"));
+                    answer = answer.warn(&format!("{why}\n"));
                     Vec::new()
                 }
             };

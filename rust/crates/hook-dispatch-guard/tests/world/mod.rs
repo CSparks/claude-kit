@@ -114,13 +114,20 @@ pub fn run(sides: &[Side; 2], input: &dyn Fn(&Side) -> Value, extra: &dyn Fn(&Si
     Run { javascript: clean(&sides[0], javascript), rust: clean(&sides[1], rust) }
 }
 
+/// The lines in no order: the port tells its warnings apart from the lines for the log, the JavaScript mixes the two.
+fn unordered(outcome: &Outcome) -> String {
+    let mut lines: Vec<&str> = outcome.stderr.split('\n').collect();
+    lines.sort_unstable();
+    lines.join("\n")
+}
+
 /// The first line the two differ in, with its neighbours.
 pub fn difference(run: &Run) -> Option<String> {
     let (js, rust) = (&run.javascript, &run.rust);
     if js.status != rust.status {
         return Some(format!("status {} / {}\njs: {}\nrust: {}", js.status, rust.status, js.stderr, rust.stderr));
     }
-    [("stdout", &js.stdout, &rust.stdout), ("stderr", &js.stderr, &rust.stderr)].into_iter().find_map(|(name, a, b)| {
+    [("stdout", &js.stdout, &rust.stdout), ("stderr", &unordered(js), &unordered(rust))].into_iter().find_map(|(name, a, b)| {
         if a == b {
             return None;
         }

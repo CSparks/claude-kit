@@ -130,6 +130,22 @@ fn only_source_code_is_judged_for_magic_numbers() {
     assert!(answer.is_refusal());
 }
 
+/// The agent reads a warning about a file once, not with each of its edits, and a new kind of warning again.
+#[test]
+fn a_warning_is_told_to_each_writer_once_for_a_file() {
+    let temp = TempDir::new("pre-write-warned");
+    let repo = repo(&temp);
+    let told = |lines: usize, more: &str| {
+        let text = "a();\n".repeat(lines) + more;
+        let answer = call(&temp, &repo, "Write", &temp.path("repo/a.js"), json!({ "content": text })).run(CHECK).unwrap();
+        assert!(answer.warnings.is_empty() || answer.notes.is_empty(), "{answer:?}");
+        answer.warnings.contains("exceeds soft limit")
+    };
+    assert!(told(400, ""));
+    assert!(!told(410, ""), "another count alone is no news");
+    assert!(told(410, &"// line\n".repeat(12)), "a long comment is");
+}
+
 /// The exclusions of a file are worked out once, not once a line.
 #[test]
 fn a_long_stylesheet_is_judged_in_time_and_its_markers_hold() {

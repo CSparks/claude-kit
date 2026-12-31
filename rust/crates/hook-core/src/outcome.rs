@@ -70,6 +70,12 @@ fn faults_of(check: &dyn Check, faults: Vec<Fault>) -> Faults {
 pub fn outcome_of(check: &dyn Check, verdict: Verdict, call: &Call, file: Filer) -> Outcome {
     let mut answer = verdict.unwrap_or_else(|error| Answer::pass().fault(check.check_id(), error));
     let mut faults = faults_of(check, std::mem::take(&mut answer.faults));
+    let warnings = std::mem::take(&mut answer.warnings);
+    if answer.is_refusal() || !call.event().carries_context() {
+        answer.notes.push_str(&warnings);
+    } else if !jstext::trim(&warnings).is_empty() {
+        answer = answer.context(jstext::trim(&warnings));
+    }
     let document = document(call.event(), &mut answer);
     let mut stdout = answer.printed;
     if !document.is_empty() {

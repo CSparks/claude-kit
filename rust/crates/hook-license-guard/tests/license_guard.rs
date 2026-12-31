@@ -169,7 +169,7 @@ fn a_permissive_or_unfound_package_passes_with_the_ledger_note() {
     let (answer, asked) = repo.judged("npm install lodash missing either-pkg && cargo add unnamed gone");
     let ok = "\nINFO (license-guard): lodash, either-pkg — license OK.\n  Remember to add an entry to THIRD_PARTY_LICENSES if this is a new dep.\n\n";
     let not = "\nWARNING (license-guard): missing, unnamed, gone — license NOT checked: no answer named one. Check it by hand.\n\n";
-    assert_eq!(answer, Answer::pass().note(ok).note(not));
+    assert_eq!(answer, Answer::pass().note(ok).warn(not));
     assert_eq!(asked, ["npm lodash", "npm missing", "npm either-pkg", "crate unnamed", "crate gone"]);
 }
 
@@ -318,7 +318,7 @@ fn the_version_asked_for_is_looked_up() {
 #[test]
 fn a_package_that_could_not_be_checked_is_not_listed_as_ok() {
     let (answer, _) = Repo::new(true).judged("npm install missing");
-    assert!(!answer.notes.contains("license OK") && answer.notes.contains("missing — license NOT checked"), "{answer:?}");
+    assert!(!answer.notes.contains("license OK") && answer.warnings.contains("missing — license NOT checked"), "{answer:?}");
 }
 
 /// Reads this machine, reaches nothing: `cargo test -p hook-license-guard -- --ignored`.

@@ -61,7 +61,7 @@ fn difficulty_gate(facts: &Facts, report: &mut Report) -> Option<String> {
     match difficulty_check(&facts.dispatch, transcript(facts), &facts.footer(DIFFICULTY_CHECK), facts.call.clock.now_ms) {
         Ok(verdict) => {
             if !verdict.warn.is_empty() {
-                report.note(&verdict.warn);
+                report.warn(&verdict.warn);
             }
             Some(verdict.block).filter(|block| !block.is_empty())
         }
@@ -246,7 +246,7 @@ pub(crate) fn all(facts: &Facts, report: &mut Report) -> Vec<String> {
         env.timed("handoff", || handoff_check(facts)),
     ];
     if let Some(warning) = hook_dispatch_rules::dispatch_pin_push::pin_push_note(prompt) {
-        report.note(warning);
+        report.warn(warning);
     }
     let blocks: Vec<String> = blocks.into_iter().flatten().collect();
     report.say_unavailable(facts, !blocks.is_empty());

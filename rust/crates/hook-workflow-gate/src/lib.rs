@@ -39,7 +39,7 @@ impl Check for WorkflowGate {
         let inline = input.get("script").and_then(|value| value.as_str());
         let path = input.get("scriptPath").and_then(|value| value.as_str());
         if inline.is_none() && path.is_none() {
-            return Ok(Answer::pass().note(BY_NAME));
+            return Ok(Answer::pass().warn(BY_NAME));
         }
         if let Some(refused) = inline.and_then(|script| judge(script, call)) {
             return Ok(refused);

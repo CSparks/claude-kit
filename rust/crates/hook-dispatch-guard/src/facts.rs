@@ -89,13 +89,20 @@ impl<'a> Facts<'a> {
 #[derive(Default)]
 pub(crate) struct Report {
     notes: String,
+    warnings: String,
     context: Vec<String>,
     faults: Vec<(&'static str, String)>,
     unavailable: Option<Unavailable>,
 }
 
 impl Report {
-    /// A line of standard error.
+    /// A line the agent reads, refused or not.
+    pub fn warn(&mut self, line: &str) {
+        self.warnings.push_str(line);
+        self.warnings.push('\n');
+    }
+
+    /// A line of standard error, read with a refusal alone.
     pub fn note(&mut self, line: &str) {
         self.notes.push_str(line);
         self.notes.push('\n');
@@ -131,6 +138,7 @@ impl Report {
             None => Answer::pass(),
         };
         answer.notes = self.notes;
+        answer.warnings = self.warnings;
         for text in self.context {
             answer = answer.context(text);
         }

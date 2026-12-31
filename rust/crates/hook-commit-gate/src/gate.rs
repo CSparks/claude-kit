@@ -69,10 +69,10 @@ pub struct Commit<'a> {
     cited: String,
     message_file: String,
     unreadable: String,
-    /// For the debug log alone: no agent reads them where the commit goes on.
+    /// What the agent reads with the commit, refused or not.
     pub notes: String,
-    /// What the agent reads with a commit that goes on.
-    told: Option<String>,
+    /// What it reads with one that goes on alone.
+    told:Option<String>,
     /// The index and nothing beside it, with no path named.
     is_bare: bool,
 }
@@ -335,16 +335,16 @@ impl Commit<'_> {
             message_file_problem(&self.turns, &self.message_file, &writer, &self.footer("commit-message-file"), &self.call.cwd)
         };
         if !message_problem.is_empty() {
-            return Answer::refuse(message_problem).note(&self.notes);
+            return Answer::refuse(message_problem).warn(&self.notes);
         }
         self.changed = match self.change_set() {
             Ok(changed) => changed,
-            Err(why) => return Answer::refuse(unanswered(&why)).note(&self.notes),
+            Err(why) => return Answer::refuse(unanswered(&why)).warn(&self.notes),
         };
         if self.changed.is_empty() {
             // A path git treats as unchanged is listed by nothing, so the marks are still asked.
             let held = adopted(self.repo.root).then(|| self.hand_writes()).flatten();
-            return held.map_or_else(Answer::pass, Answer::refuse).note(&self.notes);
+            return held.map_or_else(Answer::pass, Answer::refuse).warn(&self.notes);
         }
         if is_data_repo(self.repo.root, self.repo.env) {
             let spanned = data_projects_spanned(&self.changed);
@@ -362,11 +362,11 @@ impl Commit<'_> {
                     ]
                     .map(str::to_string),
                 );
-                return Answer::refuse(lines.join("\n")).note(&self.notes);
+                return Answer::refuse(lines.join("\n")).warn(&self.notes);
             }
         }
         if !adopted(self.repo.root) {
-            return Answer::pass().note(&self.notes);
+            return Answer::pass().warn(&self.notes);
         }
         let found = self.refusal();
         // What was found on a part answer may be wrong too.
@@ -378,7 +378,7 @@ impl Commit<'_> {
                 Answer { context: self.told.take(), ..Answer::pass() }
             }
         };
-        answer.note(&self.notes)
+        answer.warn(&self.notes)
     }
 }
 
@@ -418,16 +418,16 @@ pub fn judge(call: &Call) -> Answer {
     let commits = commits(command, shell, start, env);
     if commits.is_empty() {
         let whole = typed.iter().find(|add| [EVERYTHING, WHOLE_TREE].contains(&add.path.as_str()));
-        return whole.map_or_else(Answer::pass, |add| Answer::pass().note(adds_in(&git_root(&add.dir, env), &typed, env).1));
+        return whole.map_or_else(Answer::pass, |add| Answer::pass().warn(adds_in(&git_root(&add.dir, env), &typed, env).1));
     }
     let mut passed = Answer::pass();
     for commit in commits {
         let answer = judge_one(call, command, shell, &typed, commit);
         if answer.refusal.is_some() {
-            return Answer { notes: passed.notes + &answer.notes, ..answer };
+            return Answer { warnings: passed.warnings + &answer.warnings, ..answer };
         }
-        if !passed.notes.contains(&answer.notes) {
-            passed = passed.note(&answer.notes);
+        if !passed.warnings.contains(&answer.warnings) {
+            passed = passed.warn(&answer.warnings);
         }
         if let Some(told) = answer.context {
             passed = passed.context(told);
@@ -462,7 +462,7 @@ fn judge_one(call: &Call, command: &str, shell: &'static str, typed: &[Add], com
     record_submodule_activity(&turns, &root, session, env);
     claim_submodule_pin(&writer, &root, call.payload.text("agent_type"));
     if !adopted(&root) && !data {
-        return Answer::pass().note(warning);
+        return Answer::pass().warn(warning);
     }
     let said = message(&words, &dir, env);
     Commit {
