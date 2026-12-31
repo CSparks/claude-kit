@@ -152,7 +152,12 @@ fn text_of(tool: &str, words: &[&str], sub: &str, is_split: bool) -> String {
 
 /// `cargo` with `args`, which name the subcommand `sub` of cargo, empty for a project's alias: no program path and no secret.
 pub fn command_text(args: &[String], sub: &str) -> String {
-    text_of("cargo", &args.iter().map(String::as_str).collect::<Vec<_>>(), sub, false)
+    tool_text("cargo", args, sub)
+}
+
+/// `command_text` of a call of `tool`, cargo or a tool that starts it, which is its own subcommand.
+pub fn tool_text(tool: &str, args: &[String], sub: &str) -> String {
+    text_of(tool, &args.iter().map(String::as_str).collect::<Vec<_>>(), sub, false)
 }
 
 /// The command in the label of a hold, which a runner without this rule may have written. `cwd` is the folder the Node

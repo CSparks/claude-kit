@@ -8,7 +8,7 @@ use kit_broker::build_budget::{project_switch, read_budget_config};
 use kit_broker::slots::build_width::{target_dir_of, target_is_cold, width_for, Width};
 use kit_broker::slots::cargo_scope_dirs::{compiled_scope, Scope};
 use kit_broker::slots::cargo_targets::Targets;
-use kit_broker::slots::command_text::command_text;
+use kit_broker::slots::command_text::tool_text;
 use kit_broker::slots::queue_order::{text, CHECK, TEST};
 use kit_broker::slots::slot_write::ticket_name;
 use kit_broker::slots::to_compile::missing_dependencies;
@@ -18,8 +18,8 @@ use serde_json::{json, Map, Value};
 use crate::{edits_first, known_break, log, machine};
 use crate::align::align_sources;
 use crate::carry_out::Granted;
-use crate::command::{config_jobs, is_quiet, requested_jobs, without_jobs, Judged};
-use crate::entry::{hand_over, Kit, EXIT_NOT_STARTED, EXIT_QUEUED, EXIT_REFUSED};
+use crate::command::{config_jobs, is_quiet, requested_jobs, without_jobs, Judged, CARGO};
+use crate::entry::{Kit,EXIT_NOT_STARTED, EXIT_QUEUED, EXIT_REFUSED};
 use crate::job_pool::{JobPool, MAKEFLAGS_ENV};
 use crate::log::BuildLog;
 use crate::machine::{now_ms, Machine};
@@ -35,15 +35,19 @@ use crate::window_gate::{await_edits, edits_on_their_way, wait_for_admitted, QUI
 
 const DEFAULT_MAX_WAIT_S: i64 = 280;
 const CARGO_FAILED: i32 = 101;
-const WRITER_ENV: &str = "CLAUDE_KIT_BUILD_WRITER";
+pub const WRITER_ENV: &str = "CLAUDE_KIT_BUILD_WRITER";
 /// `off` lets every build compile alone, as in the Node runner.
 const MERGE_ENV: &str = "CLAUDE_KIT_BUILD_MERGE";
 
 #[derive(Clone, Copy)]
 pub struct Build<'a> {
     pub kit: &'a Kit,
-    /// The real cargo.
+    /// The name of the tool called, cargo or one that starts it.
+    pub tool: &'a str,
+    /// The real tool.
     pub real: &'a str,
+    /// The real cargo, asked about the workspace.
+    pub cargo: &'a str,
     pub args: &'a [String],
     pub judged: &'a Judged,
     pub cwd: &'a str,
@@ -156,21 +160,25 @@ pub fn run_gated(build: &Build) -> i32 {
         .or_else(|| number_in(env, "CARGO_BUILD_JOBS"))
         .or_else(|| config_jobs(cwd))
         .unwrap_or_else(|| thread::available_parallelism().map_or(1, |count| count.get() as i64));
-    let scope = compiled_scope(args, cwd, build.real, env);
-    let target_dir = target_dir_of(args, env, &scope.target_dir, cwd);
-    let storage = Storage::new(args, &target_dir, cwd, env, build.kit);
-    if storage.is_short() {
-        return hand_over(build.kit, args, &judged.named,cwd, env, "the drive is under its floor and old output has to be cleared first");
-    }
     for warning in unloaded_config_warnings(args, cwd, env) {
         eprintln!("{warning}");
     }
     let machine = match Machine::new(env, cwd) {
         Ok(machine) => machine,
-        Err(error) => return hand_over(build.kit, args, &judged.named,cwd, env, &format!("the slot folder cannot be used: {error}")),
+        Err(error) => {
+            eprintln!("{}", not_built(&format!("the folder of the build budget cannot be used: {error}")));
+            return EXIT_NOT_STARTED;
+        }
     };
+    let scope = compiled_scope(args, cwd, build.cargo, env);
+    let target_dir = target_dir_of(args, env, &scope.target_dir, cwd);
+    let storage = Storage::new(args, &target_dir, cwd, env, build.kit);
+    if let Some(no_room) = storage.make_room() {
+        eprintln!("{}", not_built(&no_room));
+        return EXIT_REFUSED;
+    }
     // What has to be compiled: the local crates and the dependencies with nothing built yet. Unread metadata stays 0.
-    let to_compile = if scope.crates == 0 { 0 } else { scope.crates + missing_dependencies(args, &judged.sub, &target_dir, cwd, build.real, env) };
+    let to_compile = if scope.crates == 0 { 0 } else { scope.crates + missing_dependencies(args, &judged.sub, &target_dir, cwd, build.cargo, env) };
     let wanted = if requested_jobs(args).is_some() { asked } else { width_for(asked, to_compile, target_is_cold(&target_dir), machine.width()) };
     if wanted < asked {
         eprintln!("[build-budget] cargo asked for {asked} cores; sized to {wanted} for {to_compile} crates in a warm target folder");
@@ -181,7 +189,7 @@ pub fn run_gated(build: &Build) -> i32 {
     if let Some(share) = &share {
         share.mark(&mut meta);
     }
-    let label = command_text(args, &judged.named);
+    let label = tool_text(build.tool, args, &judged.named);
     let max_wait_s = number_in(env, "CLAUDE_KIT_BUILD_MAX_WAIT_S").unwrap_or(DEFAULT_MAX_WAIT_S);
     let ticket = ticket_name(now_ms());
     let log = BuildLog::begin(build, &ticket, &meta, share.as_ref());
@@ -219,7 +227,7 @@ pub fn run_gated(build: &Build) -> i32 {
             return EXIT_QUEUED;
         };
         // A round's member compiled with it; any other may only be able to repeat a failure.
-        let known = outcome.round.is_none().then(|| known_break::standing(&scope.scope, &flags, &writer, now_ms(), machine.place())).flatten();
+        let known = (outcome.round.is_none() && judged.speaks_for_others()).then(|| known_break::standing(&scope.scope, &flags, &writer, now_ms(), machine.place())).flatten();
         let Some(known) = known else {
             if outcome.round.is_some() || compiles_past_edits || !edits_on_their_way(&scope.scope, machine.place()) {
                 break (outcome, slot, waiting_starts);
@@ -257,7 +265,7 @@ pub fn run_gated(build: &Build) -> i32 {
     let (cores, closed_ms) = (slot.granted, slot.taken_ms);
     let round = outcome.round.take();
     // A build may grow up to what it asked for; an explicit width, a run and a jobserver of the caller's stay as they are.
-    let grows = requested_jobs(args).is_none() && !judged.runs && env.get(MAKEFLAGS_ENV).is_none() && machine.width() == Width::Scope;
+    let grows = build.tool == CARGO && requested_jobs(args).is_none() && !judged.runs && env.get(MAKEFLAGS_ENV).is_none() && machine.width() == Width::Scope;
     let pool = grows.then(|| JobPool::new(cores, asked.min(machine.limits().budget))).flatten();
     let mut granted = Granted { build, machine: &machine, storage: &storage, target_dir: &target_dir, level, slot, round, seen: log::Seen::default(), scope: &scope.scope, writer: &writer, pool };
     let mut goes_on = true;
@@ -296,7 +304,7 @@ pub fn run_gated(build: &Build) -> i32 {
         Some(line) => !line.starts_with("error: test failed") && !line.starts_with("error: process didn't"),
         None => exit == CARGO_FAILED && !judged.tests && !judged.runs,
     };
-    if exit != 0 && compile_failed {
+    if exit != 0 && compile_failed && judged.speaks_for_others() {
         edits_first::note_failed_build(&scope.scope, closed_ms, machine.place());
     }
     // A member finds everything compiled, unless its sources changed after all.

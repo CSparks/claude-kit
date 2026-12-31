@@ -24,12 +24,12 @@ fn marks_root(dir: &str) -> bool {
 }
 
 /// The nearest folder at or above `path` that holds a lock file, a repository or a workspace, as its real path.
-fn source_root(path: &str) -> Option<String> {
+pub fn source_root(path: &str) -> Option<String> {
     let root = folders_above(path).into_iter().find(|dir| marks_root(dir))?;
     Some(jspath::realpath(&root).unwrap_or(root))
 }
 
-fn comparable(path: &str) -> String {
+pub fn comparable(path: &str) -> String {
     let slashed = path.replace('\\', "/").trim_end_matches('/').to_string();
     if cfg!(windows) { slashed.to_lowercase() } else { slashed }
 }

@@ -1,3 +1,5 @@
 #!/bin/sh
-# Build-budget shim (KIT-D135): puts cargo-nextest under the machine build budget.
-exec node "$(dirname "$0")/../../scripts/broker/build-run.mjs" cargo-nextest "$@"
+# Build-budget shim (KIT-D135): puts cargo-nextest under the machine build budget, by the runner beside it, else by Node.
+kit="$(dirname "$0")/../.."
+if [ -x "$kit/bin/kit-build.exe" ]; then exec "$kit/bin/kit-build.exe" --shim cargo-nextest "$@"; fi
+exec node "$kit/scripts/broker/build-run.mjs" cargo-nextest "$@"

@@ -27,6 +27,8 @@ pub struct Wish<'a> {
     pub dry_run: bool,
     /// Milliseconds after which nothing more is read or deleted; the ledger keeps what was read, so the next run carries on.
     pub limit_ms: f64,
+    /// Judges this drive alone.
+    pub drive: Option<&'a str>,
 }
 
 fn add(receipt: &mut Value, pass: Pass) {
@@ -73,7 +75,8 @@ pub fn sweep(scope: &Scope, wish: &Wish, machine: &Machine) -> Result<Value, Str
     let run = Run { machine, ledger: &ledger, survey: &survey, look: OnceCell::new(), now, deadline, idle_since: now - cfg.idle_days * MS_PER_DAY };
     let orders = Orders { cfg: &cfg, trigger: wish.trigger, idle: wish.idle, enforcing };
     let mut drives: Vec<(&str, Vec<usize>)> = Vec::new();
-    for (at, profile) in survey.profiles.iter().enumerate() {
+    let is_meant = |id: &str| wish.drive.is_none_or(|drive| drive == id);
+    for (at, profile) in survey.profiles.iter().enumerate().filter(|(_, profile)| is_meant(&profile.drive.id)) {
         match drives.iter_mut().find(|(id, _)| *id == profile.drive.id) {
             Some((_, profiles)) => profiles.push(at),
             None => drives.push((&profile.drive.id, vec![at])),

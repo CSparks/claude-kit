@@ -38,6 +38,30 @@ fn the_port_answers_as_the_hook_does() {
 }
 
 #[test]
+#[cfg(windows)]
+fn a_published_kit_names_its_own_program_which_passes() {
+    let dir = TempDir::new("test-exe-kit");
+    dir.write("kit/bin/kit-build.exe", "");
+    dir.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n");
+    dir.write("repo/build/CMakeCache.txt", "x\n");
+    dir.write("repo/build/tests/CMakeFiles/Foo.dir/x", "x\n");
+    dir.write("repo/build/CTestTestfile.cmake", "subdirs(\"tests\")\n");
+    dir.write("repo/build/tests/CTestTestfile.cmake", "add_test([=[Foo]=] \"Debug/Foo.exe\")\n");
+    dir.write("repo/build/tests/Debug/Foo.exe", "x");
+    dir.write("repo/.git/HEAD", "ref: refs/heads/main\n");
+    dir.write("repo/.git/objects/.keep", "");
+    dir.write("repo/.git/refs/.keep", "");
+    let ask = |command: &str| {
+        let payload = json!({ "hook_event_name": "PreToolUse", "session_id": "S1", "tool_name": "Bash", "tool_input": { "command": command } });
+        TestCall::new(payload).cwd(&dir.path("repo")).kit_root(&dir.path("kit")).run(CHECK).expect("runs")
+    };
+    let refused = format!("{:?}", ask("build/tests/Debug/Foo.exe name"));
+    let program = dir.path("kit/bin/kit-build.exe").replace('\\', "/");
+    assert!(refused.contains(&program) && refused.contains("run-copy") && !refused.contains("node "), "{refused}");
+    assert_eq!(ask(&format!("\"{program}\" run-copy \"build/tests/Debug/Foo.exe\" name")), Answer::pass());
+}
+
+#[test]
 fn an_ordinary_command_is_left_at_once() {
     let dir = TempDir::new("test-exe");
     for command in ["git status", "cargo test -p x", "ls -la src/", "echo done"] {

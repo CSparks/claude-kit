@@ -7,6 +7,7 @@ pub mod align;
 pub mod align_extract;
 pub mod carry_out;
 pub mod child;
+pub mod clean_guard;
 pub mod command;
 pub mod copy_runner;
 pub mod entry;

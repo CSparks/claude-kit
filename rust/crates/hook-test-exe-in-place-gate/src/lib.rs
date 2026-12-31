@@ -4,6 +4,8 @@
 //! A command that names no path and no `.exe` leaves before any file access.
 
 use hook_core::{Answer, Budget, Call, Check, Verdict};
+use kit_base::jspath::{self, Style};
+use kit_base::local_files::exists;
 use kit_base::paths::{adopted, git_root_of_file_checked};
 use kit_broker::slots::broker_dir::broker_dir;
 use kit_broker::slots::wait_limits::{HARNESS_FOREGROUND_S, MAX_FOREGROUND_WAIT_S};
@@ -16,15 +18,21 @@ pub const CHECK: &dyn Check = &TestExeInPlace;
 pub struct TestExeInPlace;
 
 const ID: &str = "test-exe-in-place";
+const BUILD_RUNNER: &str = if cfg!(windows) { "kit-build.exe" } else { "kit-build" };
 
 /// Every command that runs a program by path holds one of these.
 fn names_a_program(command: &str) -> bool {
     command.contains(['/', '\\']) || command.as_bytes().windows(4).any(|part| part.eq_ignore_ascii_case(b".exe"))
 }
 
+/// What runs a program from a copy: the build runner of a published kit, else the script of a checkout without programs.
+fn copy_runner(kit_root: &str) -> String {
+    let program = jspath::join(Style::native(), &[kit_root, "bin", BUILD_RUNNER]);
+    if exists(&program) { format!("\"{}\" run-copy", program.replace('\\', "/")) } else { format!("node \"{}/test-exe-copy.mjs\"", broker_dir(kit_root)) }
+}
+
 fn message(run: &Run, kit_root: &str, transcript: &str) -> String {
-    let runner = format!("\"{}/test-exe-copy.mjs\"", broker_dir(kit_root));
-    let mut words = vec!["node".to_string(), runner, format!("\"{}\"", run.exe.replace('\\', "/"))];
+    let mut words = vec![copy_runner(kit_root), format!("\"{}\"", run.exe.replace('\\', "/"))];
     words.extend(run.args.iter().cloned());
     let copy_run = words.join(" ");
     let quoted = copy_run.replace('"', "\\\"");

@@ -61,20 +61,67 @@ fn output_and_exit_code_equal_those_of_plain_cargo() {
 fn the_budget_file_picks_the_runner_at_every_build() {
     let at = Fixture::new("switch", 4);
     let game = at.game();
-    let events = |at: &Fixture| at.log().iter().map(|line| line["event"].as_str().unwrap().to_string()).filter(|event| event.contains('-')).collect::<Vec<_>>();
-    // A clean is the Node runner's: the program that was asked first says it handed the call over.
-    let call = ["clean", "--dry-run"];
+    // The Rust runner writes a line as a build starts and one as it ends.
+    let events = |at: &Fixture| at.log().iter().map(|line| line["event"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let call = ["check"];
     assert!(at.node(&game, &call).output().unwrap().status.success());
-    assert!(events(&at).is_empty(), "the default is Node");
+    assert!(events(&at).is_empty(), "the Node runner, asked itself, builds unless a project names the other");
     at.write("budget.json", &serde_json::json!({ "runner": { (at.root.to_string_lossy().to_uppercase()): "rust" } }).to_string());
     assert!(at.node(&game, &call).output().unwrap().status.success());
-    assert_eq!(events(&at), ["handed-over"]);
+    assert_eq!(events(&at), ["start", "end"]);
     let missing = at.node(&game, &call).env("CLAUDE_KIT_BUILD_PROGRAM", "D:/no-such/kit-build.exe").output().unwrap();
     assert!(missing.status.success());
-    assert_eq!(events(&at), ["handed-over", "fell-back"]);
+    assert_eq!(events(&at), ["start", "end", "fell-back"]);
     at.write("budget.json", r#"{ "runner": { "D:/elsewhere": "rust" } }"#);
     assert!(at.node(&game, &call).output().unwrap().status.success());
-    assert_eq!(events(&at).len(), 2, "another project's switch");
+    assert_eq!(events(&at).len(), 3, "another project's switch");
+}
+
+#[test]
+fn a_crate_compiled_with_a_flag_of_its_own_says_nothing_of_the_other_builds() {
+    let at = Fixture::new("rustc", 4);
+    let game = at.game();
+    let call = ["rustc", "--lib", "--profile", "check", "--", "--cfg", "wip_new"];
+    assert!(at.rust(&game, &call).output().unwrap().status.success());
+    at.write("game/src/lib.rs", &format!("{}\n#[cfg(wip_new)]\npub fn new() {{\n    missing()\n}}\n", support::GAME_LIB));
+    let plain = cargo(&at, &game, &call).output().unwrap();
+    let ours = at.rust(&game, &call).output().unwrap();
+    assert_eq!((ours.status.code(), said(&ours)), (plain.status.code(), said(&plain)));
+    assert!(said(&ours).contains("missing") && !ours.status.success());
+    assert!(at.names_in("slots/failed-builds").is_empty() && at.names_in("slots/known-breaks").is_empty());
+    let next = at.rust(&game, &["check", "--lib"]).output().unwrap();
+    assert!(next.status.success(), "{}", said(&next));
+    let commands: Vec<String> = at.log().iter().filter(|line| line["event"] == "end").map(|line| line["command"].as_str().unwrap().to_string()).collect();
+    assert_eq!(commands.len(), 3, "{commands:?}");
+    assert!(commands[0].starts_with("cargo rustc --lib"), "{commands:?}");
+    assert!(at.holds().is_empty() && at.tickets().is_empty());
+}
+
+#[test]
+fn a_tool_that_starts_cargo_holds_cores_for_what_it_compiles() {
+    let at = Fixture::new("nextest", 4);
+    let game = at.game();
+    if find_real("cargo-nextest", &at.env, &kit_root(), &game).is_none() {
+        println!("cargo-nextest is not installed here: nothing was run");
+        return;
+    }
+    let mut run = Command::new(env!("CARGO_BIN_EXE_kit-build"));
+    run.args(["--kit", &kit_root(), "--shim", "cargo-nextest", "nextest", "run", "--lib"]).current_dir(&game).env_clear().envs(at.env.iter());
+    let ran = run.output().unwrap();
+    assert!(ran.status.success() && said(&ran).contains("1 passed"), "{}", said(&ran));
+    let log = at.log();
+    assert!(log.iter().any(|line| line["event"] == "end" && line["command"].as_str().unwrap().starts_with("cargo-nextest nextest run")), "{log:?}");
+    assert!(at.holds().is_empty() && at.tickets().is_empty());
+}
+
+#[test]
+fn a_build_whose_slot_folder_cannot_be_used_does_not_run() {
+    let at = Fixture::new("no-slots", 4);
+    let game = at.game();
+    let file = at.write("a-file", "");
+    let ran = at.rust(&game, &["check"]).env("CLAUDE_KIT_BUILD_SLOT_DIR", &file).output().unwrap();
+    assert!(ran.status.code() == Some(126) && String::from_utf8_lossy(&ran.stderr).contains("NOT BUILT"), "{}", String::from_utf8_lossy(&ran.stderr));
+    assert!(!std::path::Path::new(&at.path("game/target")).exists());
 }
 
 #[test]

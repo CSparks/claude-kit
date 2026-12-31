@@ -7,7 +7,7 @@ use kit_base::jspath::{self, Style};
 use kit_base::{paths, Env};
 use kit_broker::slots::build_log::append;
 use kit_broker::slots::build_slot_store::SLOT_PREFIX;
-use kit_broker::slots::command_text::{command_text, cut, without_plain_secrets};
+use kit_broker::slots::command_text::{cut, tool_text, without_plain_secrets};
 use kit_broker::slots::iso_time::iso_string;
 use serde_json::{json, Map, Value};
 
@@ -30,16 +30,6 @@ fn write(env: &Env, record: Value) {
             eprintln!("[build-log] this build is not in the build log, and goes on: {error}");
         }
     }
-}
-
-/// A call given to the Node runner.
-pub fn handed_over(env: &Env, cwd: &str, command: &str, why: &str) {
-    let now = now_ms();
-    let record = json!({
-        "kind": "build", "event": "handed-over", "id": format!("{now}-{}", std::process::id()), "v": VERSION, "ts": iso_string(now),
-        "runner": "node", "project": jspath::basename(Style::native(), cwd), "cwd": cwd, "command": command, "why": why,
-    });
-    write(env, record);
 }
 
 /// What was seen of a build at work.
@@ -101,7 +91,7 @@ impl<'a> BuildLog<'a> {
         let tree = if top.is_empty() { build.cwd } else { top.as_str() };
         let of = json!({
             "kind": "build", "id": ticket, "v": VERSION, "runner": "rust", "project": jspath::basename(style, tree), "tree": tree, "cwd": build.cwd,
-            "target_dir": meta.get("targetDir"), "kit": jspath::basename(style, &build.kit.root), "command": command_text(build.args, &build.judged.named),
+            "target_dir": meta.get("targetDir"), "kit": jspath::basename(style, &build.kit.root), "command": tool_text(build.tool, build.args, &build.judged.named),
             "writer": meta.get("writer"), "by": started_by(env), "hold": format!("{SLOT_PREFIX}{ticket}"),
         });
         let mut log = BuildLog { env, of: of.as_object().cloned().unwrap_or_default() };

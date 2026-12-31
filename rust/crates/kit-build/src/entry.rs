@@ -1,10 +1,11 @@
-//! `kit-build [--kit <root>] [--node <program>] cargo <args...>`: carries out one cargo call and answers with its exit code.
+//! `kit-build [--kit <root>] [--node <program>] <tool> <args...>`: carries out one call of cargo, cargo-nextest or cargo-ndk and
+//! answers with its exit code.
 //!
-//! A call that compiles nothing, or one made by a build that already holds cores, runs untouched. A compiling call this
-//! program does not carry out goes to the Node runner, with the reason in the build log. With `--shim` in front, as the cargo
-//! shim calls it, a compiling call of a project whose builds the budget file does not give this program goes there too.
+//! A call that compiles nothing, or one made by a build that already holds cores, runs untouched, a clean only of a folder
+//! nobody else uses. With `--shim` in front, as the build shims call it, a build goes to the Node runner where the variable or
+//! the budget file names that one, or the system is not Windows.
 //!
-//! `kit-build log [<project>] [--since 2h] [--failed]` reads that log back; `builds --log` hands over to it.
+//! `kit-build log [<project>] [--since 2h] [--failed]` reads the build log back; `builds --log` hands over to it.
 
 use std::path::Path;
 
@@ -13,13 +14,13 @@ use kit_base::Env;
 use kit_broker::build_budget::{budget_config_path, project_switch};
 use kit_broker::builds::build_run::find_real;
 use kit_broker::builds::shim_path;
-use kit_broker::slots::command_text::command_text;
 use kit_store::command::Call;
 
 use crate::child::{exit_code, start, Output};
-use crate::command::{judge, Judged};
+use crate::clean_guard::clean_refusal;
+use crate::command::{judge, Judged, CARGO, TOOLS};
 use crate::machine::now_ms;
-use crate::{job_pool, log, log_reader};
+use crate::{job_pool, log_reader};
 use crate::run::{run_gated, Build};
 use crate::waiting::not_built;
 
@@ -32,8 +33,10 @@ pub const HELD_ENV: &str = "CLAUDE_KIT_BUILD_HELD";
 pub const RUN_COPY: &str = "run-copy";
 /// The word that has this program sweep the build folders, where no service does it.
 pub const SWEEP: &str = "sweep";
-/// `node` keeps a call with the Node runner, whatever the budget file says.
+/// `node` gives a call to the Node runner, whatever the budget file says.
 pub const RUNNER_ENV: &str = "CLAUDE_KIT_BUILD_RUNNER";
+const NODE: &str = "node";
+const CLEAN: &str = "clean";
 const DEPTH_ENV: &str = "CLAUDE_KIT_SHIM_DEPTH";
 const MAX_DEPTH: i64 = 6;
 const NODE_RUNNER: &str = "scripts/broker/build-run.mjs";
@@ -74,36 +77,41 @@ fn run_untouched(real: &str, args: &[String], env: &Env) -> i32 {
     child.wait().map_or(EXIT_NOT_STARTED, exit_code)
 }
 
-/// Gives the call to the Node runner and logs why; `sub` is the subcommand of cargo it names.
-pub fn hand_over(kit: &Kit, args: &[String], sub: &str, cwd: &str, env: &Env, why: &str) -> i32 {
-    log::handed_over(env, cwd, &command_text(args, sub), why);
-    let mut env = env.clone();
-    env.set(RUNNER_ENV, "node");
-    run_in_node(kit, args, &env, why)
-}
-
-fn run_in_node(kit: &Kit, args: &[String], env: &Env, why: &str) -> i32 {
+/// Gives the call to the Node runner.
+fn run_in_node(kit: &Kit, tool: &str, args: &[String], env: &Env, why: &str) -> i32 {
     if kit.root.is_empty() || kit.node.is_empty() {
         eprintln!("{}", not_built(&format!("{why}, and that runner or node was not found")));
         return EXIT_NOT_STARTED;
     }
-    let call = [[runner_of(&kit.root), "cargo".to_string()].as_slice(), args].concat();
-    let Some(mut child) = start(&kit.node, &call, env, None, Output::Inherit) else { return EXIT_NOT_STARTED };
+    let mut env = env.clone();
+    env.set(RUNNER_ENV, NODE);
+    let call = [[runner_of(&kit.root), tool.to_string()].as_slice(), args].concat();
+    let Some(mut child) = start(&kit.node, &call, &env, None, Output::Inherit) else { return EXIT_NOT_STARTED };
     child.wait().map_or(EXIT_NOT_STARTED, exit_code)
 }
 
-/// Whether builds in `cwd` are this program's: the variable says so, else the budget file for the project.
-fn is_chosen(cwd: &str, env: &Env) -> bool {
+/// Why the Node runner carries out a build the shim was asked for, `None` when this program does.
+fn of_node(cwd: &str, env: &Env) -> Option<&'static str> {
+    if !cfg!(windows) {
+        return Some("the Rust runner runs on Windows alone");
+    }
     let named = env.non_empty(RUNNER_ENV).map(str::to_string);
-    named.or_else(|| project_switch(&budget_config_path(env), "runner", cwd)).as_deref() == Some("rust")
+    let named = named.or_else(|| project_switch(&budget_config_path(env), "runner", cwd));
+    (named.as_deref() == Some(NODE)).then_some("this project's builds go to the kit's other build runner")
 }
 
-/// Why the Node runner carries this call out.
-fn not_ours(judged: &Judged) -> Option<String> {
-    if !cfg!(windows) {
-        return Some("the Rust runner runs on Windows alone".to_string());
+fn carry_out(kit: &Kit, tool: &str, real: &str, args: &[String], judged: &Judged, cwd: &str, env: &Env) -> i32 {
+    if judged.sub == CLEAN {
+        if let Some(refused) = clean_refusal(args, cwd, real, env) {
+            eprintln!("{refused}");
+            return EXIT_REFUSED;
+        }
     }
-    (!judged.is_carried_out() && (judged.compiles || judged.sub == "clean")).then(|| format!("the Rust runner does not carry out cargo {} yet", judged.sub))
+    if !judged.compiles || env.non_empty(HELD_ENV).is_some() {
+        return run_untouched(real, args, env);
+    }
+    let cargo = if tool == CARGO { real.to_string() } else { find_real(CARGO, env, &kit.root, cwd).unwrap_or_else(|| CARGO.to_string()) };
+    run_gated(&Build { kit, tool, real, cargo: &cargo, args, judged, cwd, env })
 }
 
 fn sweep_here(call: Call) -> i32 {
@@ -140,35 +148,27 @@ pub fn main(mut args: Vec<String>) -> i32 {
     if args.first().is_some_and(|word| word == SWEEP) {
         return sweep_here(Call::new(args.split_off(1), cwd, env, kit.root, now_ms()));
     }
-    if kit.node.is_empty() {
-        kit.node = shim_path::find_real("node", &env, None, &cwd).unwrap_or_default();
-    }
-    if args.first().map(String::as_str) != Some("cargo") {
+    let Some((tool, args)) = args.split_first().filter(|(tool, _)| TOOLS.contains(&tool.as_str())) else {
         eprintln!("usage: kit-build [--kit <root>] [--node <program>] cargo <args...>, or kit-build log [<project>] [--since 2h] [--failed]");
         return EXIT_REFUSED;
-    }
-    let args = &args[1..];
+    };
     if depth(&env) >= MAX_DEPTH {
-        let why = format!("cargo: the build shim has started itself {MAX_DEPTH} times in a row; stopped. A shim folder is ahead of the real cargo on PATH and no real one was found past it (KIT-T1830)");
+        let why = format!("{tool}: the build shim has started itself {MAX_DEPTH} times in a row; stopped. A shim folder is ahead of the real {tool} on PATH and no real one was found past it (KIT-T1830)");
         eprintln!("{}", not_built(&why));
         return EXIT_NOT_STARTED;
     }
-    let Some(real) = find_real("cargo", &env, &kit.root, &cwd) else {
-        eprintln!("{}", not_built("cargo: not found on PATH"));
+    let Some(real) = find_real(tool, &env, &kit.root, &cwd) else {
+        eprintln!("{}", not_built(&format!("{tool}: not found on PATH")));
         return EXIT_NOT_FOUND;
     };
-    let judged = judge(args, &cwd);
-    if env.non_empty(HELD_ENV).is_some() && judged.sub != "clean" {
-        return run_untouched(&real, args, &env);
+    let judged = judge(tool, args, &cwd);
+    // What a build that holds cores starts runs untouched, whichever runner took them.
+    let is_free = judged.sub == CLEAN || (judged.compiles && env.non_empty(HELD_ENV).is_none());
+    if let Some(why) = of_node(&cwd, &env).filter(|_| by_shim && is_free) {
+        if kit.node.is_empty() {
+            kit.node = shim_path::find_real(NODE, &env, None, &cwd).unwrap_or_default();
+        }
+        return run_in_node(&kit, tool, args, &env, why);
     }
-    if by_shim && (judged.compiles || judged.sub == "clean") && !is_chosen(&cwd, &env) {
-        return run_in_node(&kit, args, &env, "this project's builds go to the kit's other build runner");
-    }
-    if let Some(why) = not_ours(&judged) {
-        return hand_over(&kit, args, &judged.named,&cwd, &env, &why);
-    }
-    if !judged.compiles {
-        return run_untouched(&real, args, &env);
-    }
-    run_gated(&Build { kit: &kit, real: &real, args, judged: &judged, cwd: &cwd, env: &env })
+    carry_out(&kit, tool, &real, args, &judged, &cwd, &env)
 }

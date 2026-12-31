@@ -270,7 +270,7 @@ impl Granted<'_> {
             self.pass();
         }
         // Noted while the sources are still closed, so the files marked are those that failed.
-        if self.seen.passed.is_none() && matches!(&end, End::Exited(status) if !status.success()) {
+        if judged.speaks_for_others() && self.seen.passed.is_none() && matches!(&end, End::Exited(status) if !status.success()) {
             let at = self.machine.place();
             let (flags, now) = (known_break::flags_of(args, at), now_ms());
             known_break::note(self.scope, &flags, self.writer, &self.seen.errors, self.seen.compile_start.unwrap_or(now), now, at);

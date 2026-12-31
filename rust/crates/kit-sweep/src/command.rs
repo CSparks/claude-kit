@@ -33,6 +33,8 @@ pub const USAGE: &str = "[root...] [--dry-run] [--walk] [--json], --nightly, --c
 const LOG: &str = "build-sweep.log";
 /// One minute under the five a routine run may take: the folder in hand is finished after it.
 const TIME_LIMIT_MS: f64 = 240_000.0;
+/// How long a build waits for room.
+const BEFORE_BUILD_MS: f64 = 60_000.0;
 
 /// What a line asks for beside a sweep.
 #[derive(Clone, Copy)]
@@ -123,6 +125,24 @@ pub fn run(call: &Call) -> Option<Answer> {
     Some(done.unwrap_or_else(|why| failed(&why)))
 }
 
+/// The receipt of a run over `roots`, logged when it took something or looked for unused folders.
+fn swept(call: &Call, roots: Vec<String>, wish: &Wish) -> Result<Value, String> {
+    let holds = read_holds(&holds_path(&call.env)).map_err(|why| format!("build-sweep: nothing is swept while the hold list cannot be read ({why})"))?;
+    let scope = Scope { roots, spared: Spared::new(&excluded_roots(&call.env), holds, &call.cwd) };
+    let receipt = sweep(&scope, wish, &Machine { env: &call.env, cwd: &call.cwd })?;
+    if !wish.dry_run && receipt["busy"] != true && (wish.idle || receipt["removed"] != 0) {
+        log(call, &receipt);
+    }
+    Ok(receipt)
+}
+
+/// Clears the least recently used output of `drive` here and now, for a build that waits for the room. An error means that
+/// nothing more could be cleared.
+pub fn clear_drive(call: &Call, drive: &str) -> Result<(), String> {
+    let wish = Wish { trigger: "before-build", idle: false, walk: false, dry_run: false, limit_ms: BEFORE_BUILD_MS, drive: Some(drive) };
+    swept(call, scan_roots(&call.env, &call.cwd), &wish).map(|_| ())
+}
+
 fn run_sweep(call: &Call, line: Line) -> Result<Answer, String> {
     if line.built.as_ref().is_some_and(|target| !record_build(call, target)) {
         return Ok(Answer::default());
@@ -140,13 +160,8 @@ fn run_sweep(call: &Call, line: Line) -> Result<Answer, String> {
     if trigger != "manual" {
         step_back();
     }
-    let wish = Wish { trigger, idle, walk, dry_run: line.dry_run, limit_ms: TIME_LIMIT_MS };
-    let holds = read_holds(&holds_path(&call.env)).map_err(|why| format!("build-sweep: nothing is swept while the hold list cannot be read ({why})"))?;
-    let scope = Scope { roots, spared: Spared::new(&excluded_roots(&call.env), holds, &call.cwd) };
-    let receipt = sweep(&scope, &wish, &Machine { env: &call.env, cwd: &call.cwd })?;
-    if !line.dry_run && receipt["busy"] != true && (idle || receipt["removed"] != 0) {
-        log(call, &receipt);
-    }
+    let wish = Wish { trigger, idle, walk, dry_run: line.dry_run, limit_ms: TIME_LIMIT_MS, drive: None };
+    let receipt = swept(call, roots, &wish)?;
     Ok(match (line.json, is_unattended(&call.args)) {
         (true, _) => said(&[jstext::to_json(&receipt)]),
         (false, true) => Answer::default(),

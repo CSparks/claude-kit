@@ -1,6 +1,6 @@
-//! A build never fills a drive (scripts/build-sweep/shim-gate.mjs). A build that starts under its drive's floor is the other
-//! runner's, which clears old output first. This one watches the drive while it builds and has the output measured after it.
-//! A fault in here is said once and stops no build.
+//! A build never fills a drive (scripts/build-sweep/shim-gate.mjs). Under the drive's floor old output is cleared first, and a
+//! build that still has no room is not started; one that runs is watched, and its output is measured after it. A fault in here
+//! is said once and stops no build.
 
 use std::cell::Cell;
 use std::path::Path;
@@ -10,11 +10,14 @@ use kit_base::excluded_trees::{excluded_root, excluded_roots};
 use kit_base::jspath::{self, Style};
 use kit_base::Env;
 use kit_broker::builds::drives::{drive_of, Drive};
+use kit_broker::builds::ledger::all_measures;
 use kit_broker::builds::receipt::gb;
+use kit_broker::builds::status::{drive_status, output_line};
 use kit_broker::builds::storage_config::{limits_for, read_storage_config, storage_config_path};
 use kit_service_link::command::{ask, Served, SWEEP};
 use kit_store::command::Call;
 use kit_store::registry::{read_registry, registry_path};
+use kit_sweep::command::clear_drive;
 use serde_json::json;
 
 use crate::entry::Kit;
@@ -45,6 +48,12 @@ struct Room {
     start_free: f64,
     stop_at: f64,
     enforce: bool,
+}
+
+impl Room {
+    fn short(&self) -> String {
+        format!("drive {} has {} GB free, under its floor of {} GB", self.drive.id, gb(self.drive.free), gb(self.floor))
+    }
 }
 
 pub struct Storage<'a> {
@@ -88,20 +97,48 @@ impl<'a> Storage<'a> {
         Some(Room { drive, floor: limits.floor, start_free: limits.start_free, stop_at: limits.stop_at, enforce: cfg.enforce })
     }
 
-    /// The drive with its limits when it is under its floor.
-    fn short(&self) -> Option<Room> {
-        self.room().filter(|room| room.drive.free < room.floor)
+    /// What the drive holds beside its free space.
+    fn holding(&self, drive: &str) -> String {
+        let cfg = read_storage_config(&storage_config_path(self.env));
+        let told = drive_status(&all_measures(self.env), &cfg, self.cwd).into_iter().find(|status| status.drive.id == drive).map(|status| {
+            let rest = (status.drive.total - status.drive.free - status.output).max(0.0);
+            format!("build output there: {}; everything else: {} GB", output_line(&status), gb(rest))
+        });
+        told.unwrap_or_else(|| "no build output is measured on it".to_string())
     }
 
-    pub fn is_short(&self) -> bool {
-        self.short().is_some()
+    /// Clears the least recently used output of a drive under its floor. The reason not to start when that was not enough.
+    /// Between the floor and the level a clearing starts at, one starts beside the build, which does not wait for it.
+    pub fn make_room(&self) -> Option<String> {
+        let room = self.room().filter(|room| room.drive.free < room.start_free)?;
+        if room.drive.free >= room.floor {
+            if room.enforce {
+                self.cleared_ms.set(Some(now_ms()));
+                self.sweep(&["--check"]);
+            }
+            return None;
+        }
+        if !room.enforce {
+            eprintln!("[build-storage] warning: {}. {}", room.short(), self.holding(&room.drive.id));
+            return None;
+        }
+        eprintln!("[build-storage] {}; clearing the least recently used build output first", room.short());
+        if let Err(why) = clear_drive(&self.call(&[]), &room.drive.id) {
+            eprintln!("[build-storage] the storage check failed, the build goes on: {why}");
+            return None;
+        }
+        let now = self.room().filter(|room| room.drive.free < room.floor)?;
+        Some(format!("not started: {} after clearing old build output. {}", now.short(), self.holding(&now.drive.id)))
+    }
+
+    fn call(&self, args: &[&str]) -> Call {
+        let words = args.iter().map(|arg| arg.to_string()).collect();
+        Call::new(words, self.cwd.to_string(), self.env.clone(), self.kit.root.clone(), now_ms())
     }
 
     /// Asks the service, which answers at once and sweeps by itself; without one this program sweeps as one of its own.
     fn sweep(&self, args: &[&str]) {
-        let words = args.iter().map(|arg| arg.to_string()).collect();
-        let call = Call::new(words, self.cwd.to_string(), self.env.clone(), self.kit.root.clone(), now_ms());
-        if matches!(ask(SWEEP, &call), Served::Answered(_)) {
+        if matches!(ask(SWEEP, &self.call(args)), Served::Answered(_)) {
             return;
         }
         let Some(program) = &self.program else { return };

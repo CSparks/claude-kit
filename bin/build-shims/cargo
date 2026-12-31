@@ -1,6 +1,10 @@
 #!/bin/sh
 # Build-budget shim (KIT-D135): puts cargo under the machine build budget. The pre-tool hook puts this directory ahead of cargo on PATH.
-# A published copy holds the build runner, which starts Node only for a build it does not carry out itself (KIT-T2574).
+# The runner is kit-build, beside this folder in a published copy; a checkout takes the published one. Without either Node runs the build.
 kit="$(dirname "$0")/../.."
-if [ -z "$CLAUDE_KIT_BUILD_PROGRAM" ] && [ -x "$kit/bin/kit-build.exe" ]; then exec "$kit/bin/kit-build.exe" --shim cargo "$@"; fi
+if [ -z "$CLAUDE_KIT_BUILD_PROGRAM" ]; then
+  for program in "$kit/bin/kit-build.exe" "$HOME/.claude/claude-kit-runtime/current/bin/kit-build.exe"; do
+    if [ -x "$program" ]; then exec "$program" --shim cargo "$@"; fi
+  done
+fi
 exec node "$kit/scripts/broker/build-run.mjs" cargo "$@"

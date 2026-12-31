@@ -14,8 +14,13 @@ const INFO_ONLY: [&str; 6] = ["--version", "-V", "--help", "-h", "help", "versio
 const SHORT_NAMES: [(&str, &str); 5] = [("b", "build"), ("c", "check"), ("t", "test"), ("r", "run"), ("d", "doc")];
 const COMPILING: [&str; 14] = ["test", "build", "check", "clippy", "bench", "nextest", "run", "ndk", "doc", "install", "fix", "rustc", "rustdoc", "miri"];
 const TESTING: [&str; 3] = ["test", "bench", "run"];
-/// What this program carries out itself; the rest of the compiling commands is the other runner's.
-const CARRIED_OUT: [&str; 4] = ["build", "check", "run", "test"];
+/// What compiles the sources as every other build does. A lint that denies, a flag given to `rustc` or a fault in a doc comment
+/// fails the others and no build.
+const PLAIN: [&str; 4] = ["build", "check", "run", "test"];
+/// The tools that start cargo themselves, each its own subcommand; they compile whatever they are asked.
+const NEXTEST: &str = "cargo-nextest";
+pub const CARGO: &str = "cargo";
+pub const TOOLS: [&str; 3] = [CARGO, NEXTEST, "cargo-ndk"];
 const MAX_ALIAS_DEPTH: usize = 5;
 
 static ATTACHED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(--jobs=|--build-jobs=|--test-threads=|-j)([0-9]+)$").expect("fixed pattern"));
@@ -38,8 +43,9 @@ pub struct Judged {
 }
 
 impl Judged {
-    pub fn is_carried_out(&self) -> bool {
-        CARRIED_OUT.contains(&self.sub.as_str())
+    /// Whether another build of the same sources would fail as this one does.
+    pub fn speaks_for_others(&self) -> bool {
+        PLAIN.contains(&self.sub.as_str())
     }
 }
 
@@ -81,10 +87,13 @@ fn expanded(sub: &str, cwd: &str) -> String {
     name
 }
 
-/// What `cargo <args>` does in `cwd`.
-pub fn judge(args: &[String], cwd: &str) -> Judged {
+/// What `<tool> <args>` does in `cwd`.
+pub fn judge(tool: &str, args: &[String], cwd: &str) -> Judged {
     if args.iter().any(|arg| INFO_ONLY.contains(&arg.as_str())) {
         return Judged::default();
+    }
+    if tool != CARGO {
+        return Judged { sub: tool.to_string(), named: tool.to_string(), compiles: true, runs: false, tests: tool == NEXTEST };
     }
     let sub = expanded(subcommand(args), cwd);
     let is = |list: &[&str]| list.contains(&sub.as_str());
@@ -197,11 +206,22 @@ mod tests {
 
     #[test]
     fn a_command_is_judged_by_what_it_ends_up_running() {
-        let judged = |line: &str| judge(&words(line), "D:/no-such-folder");
+        let judged = |line: &str| judge(CARGO, &words(line), "D:/no-such-folder");
         assert_eq!(judged("test -p x"), Judged { sub: "test".into(), named: "test".into(), compiles: true, runs: false, tests: true });
         assert!(judged("r").runs && judged("+nightly check").compiles && !judged("check").tests);
         assert!(!judged("fmt").compiles && !judged("--version").compiles && !judged("build --help").compiles);
-        assert!(judged("--color always b").is_carried_out() && !judged("clippy").is_carried_out() && judged("clippy").compiles);
+        assert!(judged("--color always b").speaks_for_others());
+        for line in ["clippy", "rustc --lib -- --cfg wip", "doc", "nextest run"] {
+            assert!(judged(line).compiles && !judged(line).speaks_for_others(), "{line}");
+        }
+        assert!(!judged("clean").compiles);
+    }
+
+    #[test]
+    fn a_tool_that_starts_cargo_compiles_whatever_it_is_asked() {
+        let judged = |tool: &str, line: &str| judge(tool, &words(line), "D:/no-such-folder");
+        assert_eq!(judged(NEXTEST, "nextest run"), Judged { sub: NEXTEST.into(), named: NEXTEST.into(), compiles: true, runs: false, tests: true });
+        assert!(judged("cargo-ndk", "ndk -t arm64-v8a build").compiles && !judged("cargo-ndk", "ndk build").tests && !judged("cargo-ndk", "--version").compiles);
     }
 
     #[test]
