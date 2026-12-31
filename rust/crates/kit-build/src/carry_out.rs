@@ -77,7 +77,7 @@ enum End {
 pub struct Granted<'a> {
     pub build: &'a Build<'a>,
     pub machine: &'a Machine<'a>,
-    pub storage: &'a Storage<'a>,
+    pub storage: &'a [Storage<'a>],
     pub target_dir: &'a str,
     pub level: Level,
     pub slot: Slot,
@@ -186,7 +186,7 @@ impl Granted<'_> {
                     tidy(&machine.dir, &seen.holds, &seen.tickets, seen.now_ms);
                 }
             }
-            if let Some(why) = self.storage.poll(now_ms()).filter(|_| !stopped && !self.slot.is_released()) {
+            if let Some(why) = self.storage.iter().find_map(|storage| storage.poll(now_ms())).filter(|_| !stopped && !self.slot.is_released()) {
                 eprintln!("{}", not_built(&why));
                 stopped = true;
                 self.seen.drive_full = true;
@@ -279,7 +279,7 @@ impl Granted<'_> {
             round.end();
         }
         self.slot.release();
-        self.storage.after_build();
+        self.storage.iter().for_each(Storage::after_build);
         match end {
             End::Exited(status) => exit_code(status),
             End::Stopped => child.wait().map_or(EXIT_NOT_STARTED, exit_code),

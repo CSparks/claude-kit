@@ -134,8 +134,10 @@ impl Clean<'_> {
                 continue;
             }
             // A hold with no target folder on record is matched by its working folder alone.
-            let built = text(&hold, "targetDir");
-            let is_deleted = !built.is_empty() && folders.iter().any(|folder| self.within(built, folder) || self.within(folder, built));
+            let is_deleted = ["targetDir", "buildDir"].iter().any(|key| {
+                let built = text(&hold, key);
+                !built.is_empty() && folders.iter().any(|folder| self.within(built, folder) || self.within(folder, built))
+            });
             if !is_callers(text(&hold, "writer")) && (is_deleted || trees.iter().any(|tree| self.within(text(&hold, "cwd"), tree))) {
                 names.push(format!("{}, running pid {} \"{}\"", writer_name(text(&hold, "writer")), hold["pid"], text(&hold, "label")));
             }

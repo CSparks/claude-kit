@@ -12,6 +12,13 @@ use crate::jobs::JOB_MEM_GIB;
 pub const RUNNING: &str = "running";
 pub const COMPILING: &str = "compiling";
 
+#[test]
+fn a_shared_intermediate_directory_holds_both_builds() {
+    let a = serde_json::json!({"targetDir":"a", "buildDir":"shared"});
+    let b = serde_json::json!({"targetDir":"b", "buildDir":"shared"});
+    assert!(lock_holder(&a, &[b], Width::Scope).is_some());
+}
+
 fn slash(path: &str) -> String {
     path.replace('\\', "/").trim_end_matches('/').to_lowercase()
 }
@@ -21,18 +28,23 @@ pub fn same_folder(a: &str, b: &str) -> bool {
     !a.is_empty() && !b.is_empty() && slash(a) == slash(b)
 }
 
+fn overlaps(a: &Value, b: &Value) -> bool {
+    let keys = ["targetDir", "buildDir"];
+    keys.iter().any(|x| keys.iter().any(|y| same_folder(text(a, x), text(b, y))))
+}
+
 /// The hold whose folder lock `ticket` waits for.
 pub fn lock_holder<'a>(ticket: &Value, holds: &'a [Value], width: Width) -> Option<&'a Value> {
     if width == Width::Full {
         return None;
     }
-    holds.iter().find(|h| text(h, "phase") != RUNNING && same_folder(text(h, "targetDir"), text(ticket, "targetDir")))
+    holds.iter().find(|h| text(h, "phase") != RUNNING && overlaps(h, ticket))
 }
 
 /// Whether an earlier ticket of `queue` waits for the same folder.
 pub fn behind_same_folder(queue: &[&Value], ticket: &Value, width: Width) -> bool {
     let Some(at) = queue.iter().position(|t| text(t, "name") == text(ticket, "name")) else { return false };
-    width != Width::Full && queue[..at].iter().any(|t| same_folder(text(t, "targetDir"), text(ticket, "targetDir")))
+    width != Width::Full && queue[..at].iter().any(|t| overlaps(t, ticket))
 }
 
 /// The words of the readout for one waiting build. `parked` is whether it waits for another writer's edit.

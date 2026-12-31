@@ -112,7 +112,7 @@ pub fn in_use(folder: &Folder, look: &Look) -> Option<String> {
     let Some(holds) = &look.holds else { return Some("the build budget could not be read".to_string()) };
     let named = |hold: &Value, key: &str| hold[key].as_str().filter(|text| !text.is_empty()).map(str::to_string);
     let holds_it = |hold: &&Value| match named(hold, "targetDir") {
-        Some(target) => folder.paths.iter().any(|dir| within(&target, dir)),
+        Some(target) => std::iter::once(target).chain(named(hold, "buildDir")).any(|path| folder.paths.iter().any(|dir| within(&path, dir))),
         None => named(hold, "cwd").is_some_and(|cwd| within(&cwd, &folder.repo)),
     };
     if let Some(hold) = holds.iter().find(holds_it) {
@@ -149,6 +149,8 @@ mod tests {
     #[test]
     fn a_program_or_a_hold_marks_its_own_folder_and_no_other() {
         let of = |processes: Vec<Process>, holds: Vec<Value>| Look { processes: Some(processes), holds: Some(holds) };
+        let split = of(vec![], vec![json!({"targetDir": "other", "buildDir": "/Users/me/dev/app/target", "pid": 9})]);
+        assert!(in_use(&folder("app"), &split).is_some());
         let compiles = of(vec![Process::new(12, "RUSTC.EXE", "", r"rustc --crate-name x --out-dir \Users\me\dev\app\target\debug\deps")], Vec::new());
         assert_eq!(in_use(&folder("app"), &compiles).as_deref(), Some("RUSTC is running against it (pid 12)"));
         assert_eq!((in_use(&folder("ap"), &compiles), in_use(&folder("other"), &compiles)), (None, None));

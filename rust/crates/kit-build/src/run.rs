@@ -123,6 +123,9 @@ fn meta_of(build: &Build, scope: &Scope, target_dir: &str) -> Map<String, Value>
     meta.insert("scopeReason".into(), scope.reason.clone().into());
     meta.insert("writer".into(), build.env.get(WRITER_ENV).unwrap_or("").into());
     meta.insert("targetDir".into(), target_dir.into());
+    if !scope.build_dir.is_empty() && scope.build_dir != target_dir {
+        meta.insert("buildDir".into(), scope.build_dir.clone().into());
+    }
     meta.insert("crates".into(), scope.crates.into());
     if let Some(kind) = if build.judged.sub == CHECK { Some(CHECK) } else { build.judged.tests.then_some(TEST) } {
         meta.insert("kind".into(), kind.into());
@@ -146,16 +149,25 @@ fn note_round(line: &mut Value, round: Option<&Round>) {
 /// Waits for cores and runs the command under them.
 pub fn run_gated(build: &Build) -> i32 {
     let Build { args, cwd, env, judged, .. } = *build;
-    if let Some(refused) = foreign_target(&target_dir_of(args, env, "", cwd), args, cwd) {
-        eprintln!("{refused}\n{}", not_built("the target folder was refused (above)"));
-        return EXIT_REFUSED;
+    let scope = compiled_scope(args, cwd, build.cargo, env);
+    let target_dir = target_dir_of(args, env, &scope.target_dir, cwd);
+    let split = !scope.build_dir.is_empty() && scope.build_dir != target_dir;
+    let outputs = std::iter::once(target_dir.as_str()).chain(split.then_some(scope.build_dir.as_str()));
+    for dir in outputs.clone() {
+        if let Some(refused) = foreign_target(dir, args, cwd) {
+            eprintln!("{refused}\n{}", not_built("the target folder was refused (above)"));
+            return EXIT_REFUSED;
+        }
     }
     // Others queue for the workspace's own target folder, so no `-j` keeps a build narrow there.
     let wider = without_jobs(args);
-    if wider != args && target_dir_of(args, env, "", cwd).is_empty() {
+    let build = if wider != args && !kit_broker::slots::cargo_metadata_read::private_target(args, env, !scope.target_dir.is_empty()) {
         eprintln!("[build-budget] -j set aside: other builds queue for this target folder, so this one takes the free cores; a --target-dir of its own keeps -j");
-        return run_gated(&Build { args: &wider, ..*build });
-    }
+        &Build { args: &wider, ..*build }
+    } else {
+        build
+    };
+    let args = build.args;
     let asked = requested_jobs(args)
         .or_else(|| number_in(env, "CARGO_BUILD_JOBS"))
         .or_else(|| config_jobs(cwd))
@@ -170,22 +182,21 @@ pub fn run_gated(build: &Build) -> i32 {
             return EXIT_NOT_STARTED;
         }
     };
-    let scope = compiled_scope(args, cwd, build.cargo, env);
-    let target_dir = target_dir_of(args, env, &scope.target_dir, cwd);
-    let storage = Storage::new(args, &target_dir, cwd, env, build.kit);
-    if let Some(no_room) = storage.make_room() {
+    let storage: Vec<_> = outputs.map(|dir| Storage::new(args, dir, cwd, env, build.kit)).collect();
+    if let Some(no_room) = storage.iter().find_map(Storage::make_room) {
         eprintln!("{}", not_built(&no_room));
         return EXIT_REFUSED;
     }
     // What has to be compiled: the local crates and the dependencies with nothing built yet. Unread metadata stays 0.
-    let to_compile = if scope.crates == 0 { 0 } else { scope.crates + missing_dependencies(args, &judged.sub, &target_dir, cwd, build.cargo, env) };
-    let wanted = if requested_jobs(args).is_some() { asked } else { width_for(asked, to_compile, target_is_cold(&target_dir), machine.width()) };
+    let objects = if split { &scope.build_dir } else { &target_dir };
+    let to_compile = if scope.crates == 0 { 0 } else { scope.crates + missing_dependencies(args, &judged.sub, objects, cwd, build.cargo, env) };
+    let wanted = if requested_jobs(args).is_some() { asked } else { width_for(asked, to_compile, target_is_cold(objects), machine.width()) };
     if wanted < asked {
         eprintln!("[build-budget] cargo asked for {asked} cores; sized to {wanted} for {to_compile} crates in a warm target folder");
     }
     let mut meta = meta_of(build, &scope, &target_dir);
     // A quiet cargo does not say when it has read the sources.
-    let share = Share::of(args, &judged.sub, cwd, &target_dir, env).filter(|_| shares(env, &machine) && !is_quiet(args, cwd, env));
+    let share = Share::of(args, &judged.sub, cwd, &target_dir, env).filter(|_| !split && shares(env, &machine) && !is_quiet(args, cwd, env));
     if let Some(share) = &share {
         share.mark(&mut meta);
     }

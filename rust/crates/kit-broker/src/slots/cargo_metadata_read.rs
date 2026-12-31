@@ -70,10 +70,39 @@ fn host_triple(cwd: &str, env: &Env) -> String {
     HOST_LINE.captures(&String::from_utf8_lossy(&ran.stdout)).map_or_else(String::new, |c| c[1].to_string())
 }
 
-fn run(cargo: &str, cwd: &str, extra: &[&str], env: &Env) -> Result<Value, String> {
+fn configs(args: &[String]) -> Vec<&str> {
+    let mut own = args.iter().take_while(|arg| *arg != "--");
+    let mut values = Vec::new();
+    while let Some(arg) = own.next() {
+        if arg == "--config" {
+            values.extend(own.next().map(String::as_str));
+        } else if let Some(value) = arg.strip_prefix("--config=") {
+            values.push(value);
+        }
+    }
+    values
+}
+
+/// Workspace defaults are shared. A per-invocation target keeps an explicit job limit.
+pub fn private_target(args: &[String], env: &Env, metadata_ok: bool) -> bool {
+    !flag_value(args, &["--target-dir"]).is_empty() || env.non_empty("CARGO_TARGET_DIR").is_some()
+        || (metadata_ok && (env.non_empty("CARGO_BUILD_TARGET_DIR").is_some()
+            || configs(args).iter().any(|s| s.split_once('=').is_some_and(|(key, _)| key.trim() == "build.target-dir"))))
+}
+
+fn run(cargo: &str, cwd: &str, original: &[String], extra: &[&str], env: &Env) -> Result<Value, String> {
     let mut args = vec!["metadata", "--offline", "--format-version", "1"];
+    for config in configs(original) {
+        args.extend(["--config", config]);
+    }
+    // Metadata has no --target-dir. Cargo honors the equivalent environment setting.
+    let target = flag_value(original, &["--target-dir"]);
+    let mut env = env.clone();
+    if !target.is_empty() {
+        env.set("CARGO_TARGET_DIR", target);
+    }
     args.extend_from_slice(extra);
-    let ran = run_program(&Program { program: cargo, args: &args, cwd, env, stdin: None, limit_ms: Some(METADATA_TIMEOUT_MS) });
+    let ran = run_program(&Program { program: cargo, args: &args, cwd, env: &env, stdin: None, limit_ms: Some(METADATA_TIMEOUT_MS) });
     if !ran.succeeded() {
         let stderr = String::from_utf8_lossy(&ran.stderr).into_owned();
         let said = if stderr.is_empty() { spawn_error(cargo, &ran).unwrap_or_else(|| "no output".to_string()) } else { stderr };
@@ -87,7 +116,9 @@ fn run(cargo: &str, cwd: &str, extra: &[&str], env: &Env) -> Result<Value, Strin
 /// and an agent's stop asks for every build the agent ran.
 pub fn read_metadata(args: &[String], cwd: &str, cargo: &str, env: &Env) -> Arc<Result<Value, String>> {
     let at = workspace_args(args, cwd);
-    let key = [cargo, cwd, &at.cwd, &at.manifest, flag_value(args, &["--target"])].join("\n");
+    let key = serde_json::json!([cargo, cwd, at.cwd, at.manifest, flag_value(args, &["--target"]),
+        flag_value(args, &["--target-dir"]), configs(args), env.get("CARGO_TARGET_DIR"),
+        env.get("CARGO_BUILD_TARGET_DIR"), env.get("CARGO_BUILD_BUILD_DIR")]).to_string();
     env.once("cargo-metadata", &key, |env| Arc::new(read_document(args, cwd, cargo, env)))
 }
 
@@ -106,14 +137,50 @@ pub fn read_platform_metadata(args: &[String], cwd: &str, cargo: &str, env: &Env
     }
     let mut extra: Vec<&str> = if at.manifest.is_empty() { Vec::new() } else { vec!["--manifest-path", &at.manifest] };
     extra.extend_from_slice(&["--filter-platform", &triple]);
-    run(cargo, &at.cwd, &extra, env).ok()
+    run(cargo, &at.cwd, args, &extra, env).ok()
 }
 
 /// Read for every platform first, then filtered to the command's `--target` or the host triple.
 fn read_document(args: &[String], cwd: &str, cargo: &str, env: &Env) -> Result<Value, String> {
     let at = workspace_args(args, cwd);
     let manifest: Vec<&str> = if at.manifest.is_empty() { Vec::new() } else { vec!["--manifest-path", &at.manifest] };
-    let first = run(cargo, &at.cwd, &manifest, env);
+    let first = run(cargo, &at.cwd, args, &manifest, env);
     let Err(reason) = first else { return first };
     read_platform_metadata(args, cwd, cargo, env).ok_or_else(|| format!("cargo metadata failed in {}: {reason}", at.cwd))
+}
+
+#[test]
+fn output_overrides_follow_cargo_and_do_not_share_cache_entries() {
+    use std::fs;
+    let root = std::env::temp_dir().join(format!("kit-output-{}", std::process::id()));
+    fs::create_dir_all(root.join(".cargo")).unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("src/lib.rs"), "").unwrap();
+    fs::write(root.join("Cargo.toml"), "[package]\nname='fixture'\nversion='0.1.0'\nedition='2021'\n[workspace]\n").unwrap();
+    fs::write(root.join(".cargo/config.toml"), "[build]\ntarget-dir='shared'\n").unwrap();
+    let mut base = Env::from_process();
+    for key in ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"] {
+        base.remove(key);
+    }
+    let cwd = root.to_str().unwrap();
+    let read = |env: &Env, args: &[&str], target: &str, build: &str| {
+        let words = args.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let doc = read_metadata(&words, cwd, "cargo", env);
+        let doc = doc.as_ref().as_ref().unwrap();
+        assert_eq!(private_target(&words, env, true), target != "shared");
+        assert_eq!(doc["target_directory"], root.join(target).to_str().unwrap());
+        assert_eq!(doc["build_directory"], root.join(build).to_str().unwrap());
+    };
+    let event = base.for_event();
+    read(&event, &["check"], "shared", "shared");
+    read(&event, &["check", "--config", "build.target-dir='private'", "--config=build.build-dir='objects'"], "private", "objects");
+    read(&event, &["run", "--", "--config", "build.target-dir='ignored'"], "shared", "shared");
+    for key in ["CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR"] {
+        let mut env = base.for_event();
+        env.set(key, "custom");
+        read(&env, &["build"], "custom", "custom");
+    }
+    read(&event, &["build", "--target-dir", "explicit"], "explicit", "explicit");
+    assert!(!private_target(&["--config=build.target-dir='private'".into()], &base, false));
+    fs::remove_dir_all(root).unwrap();
 }
