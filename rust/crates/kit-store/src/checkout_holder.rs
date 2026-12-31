@@ -15,6 +15,8 @@ use sha1::{Digest, Sha1};
 
 use crate::folder_names::names_in;
 
+mod given_back;
+
 pub const HOLDER_WINDOW_MS: i64 = 15 * 60 * 1000;
 const PRUNE_AFTER_MS: i64 = 24 * 60 * 60 * 1000;
 const HASH_CHARS: usize = 16;
@@ -404,7 +406,7 @@ impl Holders {
         for dir in &names_in(&self.claims_root()).folders {
             let dir = join(&[&self.claims_root(), dir]);
             for name in names_in(&dir).others.iter().filter(|name| name.ends_with(&own_claim)) {
-                let _ = drop_own(&join(&[&dir, name]));
+                let _ = self.end_claims(&join(&[&dir, name]), agent);
             }
         }
     }
@@ -414,13 +416,21 @@ impl Holders {
         if agent.is_empty() {
             return;
         }
-        for dir in trees.iter().flat_map(|tree| [self.tree_dir(tree), self.claim_tree_dir(tree)]) {
+        for tree in trees {
             // A folder that is not there holds nothing.
-            let _ = each_file(&dir, |file| match read_entry(file) {
+            let _ = each_file(&self.tree_dir(tree), |file| match read_entry(file) {
                 Some(e) if text(&e, "agent") == agent => remove(file),
                 _ => Ok(()),
             });
+            let _ = each_file(&self.claim_tree_dir(tree), |file| self.end_claims(file, agent));
         }
+    }
+
+    /// Removes a claim record of an agent that ended; the agent may be resumed, so what it held is kept for it.
+    fn end_claims(&self, file: &str, agent: &str) -> std::io::Result<()> {
+        let Some(entry) = read_entry(file).filter(|entry| text(entry, "agent") == agent) else { return Ok(()) };
+        self.keep_given_back(&entry);
+        remove(file)
     }
 
     /// Every hold and claim of the agent named by `id`: the full id, or a prefix of at least eight characters.
@@ -478,6 +488,7 @@ impl Holders {
         entry.insert("claims".into(), Value::Object(kept));
         // A claim record never breaks the tool call that carried it.
         let _ = self.write_entry(&file, entry);
+        self.forget_given_back(claim.tree, claim.rel, |agent| agent != claim.agent);
     }
 
     /// Drops one writer's claim on `rel`; its other claims stand. A writer is its agent id, or its session when it is a main
@@ -487,6 +498,7 @@ impl Holders {
         let own_records = self.entry_paths(&self.claim_tree_dir(tree), false).unwrap_or_default().into_iter().filter(|file| read_entry(file).is_some_and(|entry| is_own(&entry)));
         let own_records: Vec<String> = own_records.collect();
         let mut dropped = false;
+        self.forget_given_back(tree, rel, |who| who == agent);
         let _turn = self.claim_turn();
         for file in own_records {
             // Read again: the writer may have claimed a file since.

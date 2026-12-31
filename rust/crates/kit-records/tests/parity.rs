@@ -111,7 +111,8 @@ impl Side {
             let mut entries: Vec<_> = fs::read_dir(folder).expect("a folder").flatten().map(|entry| entry.path()).collect();
             entries.sort();
             for path in entries {
-                if path.file_name().is_some_and(|name| name == ".git") {
+                // What a released agent had claimed is kept by the Rust side alone.
+                if path.file_name().is_some_and(|name| name == ".git" || name == "holders.given-back") {
                     continue;
                 }
                 if path.is_dir() {

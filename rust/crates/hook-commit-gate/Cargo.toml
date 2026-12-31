@@ -19,6 +19,7 @@ regex.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+hook-agent-roster = { path = "../hook-agent-roster" }
 hook-hand-write-detect = { path = "../hook-hand-write-detect" }
 hook-parity = { path = "../hook-parity" }
 hook-shell-writes = { path = "../hook-shell-writes" }

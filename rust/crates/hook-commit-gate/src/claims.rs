@@ -14,6 +14,7 @@ use kit_base::{jstext, Env};
 use kit_store::agent_claims::{claim_conflicts, describe_writer, same_writer};
 use kit_store::checkout_holder::{Claim, Entry, Holders};
 use kit_store::frameworks::turn_writes::session_writes;
+use kit_store::session_overlap::committed_since;
 use kit_store::turn_state::TurnStore;
 use serde_json::Value;
 
@@ -88,7 +89,7 @@ pub fn unclaimed(writer: &Writer, turns: &TurnStore, paths: &[String]) -> std::i
     if writer.holders.never_written() {
         return Ok(Vec::new());
     }
-    let Writer { holders, tree, session, agent, now_ms, .. } = writer;
+    let Writer { holders, tree, session, agent, now_ms, env } = writer;
     let live = holders.live_claimants(tree, *now_ms, true)?;
     let (mine, others): (Vec<Entry>, Vec<Entry>) = live.into_iter().partition(|c| same_writer(c, session, agent));
     if others.is_empty() {
@@ -100,9 +101,13 @@ pub fn unclaimed(writer: &Writer, turns: &TurnStore, paths: &[String]) -> std::i
     } else {
         session_writes(turns, tree, session)
     };
+    // The end of an agent releases its claims; one that was resumed still knows its uncommitted work.
+    let given_back = holders.given_back(tree, agent, *now_ms);
+    let is_resumed_work = |rel: &str| given_back.get(rel).is_some_and(|head| !committed_since(tree, rel, head.as_str().unwrap_or(""), env));
     Ok(paths
         .iter()
         .filter(|rel| !rel.starts_with(STORE_DIR) && !ledger.contains(rel) && !mine.iter().any(|c| claims_path(c, rel)))
+        .filter(|rel| !is_resumed_work(rel) || others.iter().any(|c| claims_path(c, rel)))
         .map(|rel| Held { rel: rel.clone(), claimants: others.iter().filter(|c| claims_path(c, rel)).cloned().collect(), pointer: false })
         .collect())
 }

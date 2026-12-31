@@ -510,6 +510,7 @@ dependencies = [
 name = "hook-commit-gate"
 version = "0.1.0"
 dependencies = [
+ "hook-agent-roster",
  "hook-core",
  "hook-dispatch-rules",
  "hook-file-rules",
