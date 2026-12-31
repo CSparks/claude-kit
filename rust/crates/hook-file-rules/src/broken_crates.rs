@@ -5,6 +5,7 @@
 
 mod attribute;
 mod foreign;
+mod gone;
 mod messages;
 
 use std::fs;
@@ -160,7 +161,8 @@ impl Markers {
         let _ = fs::remove_file(self.file_of(crate_dir));
     }
 
-    /// The live markers, oldest first. A marker no check refreshed in two hours, or whose crate is gone, is removed.
+    /// The live markers, oldest first. A marker no check refreshed in two hours, or whose crate or failing target is gone, is
+    /// removed.
     pub fn read(&self, now_ms: i64) -> Vec<Marker> {
         let Ok(entries) = fs::read_dir(&self.dir) else { return Vec::new() };
         let mut names: Vec<String> = entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
@@ -169,7 +171,7 @@ impl Markers {
         for name in names.iter().filter(|n| n.ends_with(".json")) {
             let path = join(Style::native(), &[&self.dir, name]);
             let marker = Self::read_marker(&path).filter(|m| {
-                date_parse(&m.checked_at).is_some_and(|at| now_ms - at < EXPIRES_MS) && Path::new(&m.crate_dir).exists()
+                date_parse(&m.checked_at).is_some_and(|at| now_ms - at < EXPIRES_MS) && Path::new(&m.crate_dir).exists() && !gone::went_with_its_file(m)
             });
             match marker {
                 Some(marker) => live.push(marker),
