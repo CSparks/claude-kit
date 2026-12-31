@@ -97,6 +97,20 @@ fn a_stop_is_refused_once_though_no_transcript_shows_it() {
     assert_eq!(hand_back(&dir, "SubagentStop", true), "");
 }
 
+/// A stop leaves the edit of an agent unanswered, and the message is what resumes it (KIT-T2537).
+#[test]
+fn a_message_to_an_agent_that_was_ended_goes_out() {
+    let dir = session();
+    let ended = |ago_ms: i64| {
+        let notice = "<task-notification>\n<task-id>a1</task-id>\n<status>killed</status>\n</task-notification>";
+        json!({ "type": "queue-operation", "operation": "enqueue", "timestamp": iso_string(TEST_NOW_MS - ago_ms), "content": notice })
+    };
+    dir.write("session.jsonl", &format!("{}\n", ended(5 * SECOND)));
+    assert!(send(&dir, json!("Go on.")).contains("KEPT"), "it was resumed since and edits again");
+    dir.write("session.jsonl", &format!("{}\n", ended(SECOND / 2)));
+    assert_eq!(send(&dir, json!("Go on.")), "");
+}
+
 #[test]
 fn a_message_that_is_no_text_is_sent_again_by_hand() {
     let sent = send(&session(), json!({ "type": "shutdown_request" }));

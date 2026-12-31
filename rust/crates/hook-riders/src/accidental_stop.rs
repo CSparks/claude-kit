@@ -16,8 +16,8 @@ use kit_store::subagent_transcript::{is_id, tail_text};
 use kit_store::tickets::js_text::date_parse;
 use serde_json::{json, Value};
 
-/// The longest a message lay behind the slip that came with it was 1.5 s, before its hooks ran.
-const TOGETHER_MS: i64 = 3_000;
+/// A message came at most 1.5 s after the slip it belongs to, and its hooks ran as late as 3.1 s after it.
+const TOGETHER_MS: i64 = 5_000;
 /// The rows of one stop are written within milliseconds of each other.
 const ONE_STOP_MS: i64 = 2_000;
 const TAIL_BYTES: u64 = 1024 * 1024;

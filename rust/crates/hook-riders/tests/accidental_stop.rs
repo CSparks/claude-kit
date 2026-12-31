@@ -61,8 +61,15 @@ fn a_message_a_second_after_the_stop_names_every_agent_once() {
     assert_eq!(told(&temp, 2 * SECOND, "And this."), "", "one stop is told once");
 }
 
+/// On a loaded machine the hooks of the message run seconds after it.
+#[test]
+fn hooks_that_run_late_still_tell_it() {
+    assert!(told(&two_ended(), 3 * SECOND + 100, "And this.").contains("a1"));
+}
+
 #[test]
 fn a_message_a_minute_after_the_stop_leaves_it_standing() {
+    assert_eq!(told(&two_ended(), 6 * SECOND, "Now do this instead."), "");
     assert_eq!(told(&two_ended(), 60 * SECOND, "Now do this instead."), "");
 }
 

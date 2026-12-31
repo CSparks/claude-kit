@@ -92,6 +92,8 @@ fn an_ask_a_shell_runs_is_counted_however_it_is_written() {
         "watch -n 9 'cd x; builds --result run-1-a'",
         "powershell -Command \"cd x; builds --result run-1-a\"",
         "cmd /c \"cd x & builds --result run-1-a\"",
+        "cat > target/a.sh <<'EOF'\nbuilds --result run-1-a\nEOF\nbash target/a.sh",
+        "ask='cd x; builds --result run-1-a'; eval $ask",
         "if true; then builds --result run-1-a; fi",
         "timeout 100 builds --result run-1-a",
     ]

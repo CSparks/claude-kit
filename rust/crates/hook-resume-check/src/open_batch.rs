@@ -16,6 +16,8 @@ use serde_json::Value;
 use crate::kept;
 
 const TAIL_BYTES: u64 = 512 * 1024;
+/// What the main session writes in the time an edit counts as out.
+const SESSION_TAIL_BYTES: u64 = 4 * 1024 * 1024;
 /// An edit unanswered for longer is a dead or hung agent's, not a batch a message could cut.
 const OPEN_FOR_MS: i64 = 10 * 60 * 1000;
 
@@ -66,13 +68,31 @@ fn open_edits(call: &Call, agent: &str) -> Vec<String> {
     out.into_values().map(|(_, name)| name).collect()
 }
 
+/// Whether the session was told that `agent` ended, after the last call it made. A killed agent can leave an edit or its
+/// mark behind, and the message is what brings it back.
+fn has_ended(call: &Call, agent: &str) -> bool {
+    let path = call.payload.text("transcript_path");
+    let Some(session) = path.strip_suffix(".jsonl") else { return false };
+    let at = |row: &Value| row["timestamp"].as_str().and_then(date_parse).unwrap_or(0);
+    let newest = |file: &str, most: u64, holds: &str, is_it: &dyn Fn(&Value) -> bool| {
+        let tail = tail_text(file, most).unwrap_or_default();
+        let rows = tail.lines().rev().filter(|line| line.contains(holds)).filter_map(|line| serde_json::from_str::<Value>(line).ok());
+        rows.filter(|row| is_it(row)).map(|row| at(&row)).next()
+    };
+    let id = format!("<task-id>{agent}</task-id>");
+    let is_notice = |row: &Value| row["type"] == "queue-operation" && row["operation"] == "enqueue" && row["content"].as_str().is_some_and(|text| text.contains(&id) && text.contains("<status>"));
+    let is_call = |row: &Value| row["message"]["content"].as_array().is_some_and(|blocks| blocks.iter().any(|block| block["type"] == "tool_use"));
+    let Some(ended) = newest(path, SESSION_TAIL_BYTES, &id, &is_notice) else { return false };
+    newest(&format!("{session}/subagents/agent-{agent}.jsonl"), TAIL_BYTES, "tool_use", &is_call).is_none_or(|last| last <= ended)
+}
+
 /// Why the message `text` to `agent` waits, when it would cut a batch. It is kept for the agent then; one that is no text or
 /// cannot be stored has to be sent again.
 pub(crate) fn held_back(call: &Call, agent: &str, text: &str) -> Option<String> {
     let mut files = open_edits(call, agent);
     let unseen: Vec<String> = landing(call, agent).into_iter().filter(|name| !files.contains(name)).collect();
     files.extend(unseen);
-    if files.is_empty() {
+    if files.is_empty() || has_ended(call, agent) {
         return None;
     }
     let why = format!("{agent} has {} edit(s) sent and not yet in ({}). A message now drops the ones still waiting and can leave the crate half changed.", files.len(), files.join(", "));

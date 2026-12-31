@@ -19,11 +19,13 @@ const RUNNING: &str = "running";
 
 static RESULT_ASK: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?:^|[\s;&|(])builds(?:\.cmd|\.mjs)?\s+--result\s+(run-[0-9A-Za-z_-]+)"));
 
-/// Quoted text run by a program that the shared reading does not follow: at the end of a pipe or a here-string, or as the
-/// argument of `watch` or `cmd`.
+/// Quoted text run by a program that the shared reading does not follow: at the end of a pipe or a here-string, as the
+/// argument of `watch` or `cmd`, or out of a file or a variable.
 static INTO_A_SHELL: LazyLock<Regex> = LazyLock::new(|| {
     pattern(concat!(
         r"(?i)<<<|(?:^|[\n;&|(])\s*(?:[\w./-]+\s+)*?(?:watch|cmd(?:\.exe)?)\s",
+        // A script written in the same call, and a variable that holds the text.
+        r#"|(?:^|[\n;&|(])\s*(?:(?:bash|sh|source|\.)\s+[^-<\s]|(?:export\s+)?\w+=["'])"#,
         r"|\|&?\s*(?:[\w.-]+\s+)*?(?:\S*/)?(?:bash|sh|zsh|dash|pwsh|powershell|iex|invoke-expression|xargs|cmd)(?:\.exe)?(?:$|[\s;&|)])"
     ))
 });
