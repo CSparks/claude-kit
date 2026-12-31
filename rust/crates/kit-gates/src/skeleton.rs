@@ -19,6 +19,7 @@ use hook_dispatch_rules::dispatch_tests::TESTS_CHECK;
 use hook_dispatch_rules::dispatch_tree_project::TREE_PROJECT_CHECK;
 use hook_dispatch_rules::dispatch_ui::UI_CHECK;
 use hook_dispatch_rules::dispatch_worker::WORKER_CHECK;
+use hook_dispatch_rules::dispatch_worldgen::MACHINES_FORM;
 use hook_dispatch_rules::gate_protocol::SHARED_TREE_CHECK;
 use kit_store::dispatch::dispatch_context::HANDOFF_CHECK;
 use kit_store::dispatch::dispatch_job::JOB_CHECK;
@@ -44,7 +45,7 @@ fn cleared_by(check: &str) -> Option<String> {
         BRIEF_CHECK => format!("{}  {}", tokens::MAINTAINER_WORDS.form, tokens::REUSES.form),
         PRIOR_WORK_CHECK => tokens::PRIOR_WORK_CHECKED.form.to_string(),
         RULINGS_CHECK => tokens::RULINGS_CHECKED.form.to_string(),
-        FRAMEWORK_CHECK => tokens::FRAMEWORK_CHECKED.form.to_string(),
+        FRAMEWORK_CHECK => format!("{}  with {MACHINES_FORM}", tokens::FRAMEWORK_CHECKED.form),
         FIXED_LOOK_CHECK => "name each decision the message lists, what look it fixes, and that the agent keeps it".to_string(),
         HANDOFF_CHECK => format!("resume the flagged agent once with [write-handoff] first  or {}", tokens::HANDOFF_WAIVED.form),
         _ => return None,

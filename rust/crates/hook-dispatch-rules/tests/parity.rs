@@ -3,6 +3,7 @@
 mod common;
 
 use common::{kit_root, node, strings, CORPUS};
+use hook_dispatch_rules::dispatch_worldgen::MACHINES_WANT;
 use hook_dispatch_rules::gate_protocol::{gate_digest, gate_names, gate_text, Protocol};
 use hook_dispatch_rules::question_clause_grounding::{clause_misses, closest_decisions, numbered_clauses, CLAUSE_BAR};
 use hook_dispatch_rules::store_docs::StoreDoc;
@@ -106,8 +107,9 @@ fn the_rules_answer_as_the_javascript_does() {
     let root = kit_root();
     let protocol = Protocol { env: &env, kit_root: &root, clock: Clock::fixed(0, 0) };
     for name in gate_names() {
-        // The JavaScript still starts the program in the build folder (KIT-T2661).
-        let mine = gate_text(&protocol, name, None).expect("a readable table").expect("a known gate").replace("start its copy `target/run/", "start `target/debug/");
+        // The JavaScript still starts the program in the build folder (KIT-T2661) and asks for no machines (KIT-T2686).
+        let mine = gate_text(&protocol, name, None).expect("a readable table").expect("a known gate");
+        let mine = mine.replace("start its copy `target/run/", "start `target/debug/").replace(&format!("; {MACHINES_WANT}"), "");
         let theirs = js["gates"][name].as_str().expect("the gate text");
         let (mine, theirs) = (dateless(&mine), dateless(theirs));
         if mine != theirs {

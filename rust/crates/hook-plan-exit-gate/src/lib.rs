@@ -2,6 +2,7 @@
 
 use hook_core::{Answer, Call, Check, Verdict};
 use hook_dispatch_rules::dispatch_framework::{framework_first_block, FRAMEWORK_CHECK};
+use hook_dispatch_rules::dispatch_worldgen::{machines_block, plan_headline, Work};
 use kit_base::jstext;
 use kit_store::exclusions::exclude_footer;
 use serde_json::Value;
@@ -29,7 +30,8 @@ impl Check for PlanExitGate {
             return Ok(Answer::pass());
         }
         let footer = exclude_footer(FRAMEWORK_CHECK, &call.transcript());
-        let Some(block) = framework_first_block(&root, "plan", plan, &footer, &[], &call.kit_root) else { return Ok(Answer::pass()) };
+        let machines = || machines_block(&root, &call.kit_root, &Work { subject: "plan", headline: plan_headline(plan), text: plan }, &footer);
+        let Some(block) = framework_first_block(&root, "plan", plan, &footer, &[], &call.kit_root).or_else(machines) else { return Ok(Answer::pass()) };
         Ok(Answer::refuse(format!("{block}\n\nEvery requirement and tag form of a plan exit, before you resend: q gates plan\n")))
     }
 }

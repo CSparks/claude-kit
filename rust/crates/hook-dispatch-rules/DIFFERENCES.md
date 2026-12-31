@@ -1,5 +1,11 @@
 # Deliberate differences from the JavaScript
 
+## New world generation steps name their machines (KIT-T2686)
+
+`dispatch_worldgen` is part of the `framework-checked` check: a plan or build brief that adds steps to world generation
+names the `rg-machines` machines it adds and what each reads, or why the work is no machine. The JavaScript passes a
+brief that names a crate. Tests: tests/worldgen_machines.rs.
+
 ## Items come from the database (KIT-D221)
 
 `store_docs` and `ticket_types` ask the work-item database which decisions and tickets there are; the JavaScript lists

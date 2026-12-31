@@ -31,6 +31,7 @@ pub mod dispatch_tests;
 pub mod dispatch_tree_project;
 pub mod dispatch_ui;
 pub mod dispatch_worker;
+pub mod dispatch_worldgen;
 pub mod gate_protocol;
 pub mod live_roster;
 pub mod model_lineup;
