@@ -2,10 +2,12 @@
 //! reads it: cargo compiles a dependency's library without `cfg(test)`.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use kit_base::file_memo::FileMemo;
 use kit_base::jspath::{self, Style};
+use kit_base::Env;
 use regex::Regex;
 
 use super::cargo_targets::package_dir;
@@ -56,8 +58,20 @@ fn proved(path: &str) -> Option<bool> {
     Some(!compiled.iter().any(names_it))
 }
 
+static WALKS: AtomicUsize = AtomicUsize::new(0);
+
+/// How often this process has followed a crate's `mod` lines for an answer: what a timing only hints at.
+pub fn walks() -> usize {
+    WALKS.load(Ordering::Relaxed)
+}
+
 /// True only when it is certain: each `mod` line that leads to `path` stands under `#[cfg(test)]` itself or in a file that
-/// only such a line leads to. Any doubt is false.
-pub fn is_only_in_tests(path: &str) -> bool {
-    is_rust(path) && proved(path).unwrap_or(false)
+/// only such a line leads to. Any doubt is false. It looks for every file the crate's `mod` lines may name, so one
+/// judgement, which asks for each build and each look, has one answer: that of `path` at `now_ms`.
+pub fn is_only_in_tests(path: &str, now_ms: i64, env: &Env) -> bool {
+    is_rust(path)
+        && env.once("only_in_tests", &format!("{now_ms} {path}"), |_| {
+            WALKS.fetch_add(1, Ordering::Relaxed);
+            proved(path).unwrap_or(false)
+        })
 }

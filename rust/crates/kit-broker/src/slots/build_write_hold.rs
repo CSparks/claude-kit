@@ -73,7 +73,7 @@ pub(super) fn is_unreadable(hold: &Value) -> bool {
     hold.get(UNREADABLE).and_then(Value::as_bool) == Some(true)
 }
 
-fn compiles(hold: &Value, path: &str) -> bool {
+fn compiles(hold: &Value, path: &str, at: HoldContext) -> bool {
     if is_unreadable(hold) {
         return true;
     }
@@ -82,18 +82,18 @@ fn compiles(hold: &Value, path: &str) -> bool {
     }
     let Some(scope) = hold.get("scope").and_then(Value::as_array) else { return false };
     let scope: Vec<&str> = scope.iter().filter_map(Value::as_str).collect();
-    in_scope(path, &scope) && !test_file_unread(path, hold.get("targets")) && !is_test_of_dependency(path, hold)
+    in_scope(path, &scope) && !test_file_unread(path, hold.get("targets")) && !is_test_of_dependency(path, hold, at)
 }
 
 /// Whether the build of `hold` has the crate of `path` as a dependency alone, and `path` is of that crate's own tests.
-fn is_test_of_dependency(path: &str, hold: &Value) -> bool {
-    package_dir(path).is_some_and(|package| is_of_dependency(path, &package, hold.get("scopeVia"))) && is_only_in_tests(path)
+fn is_test_of_dependency(path: &str, hold: &Value, at: HoldContext) -> bool {
+    package_dir(path).is_some_and(|package| is_of_dependency(path, &package, hold.get("scopeVia"))) && is_only_in_tests(path, at.now_ms, at.env)
 }
 
 /// Of `holds`, one that lets an edit of `file` in though its build compiles the crate: the file is of the crate's tests.
 pub fn hold_beside_tests<'a>(file: &str, holds: &'a [Value], at: HoldContext) -> Option<&'a Value> {
     let path = at.resolved(file);
-    holds.iter().find(|hold| !is_unreadable(hold) && is_test_of_dependency(&path, hold))
+    holds.iter().find(|hold| !is_unreadable(hold) && is_test_of_dependency(&path, hold, at))
 }
 
 /// Every live hold whose build is compiling `file`, whoever started it. `holds` stands in for the slot folder's.
@@ -106,7 +106,7 @@ pub fn compiling_holds(file: &str, holds: Option<&[Value]>, at: HoldContext) -> 
         Some(holds) => holds.to_vec(),
         None => live_holds(&slot_dir(at.env), at.now_ms)?,
     };
-    live.retain(|h| compiles(h, &path));
+    live.retain(|h| compiles(h, &path, at));
     // `unreachable` reads the whole crate, so it is asked only about a file a build holds.
     if !live.is_empty() && (at.unreachable)(&path) {
         live.clear();
@@ -137,7 +137,7 @@ pub fn is_queued_ahead(file: &str, writer: &str, asked_ms: i64, at: HoldContext)
         read_rec(&jspath::join(Style::native(), &[&queue, &name])).is_some_and(|ticket| {
             // A build that stands aside for an edit (kit-build's `edits_first`) is not ahead of it.
             let stands_aside = js_value::truthy(ticket.get("yieldsToEdits"));
-            !stands_aside && alive(Some(&ticket)) && is_other_writer(&ticket, writer) && stamp(ticket.get("ts")).is_some_and(|ts| ts < asked_ms) && compiles(&ticket, &path)
+            !stands_aside && alive(Some(&ticket)) && is_other_writer(&ticket, writer) && stamp(ticket.get("ts")).is_some_and(|ts| ts < asked_ms) && compiles(&ticket, &path, at)
         })
     }))
 }
