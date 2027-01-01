@@ -12,6 +12,7 @@ use kit_base::jspath::{self, Style};
 use kit_base::local_files;
 use kit_shell::deeper_commands::{inner_runs, Deeper};
 use kit_shell::lead_command_walk::MAX_NESTING;
+use kit_shell::line_reader::Hides;
 use kit_shell::shell_segments::{self, segments,shell_of_tool, shell_tokens, unquote_spans, Segment};
 use regex::Regex;
 
@@ -201,7 +202,10 @@ fn line_runs(text: &str, shell: &str, depth: usize, top: bool) -> bool {
     } else if prints(&plain) || (top && parse_only(&plain.parts)) {
         return false;
     }
-    shell_segments::readings(text, shell).all.iter().any(|read| segments_run(&read.parts, shell, depth))
+    let found = shell_segments::readings(text, shell);
+    // Where a command may be in no reading, a line that names an entry counts as one that runs it.
+    let hides = found.stopped.is_err_and(|stop| stop.hides() != Hides::Nothing);
+    hides && names_one(&Deeper::from(text)) || found.all.iter().any(|read| segments_run(&read.parts, shell, depth))
 }
 
 fn segments_run(parts: &[Segment], shell: &str, depth: usize) -> bool {

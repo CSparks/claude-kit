@@ -8,6 +8,11 @@ use crate::shell_options::unescaped;
 const RESERVED: [&str; 8] = ["!", "if", "then", "else", "elif", "do", "while", "until"];
 const PREFIX_KEYWORDS: [&str; 9] = ["!", "if", "then", "else", "elif", "do", "while", "until", "{"];
 
+/// How many of the first words of a segment only group or introduce its command (`} else { git`).
+pub fn group_words<S: AsRef<str>>(words: &[S]) -> usize {
+    words.iter().take_while(|word| matches!(word.as_ref(), "{" | "}" | "&") || RESERVED.contains(&word.as_ref())).count()
+}
+
 /// The bare command name: directory and `.exe`, `.bat` or `.cmd` removed.
 pub fn command_name(word: &str) -> String {
     let name = js::drop_path(word);

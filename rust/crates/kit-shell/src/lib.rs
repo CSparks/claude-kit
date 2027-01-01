@@ -15,7 +15,7 @@ pub mod js;
 pub mod judges;
 pub mod lands_outside_repo;
 pub mod lead_command_walk;
-pub mod nested_quotes;
+pub mod line_reader;
 pub mod redirection_operator;
 pub mod runner_texts;
 pub mod substitution_unread;

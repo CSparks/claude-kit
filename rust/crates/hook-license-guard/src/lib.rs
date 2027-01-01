@@ -9,7 +9,6 @@ use hook_core::{Answer, Call, Check, CheckError, Verdict};
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
 use kit_base::{jstext, paths};
-use kit_shell::deeper_commands::TOO_DEEP_MESSAGE;
 use kit_shell::shell_segments::shell_of_tool;
 use kit_store::exclusions::exclude_footer;
 use regex::Regex;
@@ -55,9 +54,9 @@ pub fn judge(call: &Call, registry: &dyn Registry) -> Verdict {
         return Ok(Answer::pass());
     }
     let shell = shell_of_tool(call.payload.tool_name());
-    if packages::hides_one(command, shell) && judged_here(call) {
+    if let Some(why) = packages::hidden(command, shell).filter(|_| judged_here(call)) {
         return Ok(Answer::refuse(format!(
-            "\nBLOCKED: a command that may add a dependency is hidden in this line, so its license cannot be looked up (KIT-T022). {TOO_DEEP_MESSAGE}\n{}",
+            "\nBLOCKED: a command that may add a dependency is hidden in this line, so its license cannot be looked up (KIT-T022). {why}\n{}",
             exclude_footer(HOOK, &call.transcript())
         )));
     }

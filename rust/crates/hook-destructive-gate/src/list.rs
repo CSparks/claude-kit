@@ -5,7 +5,7 @@ use kit_base::jspath::Style;
 use kit_base::local_files::is_dir;
 use kit_base::local_path::{is_local, leads_away};
 use kit_base::Env;
-use kit_shell::deeper_commands::{runs_deeper, Named};
+use kit_shell::deeper_commands::{self, Named};
 use kit_shell::git_subcommand::{git_command, GitCommand};
 use kit_shell::shell_segments::shell_of_tool;
 
@@ -93,9 +93,9 @@ const WORDS: &[Named] = &[
     ("ri", &[]),
 ];
 
-/// Whether one of them may stand deeper in the line than commands are read.
-pub fn hides_one(command: &str, tool: &str) -> bool {
-    runs_deeper(command, shell_of_tool(tool), WORDS)
+/// Why one of them may stand in the line where commands are not read.
+pub fn hidden(command: &str, tool: &str) -> Option<&'static str> {
+    deeper_commands::hidden(command, shell_of_tool(tool), WORDS)
 }
 
 /// One command of a line that is on the list.

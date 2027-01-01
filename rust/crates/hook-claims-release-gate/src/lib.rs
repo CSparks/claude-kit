@@ -104,16 +104,21 @@ fn control_refusal(call: &Call, command: &str, seen: &str) -> Option<String> {
     ))
 }
 
+/// Whether the command holds a `$'...'` string, whose escapes may write a name its text does not show.
+fn may_spell(command: &str) -> bool {
+    command.contains("$'")
+}
+
 fn subagent(call: &Call, command: &str, seen: &str) -> Answer {
     let tool = call.payload.tool_name();
     let release = seen.contains("release") || seen.contains("claims");
     if release && names_release(command, tool) && gated(call, CHECK_ID) {
         return Answer::refuse(release_block(&call.transcript()));
     }
-    if seen.contains("mjs") && hook_run(command, tool) && gated(call, HOOK_RUN_CHECK) {
+    if (seen.contains("mjs") || may_spell(command)) && hook_run(command, tool) && gated(call, HOOK_RUN_CHECK) {
         return Answer::refuse(hook_block(command, &call.transcript()));
     }
-    if seen.contains("js") {
+    if seen.contains("js") || may_spell(command) {
         let cwd = call.payload.cwd();
         let cwd = if cwd.is_empty() { &call.cwd } else { cwd };
         if let Some(script) = spawns_entry(command, tool, cwd) {
@@ -144,7 +149,7 @@ impl Check for ClaimsReleaseGate {
     fn run(&self, call: &Call) -> Verdict {
         let command = call.payload.command();
         let seen = plain(command);
-        if !["release", "claims", "js"].iter().any(|word| seen.contains(word)) {
+        if !["release", "claims", "js"].iter().any(|word| seen.contains(word)) && !may_spell(command) {
             return Ok(Answer::pass());
         }
         if let Some(refusal) = control_refusal(call, command, &seen) {

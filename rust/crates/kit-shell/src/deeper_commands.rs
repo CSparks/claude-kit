@@ -7,7 +7,8 @@ use crate::continued_lines::{self, joined_in_doubt};
 use crate::folder_moves::is_move;
 use crate::lead_command_walk::{command_runs, MAX_NESTING};
 use crate::runner_texts::RunText;
-use crate::shell_segments::segments;
+use crate::line_reader::Hides;
+use crate::shell_segments::{self, segments};
 
 pub const TOO_DEEP_MESSAGE: &str =
     "It stands inside more than 4 other commands, deeper than commands are read: write them one after the other.";
@@ -178,4 +179,18 @@ pub fn runs_deeper(command: &str, shell: &str, wanted: &[Named]) -> bool {
     let mut found = Deeper::default();
     walk(command, shell, 0, &mut found);
     found.names(wanted)
+}
+
+/// Why `command` may run a call of `wanted` that no reading of it gives, for a gate that refuses such a line.
+pub fn hidden(command: &str, shell: &str, wanted: &[Named]) -> Option<&'static str> {
+    if runs_deeper(command, shell, wanted) {
+        return Some(TOO_DEEP_MESSAGE);
+    }
+    let stop = shell_segments::readings(command, shell).stopped.err()?;
+    let hides = match stop.hides() {
+        Hides::Nothing => false,
+        Hides::NamedCommands => names(command, wanted),
+        Hides::AnyCommand => true,
+    };
+    hides.then(|| stop.message())
 }

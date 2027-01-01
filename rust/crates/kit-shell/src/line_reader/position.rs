@@ -1,7 +1,7 @@
 //! Where in a line a command may start. A reserved word counts only there, and it is there only behind an operator, a
 //! newline, a bracket, or another reserved word that itself counts.
 
-use super::{starts_word, Reader};
+use super::{starts_word, Reader, Stop};
 use crate::shell_lexer_rules::COMMAND_WORDS;
 
 /// What ends a compound command; another reserved word may follow at once.
@@ -28,6 +28,18 @@ pub(super) fn lead(text: &str) -> &str {
     &text[..text.find(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '<' | '>')).unwrap_or(text.len())]
 }
 
+/// The [`lead`] as bash joins it over the ends of lines.
+pub(super) fn joined(text: &str) -> String {
+    let (mut word, mut rest) = (String::new(), text);
+    loop {
+        let part = lead(rest);
+        let goes_on = part.strip_suffix('\\').filter(|_| rest[part.len()..].starts_with('\n'));
+        let Some(head) = goes_on else { return word + part };
+        word.push_str(head);
+        rest = &rest[part.len() + 1..];
+    }
+}
+
 impl Reader<'_> {
     /// Whether a word starts here with `next`.
     pub(super) fn is_word_start(&self, next: char) -> bool {
@@ -35,8 +47,7 @@ impl Reader<'_> {
     }
 
     /// Takes note of the word that starts here.
-    pub(super) fn enter_word(&mut self) {
-        let word = lead(self.rest);
+    pub(super) fn enter_word(&mut self, word: &str) {
         self.place = match self.place {
             Place::Command if word == "[[" => Place::Operand,
             Place::Command if NAMED.contains(&word) => Place::Name,
@@ -54,7 +65,7 @@ impl Reader<'_> {
     }
 
     /// Reads the `(...)` that opens here: a group of commands, the list of an array or the brackets behind a function's name.
-    pub(super) fn copy_group(&mut self) -> Option<()> {
+    pub(super) fn copy_group(&mut self) -> Result<(), Stop> {
         let is_array = self.before == Some('=');
         let names_function = !is_array && self.rest[1..].trim_start().starts_with(')');
         let around = self.place;
@@ -66,6 +77,6 @@ impl Reader<'_> {
             // What follows is a word of its own, blank or not.
             self.before = Some(' ');
         }
-        Some(())
+        Ok(())
     }
 }

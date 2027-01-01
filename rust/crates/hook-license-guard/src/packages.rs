@@ -4,7 +4,7 @@
 use std::sync::LazyLock;
 
 use kit_shell::command_lead::{command_name, command_word_index, WalkOptions};
-use kit_shell::deeper_commands::{runs_deeper, Named};
+use kit_shell::deeper_commands::{self, Named};
 use kit_shell::shell_lexer::{words, LexOptions};
 use kit_shell::shell_segments::readings;
 use regex::Regex;
@@ -42,9 +42,6 @@ static SCOPED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(@[^/]+/[^@]+)")
 
 /// The words an add command of one of `managers` names, options and their values left out.
 fn added(command: &str, shell: &str, managers: &[Manager]) -> Vec<String> {
-    if !managers.iter().any(|manager| command.contains(manager.name)) {
-        return Vec::new();
-    }
     let mut found: Vec<String> = Vec::new();
     for part in readings(command, shell).parts() {
         let tokens = words(&part.text, LexOptions::shell(shell));
@@ -74,10 +71,10 @@ fn added(command: &str, shell: &str, managers: &[Manager]) -> Vec<String> {
     found
 }
 
-/// Whether a command that adds a package may stand deeper in the line than commands are read.
-pub fn hides_one(command: &str, shell: &str) -> bool {
+/// Why a command that adds a package may stand in the line where commands are not read.
+pub fn hidden(command: &str, shell: &str) -> Option<&'static str> {
     let wanted: Vec<Named> = NPM.iter().chain(CARGO).map(|manager| (manager.name, manager.adds)).collect();
-    runs_deeper(command, shell, &wanted)
+    deeper_commands::hidden(command, shell, &wanted)
 }
 
 /// What `npm install`, `npm i`, `npm add`, `yarn add`, `pnpm add`, `pnpm install` and `pnpm i` name, each with the

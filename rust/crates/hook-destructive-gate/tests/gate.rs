@@ -394,7 +394,33 @@ fn a_line_that_may_run_anything_is_refused_and_told_why() {
     ] {
         assert!(project.refusal("Bash", command).is_some_and(|said| said.contains(why)), "{command}");
     }
-    project.passed(&["echo coproc", "case x in", "echo \"lowercase\""]);
+    project.temp.write("repo/src/a.rs", "changed\n");
+    project.refused(&[
+        "case ${x:-'a'} in *) git reset --hard;; esac",
+        "case x in a) cat <<E\nit's\nE\ngit reset --hard;; esac",
+        "ca\\\nse x in y) git reset --hard;; esac",
+        "case x in y) ls;; es\\\nac; git reset --hard",
+        "cop\\\nroc git reset --hard",
+        "cat <<E\na\nE\ngit reset --hard\necho 'oops",
+        "ls; D=$(git reset --hard)",
+        "q code \"a\\`|b\\`\"; git reset --hard",
+        "echo \"\\`$(git reset --hard)\\`\"",
+    ]);
+    project.passed(&[
+        "echo coproc", "case x in", "echo \"lowercase\"", "echo ca\\\nse x", "git\\\n status",
+        "git commit -m \"$(cat <<'EOF'\nIt's \"fixed\": git reset --hard\n\nCo-Authored-By: a <a@b.c>\nEOF\n)\" && git push",
+        "q code \"a\\`|b\\`\" --regex | head; q code \"'\\`'\"",
+        "cd src && V=$(git rev-parse HEAD) &&echo \"${V%\"$x\"}\" $((1 << 2))",
+    ]);
+}
+
+/// A substitution beside it does not make the folder of a command less sure.
+#[test]
+fn a_listed_command_in_another_folder_passes_beside_a_substitution() {
+    let project = Project::new();
+    project.temp.write("other/x", "");
+    project.temp.write("repo/src/a.rs", "changed\n");
+    project.passed(&["cd ../other && V=$(date) && git reset --hard", "cd missing && V=$(date) && git reset --hard"]);
 }
 
 /// The advice of the worktree guard's refusal of `git stash`, over uncommitted files.

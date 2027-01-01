@@ -1,19 +1,12 @@
 //! What bash makes of a `$'...'` string.
 
+use super::Stop;
+
 /// The escapes of one letter that stand for a control character.
 const LETTERS: [(char, u8); 9] =
     [('a', 7), ('b', 8), ('e', 27), ('E', 27), ('f', 12), ('n', b'\n'), ('r', b'\r'), ('t', b'\t'), ('v', 11)];
 const CONTROL_BITS: u8 = 0x1f;
 const DELETE: u8 = 0x7f;
-
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum Ansi {
-    /// Its text, and the bytes it takes from its opening quote to past its closing one.
-    Text(String, usize),
-    Unclosed,
-    /// An escape bash may read in more than one way.
-    Unsure,
-}
 
 /// Where the quote that closes the one `text` starts with stands.
 fn closing_quote(text: &str) -> Option<usize> {
@@ -58,13 +51,14 @@ fn escape(text: &str) -> Option<(Vec<u8>, usize)> {
     }
 }
 
-/// Reads the `$'...'` whose quote `text` starts with. A NUL ends its text, as it does in bash.
-pub(super) fn ansi_text(text: &str) -> Ansi {
-    let Some(end) = closing_quote(text) else { return Ansi::Unclosed };
+/// The text of the `$'...'` whose quote `text` starts with, and the bytes it takes to past its closing quote. A NUL ends
+/// the text, as it does in bash.
+pub(super) fn ansi_text(text: &str) -> Result<(String, usize), Stop> {
+    let end = closing_quote(text).ok_or(Stop::Torn)?;
     let (mut rest, mut read) = (&text[1..end], Vec::new());
     while let Some(at) = rest.find('\\') {
         read.extend_from_slice(&rest.as_bytes()[..at]);
-        let Some((bytes, length)) = escape(&rest[at + 1..]) else { return Ansi::Unsure };
+        let (bytes, length) = escape(&rest[at + 1..]).ok_or(Stop::Spelling)?;
         rest = &rest[at + 1 + length..];
         if bytes == [0] {
             rest = "";
@@ -74,12 +68,12 @@ pub(super) fn ansi_text(text: &str) -> Ansi {
     }
     read.extend_from_slice(rest.as_bytes());
     // Bytes that write no character are in no name or option a check looks for.
-    Ansi::Text(String::from_utf8_lossy(&read).into_owned(), end + 1)
+    Ok((String::from_utf8_lossy(&read).into_owned(), end + 1))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ansi_text, Ansi};
+    use super::{ansi_text, Stop};
 
     #[test]
     fn a_string_reads_as_bash_reads_it() {
@@ -97,13 +91,13 @@ mod tests {
             (r"'\xffa'", "\u{fffd}a"),
             ("''", ""),
         ] {
-            assert_eq!(ansi_text(&format!("{written} 'b'")), Ansi::Text(text.to_string(), written.len()), "{written}");
+            assert_eq!(ansi_text(&format!("{written} 'b'")), Ok((text.to_string(), written.len())), "{written}");
         }
         for unsure in [r"'\x{72}'", r"'\xg'", r"'\u'", r"'\ud800'", r"'\c\\'", r"'\c'"] {
-            assert_eq!(ansi_text(unsure), Ansi::Unsure, "{unsure}");
+            assert_eq!(ansi_text(unsure), Err(Stop::Spelling), "{unsure}");
         }
         for unclosed in ["'a", r"'a\'", r"'a\"] {
-            assert_eq!(ansi_text(unclosed), Ansi::Unclosed, "{unclosed}");
+            assert_eq!(ansi_text(unclosed), Err(Stop::Torn), "{unclosed}");
         }
     }
 }

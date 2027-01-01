@@ -1,9 +1,11 @@
 //! The commands a shell line runs, one per segment: the words from the command word on, and the folder each runs in.
 
+use std::collections::HashMap;
+
 use kit_base::jspath::{is_absolute, resolve, Style};
 use kit_base::msys_path::msys_to_native;
 use kit_base::Env;
-use kit_shell::command_lead::{command_name, command_word_index, WalkOptions};
+use kit_shell::command_lead::{command_name, command_word_index, group_words, WalkOptions};
 use kit_shell::folder_moves::{folders_per_segment, is_move, Folder};
 use kit_shell::shell_lexer::{lex, LexOptions, Token, TokenKind};
 use kit_shell::shell_segments::{readings, shell_of_tool, Segment};
@@ -37,16 +39,31 @@ pub fn path_in(dir: Option<&str>, path: &str, env: &Env) -> Option<String> {
     dir.map(|dir| resolve(style, dir, &[&path]))
 }
 
-/// The segments of `command` as commands, one for each folder the shell may be in. A line whose quoting cannot be
-/// resolved gives none, nor does any below it. `enters` says whether a `cd` into a folder succeeds.
+/// The segments of `command` as commands, one for each folder the shell may be in. `enters` says whether a `cd` into a
+/// folder succeeds.
 pub fn commands(command: &str, tool: &str, cwd: &str, env: &Env, enters: &dyn Fn(&str) -> bool) -> Vec<Command> {
     let shell = shell_of_tool(tool);
-    let read = |parts: &[Segment]| commands_of(parts, folders_per_segment(command, parts, cwd, shell, env, enters), shell);
-    readings(command, shell).all.iter().flat_map(|reading| read(&reading.parts)).collect()
+    let mut found = Vec::new();
+    // How often each segment stands in a reading judged before. Its folders were known best there.
+    let mut judged: HashMap<String, usize> = HashMap::new();
+    for reading in readings(command, shell).all {
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        for part in &reading.parts {
+            *counts.entry(part.text.trim().to_string()).or_default() += 1;
+        }
+        let folders = folders_per_segment(command, &reading.parts, cwd, shell, env, enters);
+        let is_new = |part: &Segment| counts.get(part.text.trim()) > judged.get(part.text.trim());
+        found.extend(commands_of(&reading.parts, folders, shell, &is_new));
+        for (text, count) in counts {
+            let known = judged.entry(text).or_default();
+            *known = count.max(*known);
+        }
+    }
+    found
 }
 
-/// The commands of one reading, `folders` naming where each of its segments runs.
-fn commands_of(parts: &[Segment], folders: Vec<Vec<Folder>>, shell: &str) -> Vec<Command> {
+/// The commands `is_wanted` takes of one reading, `folders` naming where each of its segments runs.
+fn commands_of(parts: &[Segment], folders: Vec<Vec<Folder>>, shell: &str, is_wanted: &dyn Fn(&Segment) -> bool) -> Vec<Command> {
     let powershell = shell == "powershell";
     let mut found = Vec::new();
     // The folders the last move of this `&&` chain left: what follows it runs only where the move succeeded.
@@ -59,7 +76,7 @@ fn commands_of(parts: &[Segment], folders: Vec<Vec<Folder>>, shell: &str) -> Vec
         let folders = if moved.is_empty() { folders } else { moved };
         let mut tokens = lex(&part.text, LexOptions::shell(shell)).tokens;
         tokens.retain(|t| !t.redirect && t.kind == TokenKind::Word);
-        let grouped = tokens.iter().take_while(|t| matches!(t.value.as_str(), "{" | "}" | "!" | "&")).count();
+        let grouped = group_words(&tokens.iter().map(|t| &t.value).collect::<Vec<_>>());
         tokens.drain(..grouped);
         let values: Vec<&str> = tokens.iter().map(|t| t.value.as_str()).collect();
         let options = WalkOptions { extra_wrapper: None, operands: &[], strict: false };
@@ -68,6 +85,9 @@ fn commands_of(parts: &[Segment], folders: Vec<Vec<Folder>>, shell: &str) -> Vec
         let args = tokens.split_off(at + 1);
         if is_move(&name) {
             left = folders;
+            continue;
+        }
+        if !is_wanted(part) {
             continue;
         }
         // One folder that cannot be read leaves the whole command unread.

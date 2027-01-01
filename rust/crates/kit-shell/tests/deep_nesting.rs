@@ -1,6 +1,6 @@
 //! A line with thousands of groups or substitutions is read in time that grows with its length: every check of every
-//! session reads its command in one process. The answer does not depend on the depth, for a gate lets an ambiguous line
-//! pass. The command strings are data and are never run.
+//! session reads its command in one process. Whether a line is ambiguous does not depend on the depth. The command strings
+//! are data and are never run.
 
 use std::time::{Duration, Instant};
 
@@ -32,7 +32,10 @@ fn thousands_of_groups_hold_no_reading_up() {
         ("closed case statements", "case x in a) b;; *) c 'd';; esac\n".repeat(MANY)),
         ("arms", format!("case x in {} esac", "a) b;; ".repeat(MANY))),
         ("escaped quotes in ansi strings", r"a $'\'' ".repeat(MANY)),
-    ] {
+        ("parameters", "a ${x:-".repeat(MANY)),
+        ("parameters with quotes", "a \"${x%'b'}\" ".repeat(MANY)),
+        ("arithmetic unclosed", "$((1 ".repeat(MANY)),
+        ("heredocs", "a <<E\nb\nE\n".repeat(MANY)),    ] {
         let start = Instant::now();
         without_data_segment_arguments(&text);
         assert!(start.elapsed() < LIMIT, "{name}: {:?}", start.elapsed());
@@ -105,5 +108,6 @@ fn of_a_line_in_doubt_the_lines_above_it_are_surely_run() {
     }
     assert_eq!(run("a\nb \"c\n$(d \"e\")\" f"), ["a", "b \"c\n\"$(d \"e\")\"\" f", "(d \"e\"", ")"], "only the quotes inside quotes are in doubt");
     assert_eq!(run("a\nb \"c\n$(d \"e\" f"), ["a"], "the doubt stands in a quote that opens a line above");
-    assert_eq!(run("a\nb \"$(cat <<'X'\nsay \"c\nd\nX\n)\"\ne"), ["a"], "text of a heredoc is no command");
+    let beside = run("a\nb \"$(cat <<'X'\nsay \"c\nd\nX\n)\"\ne");
+    assert!(beside.contains(&"e".to_string()) && !beside.contains(&"d".to_string()), "text of a heredoc is no command: {beside:?}");
 }

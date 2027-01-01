@@ -10,7 +10,7 @@ use kit_base::jspath::{is_absolute, resolve, Style};
 use kit_base::msys_path::msys_to_native;
 use kit_base::Env;
 
-use crate::command_lead::{command_name, command_word_index, WalkOptions};
+use crate::command_lead::{command_name, command_word_index, group_words, WalkOptions};
 use crate::shell_lexer::{lex, LexOptions, Token, TokenKind};
 use crate::shell_segments::Segment;
 use crate::temp_variables::expand_temp_variable;
@@ -83,7 +83,7 @@ fn reading(text: &str, shell: &str) -> Reading {
     tokens.retain(|t| t.kind == TokenKind::Word);
     let compound = tokens.iter().any(|t| matches!(t.value.as_str(), "{" | "}"))
         || tokens.first().is_some_and(|t| STRUCTURE_WORDS.iter().any(|w| t.value.eq_ignore_ascii_case(w)));
-    let grouped = tokens.iter().take_while(|t| matches!(t.value.as_str(), "{" | "}" | "!" | "&")).count();
+    let grouped = group_words(&tokens.iter().map(|t| &t.value).collect::<Vec<_>>());
     tokens.drain(..grouped);
     let values: Vec<&str> = tokens.iter().map(|t| t.value.as_str()).collect();
     let command = command_word_index(&values, &WalkOptions::default());

@@ -15,7 +15,7 @@ pub use crate::inert_heredoc::inert_text;
 pub use crate::shell_lexer_rules::{is_typographic_quote, reads_typographic_quote};
 
 use crate::js;
-use crate::nested_quotes::{unnested_lines, Doubt};
+use crate::line_reader::{unnested_lines, Hides, Stop};
 use crate::shell_lexer::{lex, reason, Ambiguity, LexOptions, Mark, Token, TokenKind};
 
 pub const AMBIGUOUS_MESSAGE: &str =
@@ -90,11 +90,11 @@ fn first_doubt(text: &[u16], marks: &[Mark]) -> usize {
 
 /// What a shell runs of a command whatever it makes of the quoting. Each reading is judged on its own, and a command that
 /// stands in any of them counts.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Readings {
     pub all: Vec<Segments>,
-    /// A form in it that may run anything.
-    pub doubt: Option<Doubt>,
+    /// Why a part of it is in no reading, where one is.
+    pub stopped: Result<(), Stop>,
 }
 
 impl Readings {
@@ -103,28 +103,36 @@ impl Readings {
     }
 }
 
-/// Bash words whose statements the lexer may take for plain commands.
-const READ_ANEW: [&str; 2] = ["case", "coproc"];
+/// Whether `more` holds a segment `known` does not.
+fn adds(more: &Segments, known: &Segments) -> bool {
+    let known: HashSet<&str> = known.parts.iter().map(|part| part.text.trim()).collect();
+    more.parts.iter().any(|part| !known.contains(part.text.trim()))
+}
 
-/// The readings of a command: of an ambiguous one, the lines above the first that cannot be read. Bash runs each whole line
-/// before it reads the next, so a quote that never closes stops none above it. A line whose only doubt is a quoted
-/// substitution with quotes of its own, a `$'` string or a closed `case` statement is read by [`unnested_lines`].
+/// The readings of a command: the segments of the lexer, of an ambiguous line those above the doubt, and what
+/// [`unnested_lines`] finds beside them. Bash runs each whole line before it reads the next, so a quote that never closes
+/// stops none above it.
 pub fn readings(cmd: &str, shell: &str) -> Readings {
     let read = segments(cmd, shell);
-    if shell != "bash" || !read.ambiguous() && !READ_ANEW.iter().any(|word| read.text.contains(word)) {
-        return Readings { all: vec![above_the_doubt(read, shell)], doubt: None };
+    let doubted = read.ambiguous();
+    if shell != "bash" {
+        let stopped = if doubted { Err(Stop::OtherShell) } else { Ok(()) };
+        return Readings { all: vec![above_the_doubt(read, shell)], stopped };
     }
-    let lines = unnested_lines(&read.text);
-    // Behind such a form no operator is sure, so each piece between two of them may be a command.
-    let blind = lines.doubt.map(|_| Segments { parts: blind_segments(&read.text), ..Segments::default() });
-    if !read.ambiguous() && !lines.rewritten {
-        return Readings { all: std::iter::once(read).chain(blind).collect(), doubt: lines.doubt };
+    let lines = unnested_lines(cmd);
+    let written = segments(&lines.text, shell);
+    let stopped = if doubted && written.ambiguous() { Err(Stop::Quoting) } else { lines.stopped };
+    let (read, unnested) = (above_the_doubt(read, shell), above_the_doubt(written, shell));
+    let mut all = match (adds(&unnested, &read), adds(&read, &unnested)) {
+        (false, _) => vec![read],
+        (true, false) if doubted => vec![unnested],
+        (true, _) => vec![read, unnested],
+    };
+    if stopped.is_err_and(|stop| stop.hides() != Hides::Nothing) {
+        // No operator is sure behind such a stop, so each piece between two of them may be a command.
+        all.push(Segments { parts: blind_segments(cmd), ..Segments::default() });
     }
-    let (above, unnested) = (above_the_doubt(read, shell), above_the_doubt(segments(&lines.text, shell), shell));
-    let known: HashSet<&str> = unnested.parts.iter().map(|part| part.text.trim()).collect();
-    let adds = above.parts.iter().any(|part| !known.contains(part.text.trim()));
-    let all = std::iter::once(unnested).chain(adds.then_some(above)).chain(blind).collect();
-    Readings { all, doubt: lines.doubt }
+    Readings { all, stopped }
 }
 
 fn above_the_doubt(mut read: Segments, shell: &str) -> Segments {
