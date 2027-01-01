@@ -108,6 +108,17 @@ fn a_real_call_is_refused_however_it_is_hidden() {
 }
 
 #[test]
+fn a_script_that_starts_a_hook_is_found_beside_an_ansi_string_and_in_a_case() {
+    let side = Side::new("mention-script");
+    side.write("repo/target/probe/spawns.mjs", "import { spawnSync } from 'node:child_process';\nspawnSync(process.execPath, ['D:/kit/hooks/orient.mjs'], { input: '{}' });\n");
+    side.write("repo/target/probe/plain.mjs", "console.log(1);\n");
+    for command in [r"echo $'it\'s' && node target/probe/spawns.mjs", "case x in y) ls;; *) node target/probe/spawns.mjs;; esac"] {
+        assert_eq!(answer(&side, "Bash", command, "subAgent1").0, 2, "{command}");
+        assert_eq!(answer(&side, "Bash", &command.replace("spawns", "plain"), "subAgent1").0, 0, "{command}");
+    }
+}
+
+#[test]
 fn a_control_character_beside_a_hook_entry_or_a_release_is_refused_unparsed() {
     let side = Side::new("mention-entry");
     for command in [

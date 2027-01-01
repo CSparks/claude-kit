@@ -29,6 +29,9 @@ fn thousands_of_groups_hold_no_reading_up() {
         ("quote unclosed", format!("echo \"{}", "a $(".repeat(MANY))),
         ("unclosed on many lines", "echo \"$(\n".repeat(MANY)),
         ("the word case", format!("case {} ", "x".repeat(200)).repeat(2_500)),
+        ("closed case statements", "case x in a) b;; *) c 'd';; esac\n".repeat(MANY)),
+        ("arms", format!("case x in {} esac", "a) b;; ".repeat(MANY))),
+        ("escaped quotes in ansi strings", r"a $'\'' ".repeat(MANY)),
     ] {
         let start = Instant::now();
         without_data_segment_arguments(&text);

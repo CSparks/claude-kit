@@ -325,6 +325,28 @@ fn a_listed_command_above_a_line_that_cannot_be_read_is_refused() {
     project.passed(&["git add src\ngit commit -m \"$(cat <<'EOF'\nIt said \"no\ngit reset --hard\nrm -rf src\nEOF\n)\""]);
 }
 
+/// An escaped quote in `$'...'` and a `case` statement leave no doubt about what the line runs.
+#[test]
+fn a_listed_command_beside_an_ansi_string_or_in_a_case_is_refused() {
+    let project = Project::new();
+    project.temp.write("repo/src/a.rs", "changed\n");
+    project.refused(&[
+        r"echo $'it\'s' && git reset --hard",
+        "echo $\"$(echo \"q\")\"; git reset --hard",
+        r"git reset $'--hard'; echo $'\''",
+        "case x in y) ls;; esac; git reset --hard",
+        "case $1 in\n  a|b) ls ;;\n  *) git reset --hard # it's late\n  ;;\nesac",
+        "for f in a; do case $f in (a) git checkout -- .;; esac; done | wc",
+        "case x in a) cd /tmp;; b) git reset --hard;; esac",
+    ]);
+    project.passed(&[
+        r"git commit -am $'it\'s: git reset --hard\nrm -rf src'",
+        "case x in y) git status;; 'git reset --hard') ls;; esac",
+        "echo in case git reset --hard",
+        "case x in y) echo git reset --hard;; esac",
+    ]);
+}
+
 /// The advice of the worktree guard's refusal of `git stash`, over uncommitted files.
 #[test]
 fn what_the_worktree_guard_advises_passes() {

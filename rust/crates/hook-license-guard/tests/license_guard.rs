@@ -149,6 +149,14 @@ fn an_install_above_a_line_that_cannot_be_read_is_read() {
 }
 
 #[test]
+fn an_install_beside_an_ansi_string_or_in_a_case_is_read() {
+    for command in [r"echo $'it\'s' && npm install gpl-pkg", "case $1 in a) npm install gpl-pkg;; esac", "case x in y) ls;; esac\nnpm install $'gpl-pkg'"] {
+        assert_eq!(npm_packages(command), ["gpl-pkg"], "{command}");
+    }
+    assert!(npm_packages(r"echo $'it\'s: npm install gpl-pkg'").is_empty());
+}
+
+#[test]
 fn only_the_packages_of_an_install_command_are_read() {
     let none = Vec::<String>::new();
     for command in [

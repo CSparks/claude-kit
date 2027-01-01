@@ -89,7 +89,8 @@ fn first_doubt(text: &[u16], marks: &[Mark]) -> usize {
 
 /// The segments a shell runs whatever it makes of the quoting: of an ambiguous command, those of the lines above the first
 /// one that cannot be read. Bash runs each whole line before it reads the next, so a quote that never closes stops none
-/// above it. A line whose only doubt is a quoted substitution with quotes of its own is read by [`unnested_lines`].
+/// above it. A line whose only doubt is a quoted substitution with quotes of its own, a `$'` string or a closed `case`
+/// statement is read by [`unnested_lines`].
 pub fn surely_run(cmd: &str, shell: &str) -> Segments {
     let read = segments(cmd, shell);
     if !read.ambiguous() {
