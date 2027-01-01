@@ -26,6 +26,9 @@ const LANDING_POLL: Duration = Duration::from_millis(25);
 /// comes within it: 88 of 100 in MarbleQuest's write ledger, and 54 of 100 of those sent in a later message, where twice
 /// the length adds only 6 more.
 pub const QUIET_MS: i64 = 15_000;
+/// How long a queued build stands aside for edits let through. Every message sets marks of its own, so without an end
+/// one writer's steady edits would keep the build from ever starting.
+const MOST_ON_MARKS_MS: i64 = 30_000;
 /// The ticket field that tells the other runners when a build's quiet time ends.
 pub const QUIET_UNTIL: &str = "quietUntil";
 
@@ -108,8 +111,11 @@ pub struct StartGate<'a> {
     landed_ms: Option<i64>,
     /// One of the edits that landed had been let through, so its message may have more to send.
     admitted_landed: bool,
-    /// It has had the quiet time of such an edit; a later mark is waited out with the hold written.
+    /// It has had the quiet time of such an edit, or waited its most for them; a later mark is waited out with the hold
+    /// written.
     admitted_done: bool,
+    /// When it first found such an edit.
+    marked_since: Option<i64>,
     quiet_until: Option<i64>,
     first: EditsFirst,
     yields: bool,
@@ -119,7 +125,7 @@ impl<'a> StartGate<'a> {
     pub fn new(scope: &'a [&'a str], writer: &'a str, asked_ms: i64, cap_ms: i64, quiet_ms: i64) -> StartGate<'a> {
         let (first, yields) = (EditsFirst::default(), false);
         let (awaited, admitted_landed, admitted_done) = (Vec::new(), false, false);
-        StartGate { scope, writer, asked_ms, cap_ms, quiet_ms, since: None, awaited, landed_ms: None, admitted_landed, admitted_done, quiet_until: None, first, yields }
+        StartGate { scope, writer, asked_ms, cap_ms, quiet_ms, since: None, awaited, landed_ms: None, admitted_landed, admitted_done, marked_since: None, quiet_until: None, first, yields }
     }
 
     /// Lets waiting edits and the fix of a broken crate go first (`edits_first`).
@@ -139,7 +145,14 @@ impl<'a> StartGate<'a> {
         let mut blocking = blocking_windows(self.scope, self.writer, self.asked_ms, now_ms, at)?;
         let waiting = blocking.len();
         if !self.admitted_done {
-            blocking.extend(marks_in(self.scope, now_ms, at)?);
+            let marks = marks_in(self.scope, now_ms, at)?;
+            if !marks.is_empty() && now_ms - *self.marked_since.get_or_insert(now_ms) >= MOST_ON_MARKS_MS {
+                self.admitted_done = true;
+                // None of them landed: no quiet time follows.
+                self.awaited.retain(|(_, _, admitted)| !admitted);
+            } else {
+                blocking.extend(marks);
+            }
         }
         self.follow(&blocking, now_ms, at);
         let ahead = self.first.window(self.scope, now_ms, at)?;

@@ -262,6 +262,19 @@ fn the_first_edit_of_a_message_marks_all_its_files() {
     assert_eq!(game.marked(), ["door.rs", "repo"]);
 }
 
+/// KIT-T2716: no build reads a draft under `target/`, so edits of it mark no crate.
+#[test]
+fn drafts_under_target_mark_no_crate() {
+    let game = Crate::new("message-drafts");
+    let drafts = ["target/draft/a.rs", "target/draft/b.rs"];
+    for file in drafts {
+        game.temp.write(&format!("repo/{file}"), "// a\n");
+        game.names("m1", file, file);
+    }
+    assert_eq!(game.judge("mine", 0, drafts[0], drafts[0], ("// a", "// b")), None);
+    assert!(!game.marked().contains(&"repo".to_string()), "{:?}", game.marked());
+}
+
 /// KIT-T2592: a build that compiles only a later file of the message keeps the first edit out too, and nothing stays marked.
 #[test]
 fn a_build_of_a_later_file_of_the_message_holds_its_first_edit() {

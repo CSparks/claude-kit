@@ -216,8 +216,6 @@ pub struct MessageEdits {
     pub files: Vec<String>,
     /// Whether one of them has already succeeded.
     pub landed: bool,
-    /// The files of the other calls that have no result yet.
-    pub pending: Vec<String>,
     /// What the calls sent after this one ask for, in their order, where they have no result yet.
     pub later: Vec<Map<String, Value>>,
     /// What every other call asks for, sent before or after this one, apart from those that failed.
@@ -261,14 +259,13 @@ pub fn message_edits(path: &str, tool_use_id: &str) -> Option<MessageEdits> {
     let answers_one = |block: &Value| ids.iter().any(|id| id == text(block, "tool_use_id"));
     let landed = results.iter().any(|block| block.get("is_error").and_then(Value::as_bool) != Some(true) && answers_one(block));
     let waiting = |id: &String| id != tool_use_id && !results.iter().any(|block| text(block, "tool_use_id") == id);
-    let pending = ids.iter().zip(&files).filter(|(id, _)| waiting(id)).map(|(_, file)| file.clone()).collect();
     let behind = ids.iter().position(|id| id == tool_use_id).map_or(ids.len(), |own| own + 1);
     let failed = |id: &String| results.iter().any(|block| text(block, "tool_use_id") == id && block.get("is_error").and_then(Value::as_bool) == Some(true));
     let others = ids.iter().zip(&inputs).filter(|(id, _)| *id != tool_use_id && !failed(id)).map(|(_, input)| input.clone()).collect();
     let later = ids.iter().zip(inputs).skip(behind).filter(|(id, _)| waiting(id)).map(|(_, input)| input).collect();
     let ahead = ids.iter().zip(&files).take_while(|(id, _)| *id != tool_use_id);
     let refused = ahead.filter(|(id, _)| failed(id)).map(|(_, file)| file.clone()).collect();
-    Some(MessageEdits { message, files, landed, pending, later, others, refused })
+    Some(MessageEdits { message, files, landed, later, others, refused })
 }
 
 /// The non-blank lines of the file's last 16 KiB.

@@ -21,6 +21,13 @@ use serde_json::{Map, Value};
 
 use crate::{removed_in_use, Edit, Refused, HOLDER_CHECK};
 
+/// The crate whose build reads `file`. Build output under `target/` is no part of a crate.
+fn source_crate(file: &str) -> Option<String> {
+    let root = removed_in_use::crate_root(file).filter(|_| is_build_input(file))?;
+    let is_output = slashed(file.strip_prefix(&root).unwrap_or(file)).starts_with("/target/");
+    (!is_output).then_some(root)
+}
+
 impl<'a> Edit<'a> {
     /// Read again only when the transcript has grown: one judgement asks for it several times.
     fn message(&self) -> Option<Rc<MessageEdits>> {
@@ -49,13 +56,9 @@ impl<'a> Edit<'a> {
     }
 
     /// The other files of this one's crate that the message edits, relative to the repo: those of the edits refused ahead
-    /// of this one, and those of the edits still to come. Build output under `target/` is no part of a crate.
+    /// of this one, and those of the edits still to come.
     pub(crate) fn refused_and_later_of_the_crate(&self) -> (Vec<String>, Vec<String>) {
-        let crate_of = |file: &str| {
-            let root = removed_in_use::crate_root(file).filter(|_| is_build_input(file))?;
-            let below = slashed(file.strip_prefix(&root).unwrap_or(file));
-            (!below.starts_with("/target/")).then(|| slashed(&root).to_lowercase())
-        };
+        let crate_of = |file: &str| source_crate(file).map(|root| slashed(&root).to_lowercase());
         let (Some(message), Some(own)) = (self.message(), crate_of(&self.file)) else { return Default::default() };
         let of_the_crate = |file: LocalPath| {
             let file = file.into_string();
@@ -121,7 +124,7 @@ impl<'a> Edit<'a> {
         }
         // Files of one folder are of one crate.
         let one_of_each: HashMap<String, &String> = sources.iter().map(|file| (dirname(Style::native(), file), file)).collect();
-        let roots: HashSet<String> = one_of_each.into_values().filter_map(|file| removed_in_use::crate_root(file)).collect();
+        let roots: HashSet<String> = one_of_each.into_values().filter_map(|file| source_crate(file)).collect();
         for root in roots {
             mark_tree(&Tree { root, recursive: true }, writer, &message_mark(&message.message), self.now, self.place())?;
         }

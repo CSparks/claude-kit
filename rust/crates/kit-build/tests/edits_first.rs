@@ -7,7 +7,9 @@ use std::thread;
 use std::time::Duration;
 
 use kit_broker::slots::iso_time::iso_string;
+use kit_broker::slots::admitted_edit::{mark_tree, message_mark};
 use kit_broker::slots::slot_write::ticket_name;
+use kit_broker::slots::tree_hold::Tree;
 use kit_broker::slots::write_window::{kind, open_window, settle_windows, Place};
 use kit_build::edits_first::note_failed_build;
 use kit_build::machine::{now_ms, Machine, Seen};
@@ -87,6 +89,23 @@ fn a_queued_build_lets_one_round_of_waiting_edits_through() {
     assert!(game.starts(&mut gate, now_ms()), "it landed");
     game.waits(&game.lib, "s|c");
     assert!(game.starts(&mut gate, now_ms()), "one turn: an edit that begins later does not hold the build again");
+}
+
+/// KIT-T2716: each message marks its crates anew, so a build that waits for every mark could wait as long as anyone edits.
+#[test]
+fn edits_that_keep_coming_hold_a_build_for_a_short_time_only() {
+    let game = Game::new("marks-cap");
+    let scope = [game.crate_dir.as_str()];
+    let mut gate = game.gate(&scope, false);
+    let now = now_ms();
+    let marked = |message: &str, at: i64| mark_tree(&Tree { root: game.crate_dir.clone(), recursive: true }, "s|b", &message_mark(message), at, game.place()).unwrap();
+    marked("m1", now);
+    assert!(!game.starts(&mut gate, now), "an edit is landing");
+    marked("m2", now + 20 * SECOND);
+    assert!(!game.starts(&mut gate, now + 29 * SECOND));
+    assert!(game.starts(&mut gate, now + 31 * SECOND));
+    marked("m3", now + 32 * SECOND);
+    assert!(game.starts(&mut gate, now + 33 * SECOND), "the time is not given twice");
 }
 
 #[test]

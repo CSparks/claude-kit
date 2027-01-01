@@ -43,7 +43,8 @@ fn lines(temp: &TempDir) -> Vec<Value> {
     days.flat_map(|day| std::fs::read_to_string(day.path()).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect::<Vec<_>>()).collect()
 }
 
-/// KIT-T2592: the mark on a message's crates stands until the last of its edits is answered.
+/// KIT-T2592: the mark on a message's crates stands until the last of its edits is answered. The harness writes the
+/// answers of the earlier ones late, so the transcript holds none of them here (KIT-T2716).
 #[test]
 fn the_message_mark_goes_with_the_last_edit_of_the_message() {
     let temp = game(true);
@@ -51,9 +52,7 @@ fn the_message_mark_goes_with_the_last_edit_of_the_message() {
         let input = json!({ "file_path": temp.path("repo/src/lib.rs") });
         json!({ "type": "assistant", "message": { "id": "m1", "content": [{ "type": "tool_use", "id": id, "name": "Edit", "input": input }] } }).to_string()
     };
-    let answer = |id: &str| json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": id }] } }).to_string();
-    let asked = format!("{}\n{}\n", edit("t1"), edit("t2"));
-    let transcript = temp.write("agent.jsonl", &asked);
+    let transcript = temp.write("agent.jsonl", &format!("{}\n{}\n", edit("t1"), edit("t2")));
     let landed = |id: &str| {
         let mut call = landing(&temp, "src/lib.rs");
         let input = json!({ "file_path": temp.path("repo/src/lib.rs") });
@@ -67,7 +66,6 @@ fn the_message_mark_goes_with_the_last_edit_of_the_message() {
     let standing = || marks_in(&[root.as_str()], Clock::system().now_ms, at).unwrap().len();
     landed("t1");
     assert_eq!(standing(), 1, "an edit of the message is still to come");
-    temp.write("agent.jsonl", &format!("{asked}{}\n", answer("t1")));
     landed("t2");
     assert_eq!(standing(), 0);
 }

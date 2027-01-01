@@ -48,10 +48,11 @@ impl Check for ToolWriteRecord {
     }
 }
 
-/// The mark on the crates of a message's edits goes with its last one (KIT-T2592).
+/// The mark on the crates of a message's edits goes with its last one (KIT-T2592). They run one after another, so those sent
+/// before this one are answered, whether or not the transcript holds their answers yet.
 fn end_message_mark(call: &Call) {
     let Some(edits) = message_edits(&call.transcript(), call.payload.tool_use_id()) else { return };
-    if edits.pending.is_empty() {
+    if edits.later.is_empty() {
         unmark_call(&message_mark(&edits.message), Place { cwd: &call.cwd, env: &call.env });
     }
 }
