@@ -15,14 +15,14 @@ const REDIRECTS: [&str; 12] = ["&>>", "&>", "<<<", "<<-", "<<", ">>", ">|", ">&"
 /// True when the text ends where a command starts: at its start, after an operator or `(`, `)`, newline, or after a
 /// word that leads a command, blanks allowed behind either.
 fn command_starts_after(head: &[u16]) -> bool {
-    let text = js::string(head);
-    let trimmed = js::trim_end(&text);
-    let tail = &text[trimmed.len()..];
-    if trimmed.is_empty() || tail.contains('\n') || trimmed.ends_with([';', '&', '|', '(', ')']) {
+    let Some(last) = head.iter().rposition(|&c| !js::is_space_unit(c)) else { return true };
+    let (trimmed, blanks) = head.split_at(last + 1);
+    if blanks.contains(&u(b'\n')) || js::in_set(trimmed[last], ";&|()") {
         return true;
     }
     COMMAND_WORDS.iter().any(|word| {
-        trimmed.strip_suffix(word).is_some_and(|before| before.chars().next_back().is_none_or(js::is_space))
+        let from = trimmed.len().checked_sub(word.len()).filter(|&from| js::starts_with(trimmed, from, word));
+        from.is_some_and(|from| trimmed[..from].last().is_none_or(|&c| js::is_space_unit(c)))
     })
 }
 

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use kit_shell::command_leads::without_data_segment_arguments;
 use kit_shell::js;
+use kit_shell::shell_lexer::{lex, reason, LexOptions};
 use kit_shell::shell_lexer_spans::ReadAhead;
 use kit_shell::shell_segments::{segments, surely_run};
 
@@ -27,6 +28,7 @@ fn thousands_of_groups_hold_no_reading_up() {
         ("quoted, closed", format!("echo \"{}\"", nested("a $(", MANY, "ls"))),
         ("quote unclosed", format!("echo \"{}", "a $(".repeat(MANY))),
         ("unclosed on many lines", "echo \"$(\n".repeat(MANY)),
+        ("the word case", format!("case {} ", "x".repeat(200)).repeat(2_500)),
     ] {
         let start = Instant::now();
         without_data_segment_arguments(&text);
@@ -39,6 +41,20 @@ fn thousands_of_groups_hold_no_reading_up() {
             surely_run(&text, shell);
             assert!(start.elapsed() < LIMIT, "{name} run by {shell}: {:?}", start.elapsed());
         }
+    }
+}
+
+#[test]
+fn the_word_case_leads_a_command_by_what_stands_right_before_it() {
+    let leads = |before: &str| {
+        let marks = lex(&format!("{before}case x in"), LexOptions::shell("bash")).marks;
+        marks.iter().rev().find(|mark| mark.reason == reason::CASE_STATEMENT).and_then(|mark| mark.command)
+    };
+    for before in ["", "  ", "ls;", "ls &&  ", "(", "(ls) ", "echo a\n", "echo a \n  ", "do ", "ls; then\t", "{ ", "time  "] {
+        assert_eq!(leads(before), Some(true), "{before:?}");
+    }
+    for before in ["echo ", "undo ", "\u{e9}do ", "echo \u{1f600} ", "case "] {
+        assert_eq!(leads(before), Some(false), "{before:?}");
     }
 }
 
