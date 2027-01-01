@@ -8,6 +8,8 @@ use serde_json::json;
 const FILES: usize = 12;
 /// The status, the local commits and the history of one checkout.
 const STARTS: u32 = 3;
+/// The status alone, while no commit and no branch is new.
+const STARTS_AGAIN: u32 = 1;
 
 fn git(dir: &str, args: &[&str]) {
     let all = [&["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"], args].concat();
@@ -79,7 +81,27 @@ fn files_that_landed_and_changed_again_cost_the_same_few_programs() {
     let (held, starts) = world.stop();
     assert!(!held && starts > STARTS, "the session's own text is on the framework's main: {starts} programs");
     let (held, starts) = world.stop();
-    assert!(!held && starts == STARTS, "{starts} programs for {FILES} files");
+    assert!(!held && starts == STARTS_AGAIN, "{starts} programs for {FILES} files");
+}
+
+#[test]
+fn a_ref_that_moves_between_two_stops_is_seen_at_the_second() {
+    let world = world("drift-cost-moved");
+    let at = &world.framework;
+    git(at, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    world.write_all("fn a() { 2 }\n");
+    git(at, &["add", "."]);
+    git(at, &["commit", "-q", "-m", "work"]);
+    world.transcript("fn a() { 2 }\n");
+    assert!(world.stop().0, "the commit is not on the framework's main");
+    git(at, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    world.write_all("fn a() { 9 }\n");
+    let (held, starts) = world.stop();
+    assert!(!held, "the commit reached the framework's main: {starts} programs");
+    world.transcript("fn a() { 9 }\n");
+    git(at, &["commit", "-q", "-am", "more"]);
+    let (held, starts) = world.stop();
+    assert!(held, "a new local commit waits: {starts} programs");
 }
 
 #[test]

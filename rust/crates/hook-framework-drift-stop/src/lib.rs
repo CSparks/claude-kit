@@ -4,6 +4,7 @@
 //! (KIT-T2330), nor does the pin of a submodule one of them still runs in (KIT-D235).
 
 mod in_progress;
+mod kept_git;
 mod landed;
 mod own_runs;
 mod pins;
@@ -22,8 +23,6 @@ use std::collections::BTreeMap;
 use hook_core::{Answer, Budget, Call, Check, Verdict};
 use hook_reply_rules::stop::{field, main_thread_stop, session};
 use hook_session_rules::framework_drift::discover::registered_checkouts_of;
-use hook_session_rules::framework_drift::safe_git::safe_git;
-use hook_session_rules::framework_drift::state::unlanded_work;
 use hook_session_rules::framework_pin::state::UNLANDED_COMMITS;
 use hook_session_rules::Host;
 use kit_base::jspath::{self, Style};
@@ -35,6 +34,7 @@ use kit_store::frameworks::frameworks::load_frameworks;
 use kit_store::registry::{read_registry, registry_path};
 
 use in_progress::Agents;
+use kept_git::{log, unlanded_work};
 use landed::landed;
 use writes::{normal_path, session_writes, Writes};
 
@@ -59,7 +59,7 @@ struct Unfinished {
 /// The holder of each local commit whose every file an agent has in hand. A merge lists no file and has none.
 fn held_commits(checkout: &str, written: &Writes, agents: &mut Agents, host: Host) -> Vec<String> {
     let args = [&["--no-optional-locks", "-C", checkout, "log", "--format=%x01", "--name-only"], &UNLANDED_COMMITS[..]].concat();
-    let listed = safe_git(&args, host);
+    let listed = log(checkout, &args, host);
     let mut holder_of = |relative: &str| {
         let file = normal_path(&jspath::join(Style::native(), &[checkout, relative]));
         written.get(&file).and_then(|write| agents.holder(write, checkout, &file))

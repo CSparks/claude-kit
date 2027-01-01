@@ -123,8 +123,10 @@ fn a_moved_pin_holds_the_session_that_moved_it_once_until_it_is_committed() {
 
     let held = stop(&temp, &game, "mover").run(CHECK).unwrap();
     assert!(held.is_refusal() && format!("{held:?}").contains("rapid-game"), "{held:?}");
-    let again = stop(&temp, &game, "mover").run(CHECK).unwrap();
+    let call = stop(&temp, &game, "mover").build();
+    let again = CHECK.run(&call).expect("a verdict");
     assert!(!again.is_refusal(), "held once per pin: {again:?}");
+    assert_eq!(call.env.starts(), 0, "the recorded pin is known while the project's refs stay");
 
     git(&game, &["commit", "-q", "-am", "pin moved"]);
     touched(&temp, &game, &sub, "later");

@@ -10,6 +10,7 @@ use hook_session_rules::git_answer::Answer;
 use hook_session_rules::Host;
 use kit_base::jspath::{self, Style};
 
+use crate::kept_git::log;
 use crate::writes::{normal_path, Writes, Written};
 
 /// The newest commits of a file that are looked into.
@@ -25,7 +26,7 @@ fn commits(checkout: &str, since: i64, host: Host) -> Vec<(String, i64, HashSet<
         "--no-optional-locks", "-c", "core.quotePath=false", "-C", checkout, "log", &since, "--format=%x01%H %at", "--name-only",
         "--no-renames", "-c", "origin/main",
     ];
-    let listed = safe_git(&args, host);
+    let listed = log(checkout, &args, host);
     let commit = |entry: &str| {
         let mut rows = entry.lines().map(str::trim_end).filter(|row| !row.is_empty());
         let (sha, at) = rows.next()?.split_once(' ')?;

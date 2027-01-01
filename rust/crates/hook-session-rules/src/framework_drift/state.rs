@@ -5,7 +5,7 @@ use kit_base::jspath::{self, Style};
 use kit_base::jstext;
 
 use super::safe_git::{safe_git, verified_git_dir};
-use crate::framework_pin::state::{working_tree, WorkingTree, UNLANDED_COMMITS};
+use crate::framework_pin::state::{working_tree, UNLANDED_COMMITS};
 use crate::git_answer::Answer;
 use crate::Host;
 
@@ -60,12 +60,6 @@ fn commit_times(path: &str, count: usize, host: Host) -> Vec<f64> {
     }
     let out = safe_git(&[&["--no-optional-locks", "-C", path, "log", "--format=%ct"], &UNLANDED_COMMITS[..]].concat(), host);
     lines(out.text()).map(ms).collect()
-}
-
-/// The edits and local commits of the checkout at `path` (absolute), without the stashes and ages of [`read_drift`];
-/// empty for a checkout git is not run in. Starts two gits.
-pub fn unlanded_work(path: &str, host: Host) -> WorkingTree {
-    working_tree(path, "all", &|args| safe_git(args, host))
 }
 
 /// `path` is absolute.

@@ -7,7 +7,6 @@ use std::sync::LazyLock;
 use hook_core::Call;
 use hook_reply_rules::stop::{field, session};
 use hook_session_rules::framework_drift::discover::registered_checkouts_of;
-use hook_session_rules::framework_drift::state::unlanded_work;
 use hook_session_rules::Host;
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
@@ -19,6 +18,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::in_progress::{tail, Agents};
+use crate::kept_git::unlanded_work;
 use crate::writes::{normal_path, session_writes, Writes, MAIN_THREAD};
 
 /// How much of the main transcript's end is read for the messages that hold an agent.

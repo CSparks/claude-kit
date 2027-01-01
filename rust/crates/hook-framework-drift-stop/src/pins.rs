@@ -5,11 +5,15 @@
 use std::path::Path;
 
 use hook_core::Call;
+use hook_file_rules::git_refs::files_answer;
 use hook_file_rules::gitlinks::tree_pin;
+use hook_session_rules::git_answer::Answer;
 use kit_base::jspath::{self, Style};
-use kit_base::{paths, repo_fs};
+use kit_base::{paths, repo_fs, Env};
 use kit_store::frameworks::turn_writes::session_writes;
 use tree_changes::turns_of;
+
+use crate::kept_git::kept;
 
 const SHORT_SHA: usize = 8;
 
@@ -32,7 +36,18 @@ pub fn touched(call: &Call) -> (String, Vec<String>) {
     (root, written)
 }
 
-/// The touched submodules whose checked-out commit the project's HEAD does not record. One git for each.
+/// The commit the project's HEAD records for `path`, empty when none.
+fn recorded(root: &str, path: &str, env: &Env) -> String {
+    let ask = || match tree_pin(root, "HEAD", path, env) {
+        pin if pin.is_empty() => Answer::Failed,
+        pin => Answer::Read(pin),
+    };
+    let answer = if files_answer(env) { kept(root, &format!("pin\0{path}"), ask) } else { ask() };
+    answer.text().to_string()
+}
+
+/// The touched submodules whose checked-out commit the project's HEAD does not record. One git for each when the
+/// project's refs moved since the last stop.
 pub fn moved_pins(call: &Call) -> Vec<MovedPin> {
     let (root, touched) = touched(call);
     touched
@@ -40,7 +55,7 @@ pub fn moved_pins(call: &Call) -> Vec<MovedPin> {
         .filter_map(|path| {
             let folder = jspath::join(Style::native(), &[&root, &path]);
             let head = repo_fs::head_commit(&folder);
-            let recorded = tree_pin(&root, "HEAD", &path, &call.env);
+            let recorded = recorded(&root, &path, &call.env);
             (!head.is_empty() && !recorded.is_empty() && head != recorded).then_some(MovedPin { path, folder, recorded, head })
         })
         .collect()
