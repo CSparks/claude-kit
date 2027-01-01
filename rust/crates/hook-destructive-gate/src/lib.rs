@@ -1,6 +1,6 @@
 //! PreToolUse (Bash, PowerShell): refuses the few commands whose loss neither git nor a later check can undo. The list
 //! is [`list::LIST`]. A command on it that would lose nothing passes, every other command passes, and so does one that
-//! cannot be read (an unresolved quote or variable).
+//! cannot be read (an unresolved variable, or a quote in doubt on its line or above it).
 //!
 //! It takes over the before-command half of `hooks/source-shell-gate.mjs` and `hooks/tree-delete-gate.mjs`.
 //!

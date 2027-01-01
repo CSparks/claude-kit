@@ -6,7 +6,7 @@ use kit_base::Env;
 use kit_shell::command_lead::{command_name, command_word_index, WalkOptions};
 use kit_shell::folder_moves::{folders_per_segment, is_move, Folder};
 use kit_shell::shell_lexer::{lex, LexOptions, Token, TokenKind};
-use kit_shell::shell_segments::{segments, shell_of_tool};
+use kit_shell::shell_segments::{shell_of_tool, surely_run};
 
 const CHAIN: &str = "&&";
 
@@ -38,14 +38,11 @@ pub fn path_in(dir: Option<&str>, path: &str, env: &Env) -> Option<String> {
 }
 
 /// The segments of `command` as commands, one for each folder the shell may be in. A line whose quoting cannot be
-/// resolved gives none. `enters` says whether a `cd` into a folder succeeds.
+/// resolved gives none, nor does any below it. `enters` says whether a `cd` into a folder succeeds.
 pub fn commands(command: &str, tool: &str, cwd: &str, env: &Env, enters: &dyn Fn(&str) -> bool) -> Vec<Command> {
     let shell = shell_of_tool(tool);
     let powershell = shell == "powershell";
-    let split = segments(command, shell);
-    if split.ambiguous() {
-        return Vec::new();
-    }
+    let split = surely_run(command, shell);
     let folders = folders_per_segment(command, &split.parts, cwd, shell, env, enters);
     let mut found = Vec::new();
     // The folders the last move of this `&&` chain left: what follows it runs only where the move succeeded.

@@ -14,7 +14,7 @@ pub use crate::inert_heredoc::inert_text;
 pub use crate::shell_lexer_rules::{is_typographic_quote, reads_typographic_quote};
 
 use crate::js;
-use crate::shell_lexer::{lex, Ambiguity, LexOptions, Token, TokenKind};
+use crate::shell_lexer::{lex, reason, Ambiguity, LexOptions, Mark, Token, TokenKind};
 
 pub const AMBIGUOUS_MESSAGE: &str =
     "Ambiguous shell quoting: rewrite the command without escaped quotes, or put the code in a scratchpad file.";
@@ -74,6 +74,29 @@ pub fn segments(cmd: &str, shell: &str) -> Segments {
         units = without_comments(units, &lexed.tokens);
     }
     Segments { parts: pieces(&units, &lexed.tokens), ambiguity: lexed.ambiguity, text }
+}
+
+/// Where reading `text` stops being sure: at the first mark of doubt, or before it at a quoted substitution that opens a
+/// heredoc, whose body may hold quotes of its own.
+fn first_doubt(text: &[u16], marks: &[Mark]) -> usize {
+    let opens_heredoc = |mark: &Mark| {
+        let line = js::slice(text, mark.at, js::find(text, b'\n', mark.at).unwrap_or(text.len()));
+        mark.reason == reason::QUOTED_SUBSTITUTION && line.windows(2).any(|pair| pair == [js::u(b'<'), js::u(b'<')])
+    };
+    marks.iter().find(|mark| mark.is_doubt() || opens_heredoc(mark)).map_or(0, |mark| mark.at)
+}
+
+/// The segments a shell runs whatever it makes of the quoting: of an ambiguous command, those of the lines above the first
+/// one in doubt. Bash runs each whole line before it reads the next, so a quote that never closes stops none above it.
+pub fn surely_run(cmd: &str, shell: &str) -> Segments {
+    let mut read = segments(cmd, shell);
+    while read.ambiguous() {
+        let units = js::units(&read.text);
+        let doubt = first_doubt(&units, &lex(&read.text, LexOptions::shell(shell)).marks);
+        let Some(end) = js::slice(&units, 0, doubt).iter().rposition(|&c| c == js::u(b'\n')) else { return Segments::default() };
+        read = segments(&js::string(&units[..end]), shell);
+    }
+    read
 }
 
 /// The escape-rule name [`segments`] takes for a hook payload's tool.

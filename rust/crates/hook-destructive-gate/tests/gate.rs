@@ -7,6 +7,7 @@ use hook_core::testing::{TempDir, TestCall};
 use hook_destructive_gate::list::{listed, LIST};
 use hook_destructive_gate::CHECK;
 use kit_base::Env;
+use kit_shell::lead_command_walk::MAX_NESTING;
 use serde_json::json;
 
 struct Project {
@@ -299,6 +300,29 @@ fn text_that_names_a_listed_command_passes_and_so_does_a_line_that_cannot_be_rea
         "git reset --hard 'oops",
         "cd \"$S\" && git reset --hard",
     ]);
+}
+
+#[test]
+fn a_listed_command_beside_deeply_nested_text_is_refused() {
+    let project = Project::new();
+    project.temp.write("repo/src/a.rs", "changed\n");
+    for deep in [MAX_NESTING, MAX_NESTING + 1, 200] {
+        let text = format!("echo \"{}date{}\"", "a $(echo ".repeat(deep), ")".repeat(deep));
+        project.refused(&[&format!("{text} && git reset --hard"), &format!("git reset --hard; {text}")]);
+        project.passed(&[&text]);
+    }
+}
+
+/// Bash runs each line before it reads the next, so a quote left open stops only its own line and those below.
+#[test]
+fn a_listed_command_above_a_line_that_cannot_be_read_is_refused() {
+    let project = Project::new();
+    project.temp.write("repo/src/a.rs", "changed\n");
+    for open in ["echo \"oops", "echo 'oops", "echo $(oops", "echo \"$(oops\"", "echo `oops", "case x in"] {
+        project.refused(&[&format!("git reset --hard\n{open}"), &format!("ls; cd src && git checkout -- .\necho \"$(date)\"\n{open}")]);
+        project.passed(&[&format!("git status\n{open}"), &format!("git reset --hard; {open}"), &format!("{open}\ngit reset --hard")]);
+    }
+    project.passed(&["git add src\ngit commit -m \"$(cat <<'EOF'\nIt said \"no\ngit reset --hard\nrm -rf src\nEOF\n)\""]);
 }
 
 /// The advice of the worktree guard's refusal of `git stash`, over uncommitted files.

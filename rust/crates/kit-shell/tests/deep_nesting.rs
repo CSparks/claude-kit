@@ -1,11 +1,13 @@
 //! A line with thousands of groups or substitutions is read in time that grows with its length: every check of every
-//! session reads its command in one process. The command strings are data and are never run.
+//! session reads its command in one process. The answer does not depend on the depth, for a gate lets an ambiguous line
+//! pass. The command strings are data and are never run.
 
 use std::time::{Duration, Instant};
 
 use kit_shell::command_leads::without_data_segment_arguments;
-use kit_shell::lead_command_walk::MAX_NESTING;
-use kit_shell::shell_segments::segments;
+use kit_shell::js;
+use kit_shell::shell_lexer_spans::ReadAhead;
+use kit_shell::shell_segments::{segments, surely_run};
 
 const MANY: usize = 20_000;
 /// Far above what a linear reading takes in a debug build beside other builds, and far below a quadratic one.
@@ -24,6 +26,7 @@ fn thousands_of_groups_hold_no_reading_up() {
         ("quoted, unclosed", format!("echo \"{}\"", "a $(".repeat(MANY))),
         ("quoted, closed", format!("echo \"{}\"", nested("a $(", MANY, "ls"))),
         ("quote unclosed", format!("echo \"{}", "a $(".repeat(MANY))),
+        ("unclosed on many lines", "echo \"$(\n".repeat(MANY)),
     ] {
         let start = Instant::now();
         without_data_segment_arguments(&text);
@@ -32,18 +35,55 @@ fn thousands_of_groups_hold_no_reading_up() {
             let start = Instant::now();
             segments(&text, shell);
             assert!(start.elapsed() < LIMIT, "{name} in {shell}: {:?}", start.elapsed());
+            let start = Instant::now();
+            surely_run(&text, shell);
+            assert!(start.elapsed() < LIMIT, "{name} run by {shell}: {:?}", start.elapsed());
         }
     }
 }
 
 #[test]
-fn a_quoted_substitution_is_read_to_the_limit_and_ambiguous_past_it() {
-    let quoted = |inside: &str| format!("echo \"{inside}\" && rm a");
-    let ambiguous = |inside: &str| segments(&quoted(inside), "bash").ambiguous();
-    assert!(!ambiguous(&nested("echo $(", MAX_NESTING, "ls")));
-    assert!(ambiguous(&nested("echo $(", MAX_NESTING + 1, "ls")));
-    // Only nesting counts: neither those side by side nor the brackets of a sum.
-    for harmless in ["$(ls) ".repeat(MAX_NESTING * 3), format!("$(a {})", "$(b) ".repeat(MAX_NESTING * 3)), nested("$((1 + (", 1, "2") + ")))", "$(((((((1)))))))".to_string()] {
-        assert!(!ambiguous(&harmless), "{harmless}");
+fn a_quoted_substitution_is_read_the_same_however_deep_it_is() {
+    for deep in [1, 4, 5, 6, 500] {
+        let read = |inside: &str| segments(&format!("echo \"{}\" && rm a", nested("echo $(", deep, inside)), "bash");
+        let plain = read("ls");
+        assert!(!plain.ambiguous() && plain.parts.len() == 2 && plain.parts[1].text == " rm a", "{deep}");
+        assert!(read("echo \"q\"").ambiguous(), "{deep}");
     }
+}
+
+/// What one scan remembers of the substitutions it passed is what a scan of each would say.
+#[test]
+fn a_remembered_answer_is_the_one_a_new_scan_gives() {
+    const PIECES: [&str; 16] = ["$(", "$(", "$(", "(", ")", ")", ")", "\"", "'", " #", " ", "\n", "<<a", "\na\n", "\\", "b"];
+    let mut seed = 7u64;
+    let mut next = |below: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) as usize % below
+    };
+    let mut held = [0usize; 2];
+    for _ in 0..40_000 {
+        let text: String = (0..4 + next(24)).map(|_| PIECES[next(PIECES.len())]).collect();
+        let units = js::units(&text);
+        let mut ahead = ReadAhead::default();
+        for at in (0..units.len()).filter(|&at| js::starts_with(&units, at, "$(")) {
+            let fresh = ReadAhead::default().holds_quote(&units, at, b'\\');
+            assert_eq!(ahead.holds_quote(&units, at, b'\\'), fresh, "at {at} of {text:?}");
+            held[usize::from(fresh)] += 1;
+        }
+    }
+    assert!(held.iter().all(|&count| count > 10_000), "{held:?}");
+}
+
+#[test]
+fn of_a_line_in_doubt_the_lines_above_it_are_surely_run() {
+    let run = |command: &str| surely_run(command, "bash").parts.into_iter().map(|part| part.text.trim().to_string()).collect::<Vec<_>>();
+    assert_eq!(run("a 'b c' && d"), ["a 'b c'", "d"]);
+    for doubt in ["echo \"oops", "echo 'oops", "echo $(oops", "echo \"$(oops\"", "echo `oops", "case x in"] {
+        assert_eq!(run(&format!("a; b\n{doubt}")), ["a", "b"], "{doubt}");
+        assert!(run(&format!("a; {doubt}")).concat().is_empty(), "{doubt}");
+        assert!(run(&format!("{doubt}\na")).concat().is_empty(), "{doubt}");
+    }
+    assert_eq!(run("a\nb \"c\n$(d \"e\")\" f"), ["a"], "the doubt stands in a quote that opens a line above");
+    assert_eq!(run("a\nb \"$(cat <<'X'\nsay \"c\nd\nX\n)\"\ne"), ["a"], "text of a heredoc is no command");
 }

@@ -90,7 +90,7 @@ pub fn answer(name: &str, s: &str) -> Option<Value> {
             .collect(),
         "holdsQuote" => indexes(&units, |i| js::starts_with(&units, i, "$("))
             .into_iter()
-            .map(|i| Value::Bool(spans::substitution_holds_quote(&units, i, b'\\')))
+            .map(|i| Value::Bool(spans::ReadAhead::default().holds_quote(&units, i, b'\\')))
             .chain(at(b'`').into_iter().map(|i| Value::Bool(spans::backtick_holds_quote(&units, i))))
             .collect(),
         // The JavaScript reads no shell; `bash` is what an unnamed caller there gets for heredocs.

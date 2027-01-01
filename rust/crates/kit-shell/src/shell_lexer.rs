@@ -62,6 +62,13 @@ pub struct Mark {
     pub command: Option<bool>,
 }
 
+impl Mark {
+    /// True when it leaves the quoting of the line in doubt.
+    pub fn is_doubt(&self) -> bool {
+        AMBIGUOUS.contains(&self.reason) && (self.reason != reason::CASE_STATEMENT || self.command == Some(true))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ambiguity {
     pub reason: &'static str,
@@ -121,9 +128,7 @@ pub fn lex(text: &str, options: LexOptions) -> Lexed {
     }
     marks.sort_by_key(|m| m.at);
     tokens.sort_by_key(|t| t.start);
-    let first = AMBIGUOUS.iter().find_map(|&wanted| {
-        marks.iter().find(|m| m.reason == wanted && (m.reason != reason::CASE_STATEMENT || m.command == Some(true)))
-    });
+    let first = AMBIGUOUS.iter().find_map(|&wanted| marks.iter().find(|m| m.reason == wanted && m.is_doubt()));
     let ambiguity = first.map(|m| describe(&src, m.reason, m.at));
     Lexed { tokens, marks, ambiguity }
 }

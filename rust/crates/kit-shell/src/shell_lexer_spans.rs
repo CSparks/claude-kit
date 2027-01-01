@@ -1,8 +1,9 @@
 //! Where the multi-line spans the lexer reads end: heredoc bodies, PowerShell here-strings, and the substitutions inside
 //! a double-quoted string whose inner quotes a plain quote pairing would misread.
 
+use std::collections::HashMap;
+
 use crate::js::{at, find, in_set, is, slice, starts_with, u};
-use crate::lead_command_walk::MAX_NESTING;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Heredoc {
@@ -121,12 +122,33 @@ fn skip_bodies(text: &[u16], newline: usize, pending: &[Heredoc]) -> Option<usiz
     Some(k - 1)
 }
 
+/// The substitutions of one text that were read ahead to their end.
+#[derive(Default)]
+pub struct ReadAhead {
+    passed: HashMap<usize, bool>,
+}
+
+impl ReadAhead {
+    /// True when the `$(...)` at `at_index` of the text holds a quote or never closes. `escape` is the same at each call.
+    pub fn holds_quote(&mut self, text: &[u16], at_index: usize, escape: u8) -> bool {
+        match self.passed.get(&(at_index + 1)) {
+            Some(known) => *known,
+            None => holds_quote(text, at_index, escape, &mut self.passed),
+        }
+    }
+}
+
 /// True when the `$(...)` at `at_index` holds a double quote outside its heredoc bodies, comments and single quotes, or
-/// never closes, or holds others nested deeper than [`MAX_NESTING`].
-pub fn substitution_holds_quote(text: &[u16], at_index: usize, escape: u8) -> bool {
-    let mut depth = 0isize;
-    // The depth each open substitution stands at, this one first.
-    let mut open = Vec::new();
+/// never closes. Every bracket passed on the way is answered in `passed` too, by its index: a scan of its own would read
+/// the same from there, unless a heredoc of the line around it is still to come.
+fn holds_quote(text: &[u16], at_index: usize, escape: u8, passed: &mut HashMap<usize, bool>) -> bool {
+    let mut open: Vec<Option<usize>> = Vec::new();
+    let found = scan_group(text, at_index, escape, &mut open, passed);
+    passed.extend(open.into_iter().flatten().map(|bracket| (bracket, true)));
+    found
+}
+
+fn scan_group(text: &[u16], at_index: usize, escape: u8, open: &mut Vec<Option<usize>>, passed: &mut HashMap<usize, bool>) -> bool {
     let mut pending: Vec<Heredoc> = Vec::new();
     let mut j = at_index + 1;
     while j < text.len() {
@@ -167,18 +189,11 @@ pub fn substitution_holds_quote(text: &[u16], at_index: usize, escape: u8) -> bo
             continue;
         }
         if c == u(b'(') {
-            depth += 1;
-            if at(text,j as isize - 1) == Some(u(b'$')) {
-                open.push(depth);
-                if open.len() > MAX_NESTING {
-                    return true;
-                }
-            }
+            open.push(pending.is_empty().then_some(j));
         }
         if c == u(b')') {
-            open.pop_if(|opened| *opened == depth);
-            depth -= 1;
-            if depth == 0 {
+            passed.extend(open.pop().flatten().map(|bracket| (bracket, false)));
+            if open.is_empty() {
                 return false;
             }
         }

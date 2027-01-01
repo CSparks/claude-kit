@@ -1,11 +1,11 @@
 //! The package names an install command adds. The line is split as the shell splits it, so only the words of the install
-//! itself are read. A line whose quoting cannot be resolved adds none.
+//! itself are read. A line whose quoting cannot be resolved adds none, nor does any below it.
 
 use std::sync::LazyLock;
 
 use kit_shell::command_lead::{command_name, command_word_index, WalkOptions};
 use kit_shell::shell_lexer::{words, LexOptions};
-use kit_shell::shell_segments::segments;
+use kit_shell::shell_segments::surely_run;
 use regex::Regex;
 
 /// A package manager: the words that add a package, and the options whose value is the next word.
@@ -44,12 +44,8 @@ fn added(command: &str, shell: &str, managers: &[Manager]) -> Vec<String> {
     if !managers.iter().any(|manager| command.contains(manager.name)) {
         return Vec::new();
     }
-    let split = segments(command, shell);
-    if split.ambiguous() {
-        return Vec::new();
-    }
     let mut found = Vec::new();
-    for part in &split.parts {
+    for part in &surely_run(command, shell).parts {
         let tokens = words(&part.text, LexOptions::shell(shell));
         let values: Vec<&str> = tokens.iter().filter(|t| !t.redirect && t.raw != "{").map(|t| t.value.as_str()).collect();
         let Some(at) = command_word_index(&values, &WalkOptions::default()) else { continue };

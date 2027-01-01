@@ -6,7 +6,7 @@ use super::{reason, Mark, Token, TokenKind};
 use crate::js::{self, u};
 use crate::redirection_operator::belongs_to_redirection;
 use crate::shell_lexer_rules::Rules;
-use crate::shell_lexer_spans::{self as spans, Heredoc};
+use crate::shell_lexer_spans::{self as spans, Heredoc, ReadAhead};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Quote {
@@ -58,6 +58,7 @@ pub(super) struct State<'a> {
     inert: Inert,
     pending: Vec<Heredoc>,
     line_start: usize,
+    ahead: ReadAhead,
 }
 
 const BASH_DOUBLE_ESCAPES: &str = "$`\"\\\n";
@@ -71,7 +72,7 @@ impl<'a> State<'a> {
         State {
             src, rules, blind, spans, tokens: Vec::new(), marks: Vec::new(), stack: Vec::new(), backtick: None,
             quote: Quote::None, quote_at: 0, word: None, target: false, escaped_to: None, glued_at: None,
-            inert: Inert::None, pending: Vec::new(), line_start: 0,
+            inert: Inert::None, pending: Vec::new(), line_start: 0, ahead: ReadAhead::default(),
         }
     }
 
@@ -179,7 +180,7 @@ impl<'a> State<'a> {
         if substitution || tick {
             self.mark(reason::QUOTED_SUBSTITUTION, i);
         }
-        if substitution && rules.subs && spans::substitution_holds_quote(src, i, rules.escape.unwrap_or(b'\\')) {
+        if substitution && rules.subs && self.ahead.holds_quote(src, i, rules.escape.unwrap_or(b'\\')) {
             self.mark(reason::QUOTE_IN_SUBSTITUTION, i);
         }
         if tick && spans::backtick_holds_quote(src, i) {

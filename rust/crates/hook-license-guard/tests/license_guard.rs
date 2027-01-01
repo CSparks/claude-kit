@@ -6,6 +6,7 @@ use hook_core::testing::{TempDir, TestCall};
 use hook_core::{Answer, Call};
 use hook_license_guard::{judge, Live, Registry, Reply, CHECK};
 use kit_base::{exec, Env};
+use kit_shell::lead_command_walk::MAX_NESTING;
 use serde_json::{json, Value};
 
 fn npm_packages(command: &str) -> Vec<String> {
@@ -128,6 +129,23 @@ fn package_names_are_read_as_the_javascript_reads_them() {
     assert_eq!(npm_packages("npm\u{a0}install g"), ["g"]);
     assert_eq!(npm_packages("xnpm install h"), Vec::<String>::new());
     assert_eq!(cargo_packages("cargo add serde@1 --features derive; cargo build"), ["serde@1"]);
+}
+
+#[test]
+fn an_install_beside_deeply_nested_text_is_read() {
+    for deep in [MAX_NESTING, MAX_NESTING + 1, 200] {
+        let text = format!("echo \"{}date{}\"", "a $(echo ".repeat(deep), ")".repeat(deep));
+        assert_eq!(npm_packages(&format!("{text} && npm install gpl-pkg")), ["gpl-pkg"], "{deep}");
+        assert_eq!(cargo_packages(&format!("cargo add copyleft; {text}")), ["copyleft"], "{deep}");
+    }
+}
+
+#[test]
+fn an_install_above_a_line_that_cannot_be_read_is_read() {
+    for open in ["echo \"oops", "echo $(oops", "echo \"$(oops\""] {
+        assert_eq!(npm_packages(&format!("npm install gpl-pkg\n{open}")), ["gpl-pkg"], "{open}");
+        assert!(npm_packages(&format!("npm install gpl-pkg; {open}")).is_empty(), "bash runs nothing of it: {open}");
+    }
 }
 
 #[test]
