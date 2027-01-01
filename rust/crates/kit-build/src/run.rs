@@ -282,7 +282,11 @@ pub fn run_gated(build: &Build) -> i32 {
         // A round's member compiled with it; any other may only be able to repeat a failure.
         let known = (outcome.round.is_none() && judged.speaks_for_others()).then(|| known_break::standing(&scope.scope, &flags, &writer, now_ms(), machine.place())).flatten();
         let Some(known) = known else {
-            if outcome.round.is_some() || told.marks_left_ms == 0 || !edits_on_their_way(&scope.scope, machine.place()) {
+            if outcome.round.is_some() || !edits_on_their_way(&scope.scope, machine.place()) {
+                break (outcome, slot, waiting_starts);
+            }
+            if told.marks_left_ms == 0 {
+                eprintln!("[build-budget] starting although edits of one message are still landing: it has waited for them as long as a build may, so it may compile half of that change");
                 break (outcome, slot, waiting_starts);
             }
             // A build holding its cores would hold the message's next edit, and each would wait for the other.

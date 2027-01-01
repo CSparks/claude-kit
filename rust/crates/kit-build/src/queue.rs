@@ -187,6 +187,15 @@ fn cause(seen: &Seen, ticket: &Value, own: &str, window: bool, quiet: bool) -> C
     }
 }
 
+/// The cores the build of `ticket` would get now if no edit were under way.
+fn granted_now(seen: &Seen, ticket: &Value, name: &str) -> i64 {
+    if seen.is_idle(ticket, name) {
+        return 0;
+    }
+    let line: Vec<(&str, bool)> = seen.tickets.iter().filter(|t| text(t, "name") == name || !seen.is_idle(t, name)).map(|t| (text(t, "name"), seen.grant(t) > 0)).collect();
+    if may_start(name, &line, seen.now_ms) { seen.grant(ticket) } else { 0 }
+}
+
 /// Waits until this build holds cores, or `waiting` gives up.
 pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -> io::Result<Outcome> {
     let asked_ms = now_ms();
@@ -247,6 +256,7 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
         // A member waits for its turn alone: the round compiled for it, and every edit waits for the round.
         if let Some(record) = round_of(&seen.holds, &name) {
             is_member = true;
+            gate.end_mark_time();
             let named = ticket.named();
             let granted = if is_on_turn(record, &name) && seen.lock_of(&named).is_none() { seen.grant_on_turn(&named) } else { 0 };
             if granted > 0 {
@@ -301,10 +311,11 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
         if let Some(blocker) = seen.lock_of(&named) {
             report_long_hold(&machine.dir, blocker, &seen.tickets, seen.now_ms);
         }
-        if window.is_none() && quiet.is_none() && !seen.is_idle(&named, &name) {
-            let line: Vec<(&str, bool)> =
-                seen.tickets.iter().filter(|t| text(t, "name") == name || !seen.is_idle(t, &name)).map(|t| (text(t, "name"), seen.grant(t) > 0)).collect();
-            let granted = if may_start(&name, &line, seen.now_ms) { seen.grant(&named) } else { 0 };
+        let granted = granted_now(&seen, &named, &name);
+        if granted == 0 {
+            gate.end_mark_time();
+        }
+        if window.is_none() && quiet.is_none() {
             if granted > 0 && turn.is_none() {
                 turn = GrantTurn::take(&machine.dir, TURN_WAIT)?;
                 if turn.is_some() {

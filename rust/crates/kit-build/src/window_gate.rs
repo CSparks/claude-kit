@@ -146,6 +146,12 @@ impl<'a> StartGate<'a> {
         self.on_marks_ms
     }
 
+    /// Something else than an edit let through keeps the build from starting, so the time from the last reading to the next
+    /// is not time spent on one.
+    pub fn end_mark_time(&mut self) {
+        self.marked_at = None;
+    }
+
     /// Lets waiting edits and the fix of a broken crate go first (`edits_first`).
     pub fn edits_first(mut self, on: bool) -> StartGate<'a> {
         self.first.on = on;
@@ -177,10 +183,14 @@ impl<'a> StartGate<'a> {
         self.follow(&blocking, now_ms, at);
         let ahead = self.first.window(self.scope, now_ms, at)?;
         self.yields = ahead.is_some();
+        if waiting > 0 || ahead.is_some() {
+            self.end_mark_time();
+        }
         if ahead.is_some() {
             return Ok(ahead);
         }
         if let Some(fix) = fix_turn_window(self.scope, self.writer, now_ms, at)? {
+            self.end_mark_time();
             return Ok(Some(fix));
         }
         let Some(first) = blocking.into_iter().next() else { return Ok(None) };
