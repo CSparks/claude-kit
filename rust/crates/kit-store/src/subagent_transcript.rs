@@ -214,7 +214,9 @@ pub struct MessageEdits {
     pub message: String,
     /// The files they name, as sent.
     pub files: Vec<String>,
-    /// Whether one of them has already succeeded.
+    /// The ids of those sent before this one.
+    pub ahead: Vec<String>,
+    /// Whether the transcript holds the answer of one that succeeded. Answers are written late: a missing one tells nothing.
     pub landed: bool,
     /// What the calls sent after this one ask for, in their order, where they have no result yet.
     pub later: Vec<Map<String, Value>>,
@@ -264,8 +266,9 @@ pub fn message_edits(path: &str, tool_use_id: &str) -> Option<MessageEdits> {
     let others = ids.iter().zip(&inputs).filter(|(id, _)| *id != tool_use_id && !failed(id)).map(|(_, input)| input.clone()).collect();
     let later = ids.iter().zip(inputs).skip(behind).filter(|(id, _)| waiting(id)).map(|(_, input)| input).collect();
     let ahead = ids.iter().zip(&files).take_while(|(id, _)| *id != tool_use_id);
-    let refused = ahead.filter(|(id, _)| failed(id)).map(|(_, file)| file.clone()).collect();
-    Some(MessageEdits { message, files, landed, later, others, refused })
+    let refused = ahead.clone().filter(|(id, _)| failed(id)).map(|(_, file)| file.clone()).collect();
+    let ahead = ahead.map(|(id, _)| id.clone()).collect();
+    Some(MessageEdits { message, files, ahead, landed, later, others, refused })
 }
 
 /// The non-blank lines of the file's last 16 KiB.

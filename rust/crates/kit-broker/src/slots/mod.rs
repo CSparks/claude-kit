@@ -22,6 +22,7 @@ pub mod finished_ack;
 pub mod git;
 pub mod grant_turn;
 pub mod iso_time;
+pub mod landed_edits;
 pub mod queue_order;
 pub mod readout;
 pub mod slot_write;

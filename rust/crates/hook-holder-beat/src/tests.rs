@@ -7,6 +7,8 @@ use hook_core::testing::{TempDir, TestCall};
 use kit_base::Clock;
 use kit_broker::lock::hostname;
 use kit_broker::slots::build_write_hold::note_edit_landed;
+use kit_broker::slots::landed_edits::note_landed;
+use kit_broker::slots::write_window::Place;
 use serde_json::json;
 
 use super::*;
@@ -69,6 +71,32 @@ fn an_edit_that_meets_the_hold_after_its_mark_waits_and_drops_the_mark() {
         assert_eq!(ends.join().unwrap(), 0);
     });
     assert_eq!(marks(&temp).len(), 1, "it is on its way to landing");
+}
+
+/// Once an edit of the message has landed, the mark of its crate stays while the next one waits, though the transcript does
+/// not hold the landed one's answer yet: a build would compile the half.
+#[test]
+fn a_half_landed_message_keeps_its_mark_while_an_edit_waits() {
+    for landed in [false, true] {
+        let temp = game("mark-half");
+        let mut call = call(&temp, "src/lib.rs");
+        let named = |id: &str, file: &str| {
+            let input = json!({ "file_path": temp.path(&format!("repo/{file}")) });
+            format!("{}\n", json!({ "type": "assistant", "message": { "id": "m1", "content": [{ "type": "tool_use", "id": id, "name": "Edit", "input": input }] } }))
+        };
+        let transcript = temp.write("agent-a.jsonl",&format!("{}{}", named("t1", "src/other.rs"), named("t2", "src/lib.rs")));
+        let input = json!({ "file_path": temp.path("repo/src/lib.rs"), "old_string": "x", "new_string": "y" });
+        let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_use_id": "t2", "transcript_path": transcript, "session_id": "s", "agent_id": "a", "tool_input": input });
+        call.payload = TestCall::new(payload).build().payload;
+        let edit = Edit::of(&call).unwrap();
+        if landed {
+            note_landed("t1", WRITER, edit.now, Place { cwd: &call.cwd, env: &call.env }).unwrap();
+        }
+        edit.mark_the_message(WRITER).unwrap();
+        assert_eq!(marks(&temp).len(), 1);
+        edit.unmark_waiting(WRITER);
+        assert_eq!(marks(&temp).len(), usize::from(landed));
+    }
 }
 
 #[test]

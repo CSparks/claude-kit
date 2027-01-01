@@ -13,10 +13,12 @@ use kit_base::local_path::LocalPath;
 use kit_broker::build_globs::is_build_input;
 use kit_broker::slots::admitted_edit::{mark_tree, message_mark, unmark_call};
 use kit_broker::slots::build_write_hold::unmark_admitted;
+use kit_broker::slots::landed_edits::any_landed;
 use kit_broker::slots::tree_hold::Tree;
 use kit_broker::slots::write_window::Place;
 use kit_store::frameworks::turn_writes::repo_relative;
 use kit_store::subagent_transcript::{message_edits, MessageEdits};
+use kit_store::tool_writes::writer_id;
 use serde_json::{Map, Value};
 
 use crate::{removed_in_use, Edit, Refused, HOLDER_CHECK};
@@ -29,15 +31,21 @@ fn source_crate(file: &str) -> Option<String> {
 }
 
 impl<'a> Edit<'a> {
-    /// Read again only when the transcript has grown: one judgement asks for it several times.
+    /// Read again only when the transcript has grown: one judgement asks for it several times. An edit whose answer the
+    /// transcript does not hold yet counts as landed by the note made when it did.
     fn message(&self) -> Option<Rc<MessageEdits>> {
+        let read = || {
+            let mut message = message_edits(&self.call.transcript(), self.call.payload.tool_use_id())?;
+            message.landed |= any_landed(&message.ahead, &writer_id(self.session, &self.agent), self.now, self.place());
+            Some(Rc::new(message))
+        };
         let transcript = LocalPath::full(&self.call.transcript())?;
         let size = transcript.metadata().ok()?.len();
-        let mut read = self.read_message.borrow_mut();
-        if read.as_ref().is_none_or(|(at, _)| *at != size) {
-            *read = Some((size, message_edits(transcript.as_str(), self.call.payload.tool_use_id()).map(Rc::new)));
+        let mut kept = self.read_message.borrow_mut();
+        if kept.as_ref().is_none_or(|(at, _)| *at != size) {
+            *kept = Some((size, read()));
         }
-        read.as_ref().and_then(|(_, message)| message.clone())
+        kept.as_ref().and_then(|(_, message)| message.clone())
     }
 
     /// The path a call of the message names; None for one of another machine, which nothing here may ask about.

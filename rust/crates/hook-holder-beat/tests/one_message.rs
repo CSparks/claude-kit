@@ -5,6 +5,8 @@ use std::process::Command;
 use hook_core::testing::{TempDir, TestCall};
 use hook_holder_beat::CHECK;
 use kit_broker::lock::hostname;
+use kit_broker::slots::landed_edits::note_landed;
+use kit_broker::slots::write_window::Place;
 use serde_json::{json, Value};
 
 const SLOT: &str = "slots/slot-000";
@@ -228,6 +230,24 @@ fn a_message_that_already_landed_an_edit_is_judged_file_by_file() {
     game.names("m1", "b", "src/door.rs");
     game.names("m1", "c", "src/ball.rs");
     game.answered("a", false);
+    assert_eq!(game.door("b"), None);
+}
+
+/// KIT-T2718: the harness writes an answer about a tenth of a second late, when the next edit is judged already.
+#[test]
+fn an_edit_that_landed_counts_before_the_transcript_holds_its_answer() {
+    let game = Crate::ball_is_taken();
+    for (id, file) in [("a", "src/lib.rs"), ("b", "src/door.rs"), ("c", "src/ball.rs")] {
+        game.names("m1", id, file);
+    }
+    let note = |call: &str| {
+        let env = kit_base::Env::from_pairs([("CLAUDE_KIT_BUILD_SLOT_DIR", game.temp.path("slots").as_str())]);
+        note_landed(call, "s|mine", kit_base::Clock::system().now_ms, Place { cwd: "", env: &env }).unwrap();
+    };
+    note("z");
+    assert!(game.door("b").is_some(), "only another message's edit has landed");
+    note("a");
+    std::fs::remove_dir_all(game.temp.path("slots/message-refusals")).unwrap();
     assert_eq!(game.door("b"), None);
 }
 

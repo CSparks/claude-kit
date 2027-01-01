@@ -7,8 +7,10 @@ use kit_base::Clock;
 use kit_broker::lock::hostname;
 use kit_broker::slots::admitted_edit::{is_marked, mark, mark_tree, marks_in, message_mark, MARK_S};
 use kit_broker::slots::iso_time::iso_string;
+use kit_broker::slots::landed_edits::any_landed;
 use kit_broker::slots::tree_hold::Tree;
 use kit_broker::slots::write_window::Place;
+use kit_store::tool_writes::writer_id;
 use serde_json::{json, Value};
 
 const WRITER: &str = "s|a";
@@ -53,10 +55,10 @@ fn the_message_mark_goes_with_the_last_edit_of_the_message() {
         json!({ "type": "assistant", "message": { "id": "m1", "content": [{ "type": "tool_use", "id": id, "name": "Edit", "input": input }] } }).to_string()
     };
     let transcript = temp.write("agent.jsonl", &format!("{}\n{}\n", edit("t1"), edit("t2")));
-    let landed = |id: &str| {
+    let ends = |event: &str, id: &str| {
         let mut call = landing(&temp, "src/lib.rs");
         let input = json!({ "file_path": temp.path("repo/src/lib.rs") });
-        let payload = json!({ "hook_event_name": "PostToolUse", "tool_name": "Edit", "session_id": "s", "tool_use_id": id, "transcript_path": transcript, "tool_input": input });
+        let payload = json!({ "hook_event_name": event, "tool_name": "Edit", "session_id": "s", "tool_use_id": id, "transcript_path": transcript, "tool_input": input });
         call.payload = TestCall::new(payload).build().payload;
         CHECK.run(&call).unwrap();
     };
@@ -64,10 +66,11 @@ fn the_message_mark_goes_with_the_last_edit_of_the_message() {
     let (at, root) = (Place { cwd: &call.cwd, env: &call.env }, temp.path("repo"));
     mark_tree(&Tree { root: root.clone(), recursive: true }, WRITER, &message_mark("m1"), Clock::system().now_ms, at).unwrap();
     let standing = || marks_in(&[root.as_str()], Clock::system().now_ms, at).unwrap().len();
-    landed("t1");
-    assert_eq!(standing(), 1, "an edit of the message is still to come");
-    landed("t2");
-    assert_eq!(standing(), 0);
+    let noted = |id: &str| any_landed(&[id.to_string()], &writer_id("s", ""), call.clock.now_ms, at);
+    ends("PostToolUse", "t1");
+    assert_eq!((standing(), noted("t1")), (1, true), "an edit of the message is still to come");
+    ends("PostToolUseFailure", "t2");
+    assert_eq!((standing(), noted("t2")), (0, false));
 }
 
 #[test]
