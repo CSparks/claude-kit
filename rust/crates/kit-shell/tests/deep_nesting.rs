@@ -35,7 +35,10 @@ fn thousands_of_groups_hold_no_reading_up() {
         ("parameters", "a ${x:-".repeat(MANY)),
         ("parameters with quotes", "a \"${x%'b'}\" ".repeat(MANY)),
         ("arithmetic unclosed", "$((1 ".repeat(MANY)),
-        ("heredocs", "a <<E\nb\nE\n".repeat(MANY)),    ] {
+        ("heredocs", "a <<E\nb\nE\n".repeat(MANY)),
+        ("heredocs unclosed", "a <<E\n".repeat(MANY)),
+        ("heredocs unclosed, each of its own name", (0..MANY).map(|n| format!("a <<-E{n}\n")).collect()),
+    ] {
         let start = Instant::now();
         without_data_segment_arguments(&text);
         assert!(start.elapsed() < LIMIT, "{name}: {:?}", start.elapsed());

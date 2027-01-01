@@ -59,9 +59,29 @@ pub fn terminates(line: &[u16], heredoc: &Heredoc) -> bool {
     line[tabs..] == heredoc.word[..]
 }
 
-/// True when a line from `from` on ends the body.
-pub fn has_terminator(text: &[u16], from: usize, heredoc: &Heredoc) -> bool {
-    slice(text, from, text.len()).split(|&c| c == u(b'\n')).any(|line| terminates(line, heredoc))
+/// Where each line of a text stands last, read once at the first question, so that a text of many heredocs is not searched
+/// again for each.
+#[derive(Default)]
+pub struct LastLines<'a> {
+    /// By the line as it stands, and by the line without its leading tabs.
+    starts: Option<[HashMap<&'a [u16], usize>; 2]>,
+}
+
+impl<'a> LastLines<'a> {
+    /// True when a line of `text` from `from` on, the start of one, ends the body.
+    pub fn has_terminator(&mut self, text: &'a [u16], from: usize, heredoc: &Heredoc) -> bool {
+        let starts = self.starts.get_or_insert_with(|| {
+            let (mut whole, mut stripped) = (HashMap::new(), HashMap::new());
+            let mut start = 0;
+            for line in text.split(|&c| c == u(b'\n')) {
+                whole.insert(line, start);
+                stripped.insert(&line[line.iter().take_while(|&&c| c == u(b'\t')).count()..], start);
+                start += line.len() + 1;
+            }
+            [whole, stripped]
+        });
+        starts[usize::from(heredoc.dash)].get(heredoc.word.as_slice()).is_some_and(|&last| last >= from)
+    }
 }
 
 /// The length of the here-string opener (`@'` or `@"`, blanks and newline) at `at_index`, with its quote.
