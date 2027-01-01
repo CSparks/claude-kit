@@ -50,6 +50,8 @@ pub struct Marker {
     pub hash: String,
     /// The failure's further errors, after `error`.
     pub others: Vec<String>,
+    /// The targets cargo said did not compile, as it names them: `lib`, `lib test`, `test "name"`.
+    pub targets: Vec<String>,
     /// The writers it cannot be told between, with `writer` empty.
     pub candidates: Vec<String>,
     /// Those of the candidates who edited the failing file, when any did.
@@ -81,6 +83,7 @@ impl Marker {
             file: text("file"),
             hash: text("hash"),
             others: list("others"),
+            targets: list("targets"),
             candidates: list("candidates"),
             editors: list("editors"),
         })
@@ -105,14 +108,9 @@ impl Marker {
         map.insert("told".into(), self.told.clone().into());
         map.insert("file".into(), self.file.clone().into());
         map.insert("hash".into(), self.hash.clone().into());
-        if !self.others.is_empty() {
-            map.insert("others".into(), self.others.clone().into());
-        }
-        if !self.candidates.is_empty() {
-            map.insert("candidates".into(), self.candidates.clone().into());
-        }
-        if !self.editors.is_empty() {
-            map.insert("editors".into(), self.editors.clone().into());
+        let lists = [("others", &self.others), ("targets", &self.targets), ("candidates", &self.candidates), ("editors", &self.editors)];
+        for (key, list) in lists.into_iter().filter(|(_, list)| !list.is_empty()) {
+            map.insert(key.into(), list.clone().into());
         }
         Value::Object(map)
     }
@@ -198,6 +196,11 @@ impl Markers {
     /// Removes the markers a passing check over `scope` covers; with `checked_before`, only those whose last failing
     /// check was no later.
     pub fn clear_covered(&self, scope: &[String], checked_before: Option<i64>, now_ms: i64) -> Vec<Marker> {
+        self.clear_proven(scope, checked_before, now_ms, &|_| true)
+    }
+
+    /// The same for those of them `proven` says compiled.
+    pub fn clear_proven(&self, scope: &[String], checked_before: Option<i64>, now_ms: i64, proven: &dyn Fn(&Marker) -> bool) -> Vec<Marker> {
         if scope.is_empty() {
             return Vec::new();
         }
@@ -205,7 +208,7 @@ impl Markers {
             let at = if m.checked_at.is_empty() { &m.since } else { &m.checked_at };
             checked_before.is_none_or(|limit| date_parse(at).unwrap_or(0) <= limit)
         };
-        let covered: Vec<Marker> = self.read(now_ms).into_iter().filter(|m| m.lib_in(scope) && in_time(m)).collect();
+        let covered: Vec<Marker> = self.read(now_ms).into_iter().filter(|m| m.lib_in(scope) && in_time(m) && proven(m)).collect();
         covered.iter().for_each(|m| self.remove(&m.crate_dir));
         covered
     }

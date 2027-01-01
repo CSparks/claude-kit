@@ -23,6 +23,7 @@ pub mod log_reader;
 pub mod log_text;
 pub mod long_hold;
 pub mod machine;
+mod mark_cleared;
 pub mod origin;
 pub mod output_watch;
 pub mod phase;

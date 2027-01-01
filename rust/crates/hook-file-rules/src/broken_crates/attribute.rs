@@ -43,12 +43,17 @@ fn confirmed(entry: &Value) -> bool {
     entry["c"].as_bool() == Some(true) || entry["c"].as_i64().is_some_and(|c| c != 0)
 }
 
+/// The targets cargo's closing lines name, of whichever crate.
+fn failed_targets(output: &str) -> Vec<String> {
+    let target = lazy!(r"could not compile `[^`]+` \(([^)]*)\)");
+    target.captures_iter(output).map(|c| c[1].to_string()).collect()
+}
+
 /// Whether a passing check, whatever targets it built, proved the failed code compiled: cargo names the library among
 /// the failed targets, or names no target and every failing file of the crate is the library's.
 fn library_broke(failure: &Failure, crate_dir: &str) -> bool {
-    let target = lazy!(r"could not compile `[^`]+` \(([^)]*)\)");
     let under_src = format!("{}/src/", lower(crate_dir));
-    let targets: Vec<_> = target.captures_iter(failure.output).map(|c| c[1].to_string()).collect();
+    let targets = failed_targets(failure.output);
     let of_crate = failure.files.iter().filter(|f| lower(&crate_dir_of(f)) == lower(crate_dir));
     targets.iter().any(|t| t == "lib") || targets.is_empty() && of_crate.into_iter().all(|f| lower(f).starts_with(&under_src))
 }
@@ -84,7 +89,9 @@ fn breakers(by: &Writers, failure: &Failure, tree: &str, crate_dir: &str) -> (Ve
     let since = last_compiled(&read_checks(by.turns, tree, by.env), crate_dir);
     let scope: Vec<&str> = failure.scope.iter().map(String::as_str).chain([crate_dir]).collect();
     let failing: Vec<String> = failure.files.iter().map(|f| lower(f)).collect();
-    let failing_here: Vec<String> = failure.files.iter().filter(|f| lower(&crate_dir_of(f)) == lower(crate_dir)).map(|f| lower(f)).collect();
+    // A file of no crate, which one of them takes in by its path, is the failed crate's.
+    let here = |file: &String| Some(lower(&crate_dir_of(file))).is_some_and(|of| of.is_empty() || of == lower(crate_dir));
+    let failing_here: Vec<String> = failure.files.iter().filter(|f| here(f)).map(|f| lower(f)).collect();
     let (mut found, mut only_sent, mut authors, mut editors) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     for checkout in failure.trees {
         let dirty = if since.is_none() || !library { uncommitted_files(checkout, by.env) } else { None };
@@ -160,11 +167,9 @@ pub fn mark_broken(markers: &Markers, failure: &Failure, by: &Writers) -> Vec<Ma
     let error = first_error(failure.output);
     let at = iso_string(failure.now_ms);
     let mut written: Vec<Marker> = Vec::new();
-    let sites = failure
-        .files
-        .iter()
-        .map(|file| (file.as_str(), crate_dir_of(file)))
-        .chain(failure.crates.iter().map(|c| ("", c.clone())));
+    let of_files: Vec<(&str, String)> = failure.files.iter().map(|file| (file.as_str(), crate_dir_of(file))).collect();
+    let of_none = of_files.iter().find(|(_, crate_dir)| crate_dir.is_empty()).map_or("", |(file, _)| file);
+    let sites = of_files.iter().cloned().chain(failure.crates.iter().map(|c| (of_none, c.clone())));
     for (file, crate_dir) in sites {
         let manifest = join(Style::native(), &[&crate_dir, "Cargo.toml"]);
         let tree = (failure.tree_of)(if file.is_empty() { &manifest } else { file });
@@ -181,7 +186,11 @@ pub fn mark_broken(markers: &Markers, failure: &Failure, by: &Writers) -> Vec<Ma
             Some(known) if file.is_empty() && error.is_empty() => (known.file.clone(), known.hash.clone()),
             _ => (slashed(file), file_hash(file)),
         };
+        let targets = failed_targets(failure.output);
+        // The same failure, read from output a filter took cargo's closing line from.
+        let known = before.as_ref().filter(|m| targets.is_empty() && m.error == error).map(|m| m.targets.clone());
         let marker = Marker {
+            targets: known.unwrap_or(targets),
             file: site,
             hash,
             label: if writer.is_empty() { String::new() } else { label_of(by, &tree, &writer, failure.now_ms) },

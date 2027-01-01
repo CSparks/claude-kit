@@ -16,6 +16,8 @@ use kit_store::tool_writes::{is_blob, same_writer_id, writer_id};
 use kit_store::turn_state::TurnStore;
 use serde_json::{Map, Value};
 
+use crate::pattern::lazy;
+
 const SLOT: &str = "cratechecks";
 const RECORDS_MAX: usize = 400;
 const STATUS_PATH_AT: usize = 3;
@@ -129,13 +131,22 @@ pub fn culprits<'a>(
     found
 }
 
-/// The nearest folder above `file` holding a `Cargo.toml`, empty when none.
+/// Whether a manifest opens a workspace and is no package itself.
+fn is_only_a_workspace(manifest: &str) -> bool {
+    let has = |table: &regex::Regex| table.is_match(manifest);
+    has(lazy!(r"(?m)^{S}*\[workspace[\].]")) && !has(lazy!(r"(?m)^{S}*\[package\]"))
+}
+
+/// The nearest folder above `file` holding a `Cargo.toml`, empty when none or when that is only a workspace's: a file
+/// beside its crates, such as one in the target folder, is of none of them.
 pub fn crate_dir_of(file: &str) -> String {
     let style = Style::native();
     let mut dir = dirname(style, file);
     loop {
-        if Path::new(&join(style, &[&dir, "Cargo.toml"])).exists() {
-            return dir;
+        let manifest = join(style, &[&dir, "Cargo.toml"]);
+        if Path::new(&manifest).exists() {
+            let only_a_workspace = std::fs::read(&manifest).is_ok_and(|bytes| is_only_a_workspace(&String::from_utf8_lossy(&bytes)));
+            return if only_a_workspace { String::new() } else { dir };
         }
         let parent = dirname(style, &dir);
         if parent == dir {

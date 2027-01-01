@@ -205,6 +205,25 @@ fn a_pass_does_not_prove_who_broke_a_test_alone() {
     assert_eq!((marker.writer.as_str(), marker.candidates), ("", vec!["s|a".to_string(), "s|b".to_string()]));
 }
 
+/// A test of `a` takes in a file of the workspace's target folder by its path.
+#[test]
+fn a_failing_file_outside_every_crate_marks_the_crate_that_failed_and_not_the_whole_workspace() {
+    let (f, tree) = crossing(&[("s|b", "one.rs", 30), ("s|old", "one.rs", 5)]);
+    f.temp.write("tree/Cargo.toml", "[workspace]\nmembers = [\"a\", \"z\"]\n");
+    f.temp.write("tree/target/x.rs", "t");
+    for (writer, file) in [("s|a", "target/x.rs"), ("s|z", "z/src/lib.rs")] {
+        f.turns.append_record(&tree, "toolwrites", &json!({ "w": writer, "p": file, "ts": 40, "c": true }));
+    }
+    let native = |rel: &str| resolve(Style::native(), &f.temp.path(rel), &[]);
+    let (files, crates, trees) = ([native("tree/target/x.rs")], [native("tree/a")], [tree.clone()]);
+    let output = "error[E0616]: field `m` is private\n --> a/tests/../../target/x.rs:1:1\nerror: could not compile `a` (test \"more\") due to 1 previous error\n";
+    let failure = Failure { output, files: &files, crates: &crates, scope: &crates, checker: None, trees: &trees, tree_of: &|_| tree.clone(), now_ms: TEST_NOW_MS };
+    let marked = mark_broken(&f.markers, &failure, &Writers { turns: &f.turns, holders: &f.holders, env: &f.env });
+    assert_eq!(marked.iter().map(|mark| mark.crate_dir.clone()).collect::<Vec<_>>(), crates);
+    assert!(marked[0].file.ends_with("target/x.rs") && !marked[0].hash.is_empty());
+    assert_eq!((marked[0].candidates.clone(), marked[0].editors.clone()), (vec!["s|a".to_string(), "s|b".to_string()], vec!["s|a".to_string()]));
+}
+
 #[test]
 fn a_shifted_line_is_the_same_error_in_the_short_format() {
     let (f, tree) = crossing(&[("s|a", "one.rs", 20)]);

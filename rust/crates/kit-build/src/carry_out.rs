@@ -21,7 +21,7 @@ use crate::copy_runner::with_copy_runner;
 use crate::entry::{deeper, EXIT_NOT_STARTED, HELD_ENV};
 use crate::error_pipe::Errors;
 use crate::job_pool::{JobPool, MAKEFLAGS_ENV};
-use crate::known_break;
+use crate::{known_break, mark_cleared};
 use crate::log::Seen;
 use crate::machine::{now_ms, Machine};
 use crate::output_watch::{read_line, Said};
@@ -97,6 +97,12 @@ impl Granted<'_> {
             None => Some(now - self.slot.taken_ms),
         };
         self.seen.opened = closed.map(|ms| (now, ms));
+        let Build { args, judged, env, .. } = *self.build;
+        if judged.speaks_for_others() {
+            let began = self.seen.compile_start.unwrap_or(now);
+            mark_cleared::record(self.scope, self.writer, began, self.machine.place());
+            mark_cleared::clear(args, judged, self.scope, began, now, env);
+        }
     }
 
     /// Lets the build go once its sources are read, as cargo's own output says. The round goes on first: its record keeps the

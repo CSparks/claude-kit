@@ -7,13 +7,25 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, UNIX_EPOCH};
 
 use hook_file_rules::broken_crates::Markers;
+use hook_file_rules::crate_checks::{last_compiled, read_checks};
 use kit_build::machine::now_ms;
+use kit_store::turn_state::{state_dir, TurnStore};
 use serde_json::Value;
-use support::{Fixture, GAME_LIB};
+use support::{Fixture, GAME_LIB, PATIENCE};
 
 /// The path as git names it, not in the temporary folder's short form.
 fn long(path: &str) -> String {
     kit_base::jspath::realpath(path).expect("a real path")
+}
+
+/// The crate `game` in a repository, with a check record of its own; its folder.
+fn tracked(name: &str) -> (Fixture, String) {
+    let mut at = Fixture::new(name, 4);
+    let checks = at.path("checks");
+    at.env.set("CLAUDE_KIT_TURN_STATE", &checks);
+    let game = at.game();
+    assert!(Command::new("git").args(["init", "-q"]).current_dir(&game).status().unwrap().success());
+    (at, game)
 }
 
 /// The exit code, what was said and the end line of one build.
@@ -23,11 +35,39 @@ fn build(at: &Fixture, args: &[&str]) -> (i32, String, Value) {
     (out.status.code().unwrap(), String::from_utf8_lossy(&out.stderr).into_owned(), line)
 }
 
+/// The fix is in another file than the error, so the file that failed stays as it was.
+#[test]
+fn a_build_that_compiled_what_failed_takes_the_mark_away_and_one_that_did_not_leaves_it() {
+    let (at, game) = tracked("mark-cleared");
+    let lib = format!("pub mod part;\n{GAME_LIB}");
+    at.write("game/src/part.rs", "");
+    at.write("game/src/lib.rs", &lib);
+    at.write("game/tests/meets.rs", "#[test]\nfn meets() {\n    assert_eq!(game::part::two(), 2);\n}\n");
+    let marks = || Markers::of(&at.env).read(now_ms()).len();
+
+    let (exit, said, _) = build(&at, &["check", "--test", "meets"]);
+    assert_eq!((exit, marks()), (101, 1), "{said}");
+    at.write("game/src/part.rs", "pub fn two() -> u32 {\n    3\n}\n");
+    let (exit, said, _) = build(&at, &["check", "--lib"]);
+    assert_eq!((exit, marks()), (0, 1), "the library says nothing of the test: {said}");
+    let (exit, said, _) = build(&at, &["test", "--test", "meets"]);
+    assert_eq!((exit, marks()), (101, 0), "it compiled, and then its test failed: {said}");
+
+    at.write("game/src/lib.rs", &lib.replace("    1\n}", "    part::later()\n}"));
+    let (exit, said, _) = build(&at, &["check", "--lib"]);
+    assert_eq!((exit, marks()), (101, 1), "{said}");
+    at.write("game/src/part.rs", "pub fn two() -> u32 {\n    2\n}\n\npub fn later() -> u32 {\n    1\n}\n");
+    let (exit, said, _) = build(&at, &["check", "--lib"]);
+    assert_eq!((exit, marks()), (0, 0), "{said}");
+
+    let turns = TurnStore { dir: state_dir(&at.env, None), uid: None, dry_run: false };
+    let passed = last_compiled(&read_checks(&turns, &long(&game), &at.env), &long(&game));
+    assert!(passed.is_some_and(|at| now_ms() - at < PATIENCE.as_millis() as i64), "the pass dates a later break: {passed:?}");
+}
+
 #[test]
 fn a_build_of_the_sources_that_just_failed_does_not_start_and_one_after_an_edit_does() {
-    let at = Fixture::new("known-break", 4);
-    let game = at.game();
-    assert!(Command::new("git").args(["init", "-q"]).current_dir(&game).status().unwrap().success());
+    let (at, _) = tracked("known-break");
     at.write("game/src/lib.rs", &GAME_LIB.replace("    1\n}", "    later()\n}"));
 
     let (exit, said, line) = build(&at, &["build", "--message-format", "short"]);
