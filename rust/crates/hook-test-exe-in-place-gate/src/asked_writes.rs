@@ -5,11 +5,14 @@
 use std::sync::LazyLock;
 
 use kit_shell::command_leads::{command_leads, without_data_segment_arguments};
+use kit_shell::lead_command_walk::MAX_NESTING;
 use regex::Regex;
 
 pub const ID: &str = "build-folder-program";
 /// Where a copy goes instead, below the root of the repo.
 const COPIES: &str = "target/run";
+/// What stands for the path where the commands nest deeper than [`MAX_NESTING`].
+const NOT_READ: &str = "(commands nested too deep to read; write them one after the other)";
 
 static BUILD_FOLDER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(?:^|[/\\])target[/\\]debug(?:[/\\]|$)").unwrap_or_else(|error| unreachable!("fixed pattern: {error}")));
@@ -61,14 +64,32 @@ fn as_words(command: &str) -> (String, Vec<&str>) {
     (text, inner)
 }
 
-/// The program in a `target/debug` folder that a command line copies there, moves or deletes.
-pub fn written_program(command: &str) -> Option<String> {
+/// Adds `command` and those nested in it that name a program, each with its words. False when they nest deeper than
+/// [`MAX_NESTING`].
+fn collect<'a>(command: &'a str, depth: usize, found: &mut Vec<(&'a str, String)>) -> bool {
     if !command.to_ascii_lowercase().contains(".exe") {
-        return None;
+        return true;
+    }
+    if depth > MAX_NESTING {
+        return false;
+    }
+    let (words, inner) = as_words(command);
+    found.push((command, words));
+    inner.into_iter().all(|held| collect(held, depth + 1, found))
+}
+
+/// The program in a `target/debug` folder that a command line copies there, moves or deletes; [`NOT_READ`] where its
+/// commands nest too deep to tell.
+pub fn written_program(command: &str) -> Option<String> {
+    let mut found = Vec::new();
+    if !collect(command, 0, &mut found) {
+        return Some(NOT_READ.to_string());
     }
     // A pipe inside `$( … )` would end the `cp` around it before its last path.
-    let (words, inner) = as_words(command);
-    written_by(command, &["rm", "mv"]).or_else(|| written_by(&words, &["cp"])).or_else(|| inner.into_iter().find_map(written_program))
+    found.iter().find_map(|(text, words)| match text == words {
+        true => written_by(text, &["rm", "mv", "cp"]),
+        false => written_by(text, &["rm", "mv"]).or_else(|| written_by(words, &["cp"])),
+    })
 }
 
 fn written_by(command: &str, tools: &[&str]) -> Option<String> {
@@ -99,7 +120,7 @@ pub fn message(path: &str, footer: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::written_program;
+    use super::{written_program, MAX_NESTING, NOT_READ};
 
     #[test]
     fn a_program_copied_into_moved_in_or_deleted_from_the_build_folder_is_found() {
@@ -140,6 +161,24 @@ mod tests {
         ] {
             assert_eq!(written_program(command).as_deref(), Some(path), "{command}");
         }
+    }
+
+    /// The check runs inside the hook service, where a stack that runs over takes every check down with it.
+    #[test]
+    fn commands_nested_past_reading_count_as_a_write_and_break_nothing() {
+        const MANY: usize = 20_000;
+        let judged = |command: String| {
+            let small_stack = std::thread::Builder::new().stack_size(1 << 20);
+            small_stack.spawn(move || written_program(&command)).expect("a thread").join().expect("judged")
+        };
+        let nested = |deep: usize, inside: &str| format!("{}{inside}{}", "echo $(".repeat(deep), ")".repeat(deep));
+        assert_eq!(judged(nested(MANY, "ls a.exe")).as_deref(), Some(NOT_READ));
+        assert_eq!(judged(nested(MAX_NESTING + 1, "cp a.exe target/debug/a.exe")).as_deref(), Some(NOT_READ));
+        assert_eq!(judged(nested(MAX_NESTING, "cp a.exe target/debug/a.exe")).as_deref(), Some("target/debug/a.exe"));
+        assert_eq!(judged(nested(MAX_NESTING, "ls a.exe")), None);
+        assert_eq!(judged(nested(MANY, "ls")), None);
+        judged(format!("{}a.exe", "echo $(".repeat(MANY)));
+        judged(format!("echo {}a.exe", "$(ls) ".repeat(MANY)));
     }
 
     #[test]
