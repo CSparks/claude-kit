@@ -6,6 +6,11 @@
 names the `rg-machines` machines it adds and what each reads, or why the work is no machine. The JavaScript passes a
 brief that names a crate. Tests: tests/worldgen_machines.rs.
 
+## The agent gate names the tag of a joint landing (KIT-T2702)
+
+Its last row, and the digest, tell a brief that orders a commit of several writers' files to name `[commit-foreign:]` for
+the commit message. The JavaScript's text leaves it to commit-gate's refusal. Tests: tests/joint_landing.rs.
+
 ## Items come from the database (KIT-D221)
 
 `store_docs` and `ticket_types` ask the work-item database which decisions and tickets there are; the JavaScript lists

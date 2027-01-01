@@ -14,6 +14,7 @@ use hook_dispatch_rules::{
 use kit_base::clock::Clock;
 use kit_base::Env;
 use kit_store::questions::question_grounding::Doc;
+use kit_store::tickets::gate_tokens::COMMIT_FOREIGN;
 use serde_json::{json, Value};
 
 fn pair(found: Option<(String, String)>) -> Value {
@@ -107,8 +108,10 @@ fn the_rules_answer_as_the_javascript_does() {
     let root = kit_root();
     let protocol = Protocol { env: &env, kit_root: &root, clock: Clock::fixed(0, 0) };
     for name in gate_names() {
-        // The JavaScript still starts the program in the build folder (KIT-T2661) and asks for no machines (KIT-T2686).
+        // The JavaScript still starts the program in the build folder (KIT-T2661), asks for no machines (KIT-T2686) and
+        // names no tag for a joint landing (KIT-T2702).
         let mine = gate_text(&protocol, name, None).expect("a readable table").expect("a known gate");
+        let mine = mine.split('\n').filter(|line| !line.contains(COMMIT_FOREIGN.name)).collect::<Vec<_>>().join("\n");
         let mine = mine.replace("start its copy `target/run/", "start `target/debug/").replace(&format!("; {MACHINES_WANT}"), "");
         let theirs = js["gates"][name].as_str().expect("the gate text");
         let (mine, theirs) = (dateless(&mine), dateless(theirs));
@@ -117,7 +120,8 @@ fn the_rules_answer_as_the_javascript_does() {
             differences.push(format!("gate {name}: {} vs {} lines, first difference (rust, js): {line:?}", mine.lines().count(), theirs.lines().count()));
         }
     }
-    let digest: Vec<String> = gate_digest(&protocol).iter().map(|l| dateless(l)).collect();
+    let joint_landing = format!("; {}: {}", COMMIT_FOREIGN.name, COMMIT_FOREIGN.form);
+    let digest: Vec<String> = gate_digest(&protocol).iter().map(|l| dateless(l).replace(&joint_landing, "")).collect();
     let theirs: Vec<String> = strings(&js["digest"]).iter().map(|l| dateless(l)).collect();
     if digest != theirs {
         differences.push(format!("digest\n  js:   {theirs:?}\n  rust: {digest:?}"));

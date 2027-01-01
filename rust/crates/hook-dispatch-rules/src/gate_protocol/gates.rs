@@ -134,6 +134,7 @@ fn agent_gate() -> Gate {
         check(FIXED_LOOK_CHECK, &["in a project whose .ai/config.yml lists fixed_looks (`- <decision id>: path, path`), a writer brief whose [paths:] touch a listed file names that decision, says what the fixed look is and that the agent keeps it (KIT-D237)"], &[]),
         check(HANDOFF_CHECK, &["a dispatch that replaces an agent flagged for waste waits until that agent wrote its Handoff block in the ticket Notes"], &[&HANDOFF_WAIVED, &WRITE_HANDOFF]),
         check("clean-room", &["no dispatch is refused: a brief for clean-room work carries the tag, and clean-room-gate then holds that agent to it at every Bash, PowerShell, Read and Grep call (KIT-T2444)"], &[&CLEAN_ROOM]),
+        check("commit-foreign", &["no dispatch is refused: a brief that orders a commit of several writers' files lists them with their writers and names the tag for the commit message, without which commit-gate stops the commit (KIT-T2702)"], &[&COMMIT_FOREIGN]),
     ];
     Gate {
         name: "agent",

@@ -5,15 +5,20 @@ use hook_gate_digest::{lesson_id_ranges, CHECK};
 use hook_parity::{kit_root, Pair};
 use serde_json::json;
 
+/// What the JavaScript's digest leaves out (KIT-T2702).
+const JOINT_LANDING: &str = "; commit-foreign: [commit-foreign: <whose files>]";
+
 #[test]
 fn the_port_prints_the_hooks_digest_without_the_rules() {
     let pair = Pair::new(|side| side.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n"));
     for source in ["compact", "startup"] {
         let report = pair.compare(CHECK, |side| json!({ "hook_event_name": "SessionStart", "source": source, "session_id": "parity", "cwd": side.repo }));
         assert_eq!(report.rust.status, report.javascript.status);
-        assert!(report.javascript.stdout.starts_with(&report.rust.stdout), "{source}: {:?} / {:?}", report.javascript.stdout, report.rust.stdout);
-        assert_eq!(report.rust.stdout.is_empty(), source != "compact", "{source}");
-        let rest = &report.javascript.stdout[report.rust.stdout.len()..];
+        let port = report.rust.stdout.replace(JOINT_LANDING, "");
+        assert!(report.javascript.stdout.starts_with(&port), "{source}: {:?} / {port:?}", report.javascript.stdout);
+        assert_eq!(report.rust.stdout.contains(JOINT_LANDING), source == "compact", "{source}");
+        assert_eq!(port.is_empty(), source != "compact", "{source}");
+        let rest = &report.javascript.stdout[port.len()..];
         assert!(rest.is_empty() || rest.contains("STANDING RULES"), "only the rules follow: {rest}");
     }
 }

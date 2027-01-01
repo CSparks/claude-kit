@@ -122,6 +122,16 @@ tokens! {
         "clean-room work, on a line of its own or after other tags: the agent's q code, sym, file and lines calls carry --clean-room, q fts and code-graph are refused, and no tool reads a file in the project's closed_paths";
 }
 
+/// Not in `TOKENS`, which holds what the JavaScript has: its gate text leaves this tag out.
+pub static COMMIT_FOREIGN: Token = Token {
+    key: "commitForeign",
+    name: "commit-foreign",
+    form: "[commit-foreign: <whose files>]",
+    meaning: "in the commit message, not the prompt alone: a joint landing takes files that other writers changed",
+    pattern: r"\[commit-foreign:{S}*[^\]{S}][^\]]*\]",
+    compiled: OnceLock::new(),
+};
+
 /// The reassessment tag for a date.
 pub fn model_refresh_form(date: &str) -> String {
     format!("[model-refresh: {date}]")
