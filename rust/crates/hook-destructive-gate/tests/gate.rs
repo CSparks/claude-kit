@@ -423,6 +423,66 @@ fn a_listed_command_in_another_folder_passes_beside_a_substitution() {
     project.passed(&["cd ../other && V=$(date) && git reset --hard", "cd missing && V=$(date) && git reset --hard"]);
 }
 
+/// Each reading names the folder of its own, and the one bash runs in counts.
+#[test]
+fn a_listed_command_behind_text_that_looks_like_shell_is_judged_where_it_runs() {
+    let project = Project::new();
+    project.temp.write("other/x", "");
+    project.temp.write("repo/src/a.rs", "changed\n");
+    project.refused(&[
+        "cat <<E\ncd ../other\nE\ngit reset --hard",
+        "cat <<'E'\ncd ../other\nE\ngit reset --hard",
+        "(ls)#'\ngit reset --hard",
+        "cd ../other \"$(git reset --hard)\"",
+        "if cd ../repo && git reset --hard; then ls; fi",
+        "! cd missing && git reset --hard",
+        r"cd ../other && cd ../re\po && git reset --hard",
+        r"cd ..\other; git reset --hard",
+        "pushd ../repo && cd ../other && pushd ../repo && popd x; cd ../other y; git reset --hard",
+        "cd ../other y; git reset --hard",
+        "cd ../other && ! pushd ../repo && popd && ls; git reset --hard",
+        "pushd ../other && popd && git reset --hard",
+    ]);
+}
+
+/// A delete behind quotes of another language or a `$"..."` is seen, and one that loses nothing passes all the same.
+#[test]
+fn a_delete_of_output_behind_a_hard_line_is_seen_and_passes() {
+    let project = Project::new();
+    project.temp.write("tmp/run/d5/x", "");
+    project.temp.write("repo/target/gen/shot/x", "");
+    let python = "cd \"$TEMP/run\"; python - <<'E'\ns=s.replace(\"a(c,d)\",\"\"\"down(x)\n it's \"\"\")\nE\nrm -rf d5; mkdir d5; python a.py \"$(cygpath -w \"$PWD/d5\")\" | tail -3";
+    let translated = "cat $\"$T/a.output\" \"$T/b.output\"; . target/gen/build.sh; rm -rf target/gen/shot; mkdir -p target/gen/shot";
+    project.passed(&[python, translated]);
+    project.temp.write("repo/src/a.rs", "changed\n");
+    project.refused(&[&translated.replace("target/gen/shot", "src"), &python.replace("$TEMP/run", "..").replace("d5", "repo")]);
+}
+
+/// What is on no list of forms read, and what a parameter may leave out.
+#[test]
+fn a_form_that_is_not_read_for_certain_is_refused() {
+    let project = Project::new();
+    project.temp.write("repo/src/a.rs", "changed\n");
+    project.refused(&[
+        "cat <<E\u{a0}\nls\nE\ngit reset --hard",
+        "ls\u{a0}#'\ngit reset --hard",
+        "ls \r#'\ngit reset --hard",
+        "${x:-echo} git reset --hard",
+        "${x+echo} git reset --hard",
+        "${x+echo} ${x:-} git reset --hard",
+        "${x%\"a\"} git reset --hard",
+        ">f a=1 $x git reset --hard",
+        "git reset --{hard,}",
+        "git {reset,--hard}",
+        "${x%\"$y\"} {a,b}; $x git reset --hard",
+        "git reset \"--\"{\"soft\",hard}",
+        "${ git reset --hard; }",
+        "${| git reset --hard; }",
+        "{git,reset,--hard}",
+        "/usr/bin/gi? reset --hard",
+    ]);
+}
+
 /// The advice of the worktree guard's refusal of `git stash`, over uncommitted files.
 #[test]
 fn what_the_worktree_guard_advises_passes() {

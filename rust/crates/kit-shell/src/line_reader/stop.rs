@@ -9,11 +9,15 @@ pub enum Stop {
     Deep,
     /// The words are another shell's.
     OtherShell,
+    /// A character that is neither a blank to bash nor plain text.
+    Character,
     /// An escape in a `$'...'` string that bash may read in more than one way.
     Spelling,
-    /// A `case` statement or `coproc` in a form that is not read, or a bracket that closes nothing.
+    /// A statement, bracket or operator that is not on the list of forms read.
     Form,
-    /// A `${...}` whose end is not certain.
+    /// A `{a,b}` or a `*`, `?` or `[` in a word that it may turn into a command.
+    Words,
+    /// A `${...}` that is not on the list of those read, or several whose texts may or may not stand in the line.
     Expansion,
     /// A heredoc without its end, or one whose text starts in the middle of another construct.
     Heredoc,
@@ -41,7 +45,8 @@ impl Stop {
         match self {
             Stop::Torn | Stop::OtherShell => Hides::Nothing,
             Stop::Deep => Hides::NamedCommands,
-            Stop::Spelling | Stop::Form | Stop::Expansion | Stop::Heredoc | Stop::Comment | Stop::Backticks | Stop::Quoting => Hides::AnyCommand,
+            Stop::Character | Stop::Spelling | Stop::Form | Stop::Words | Stop::Expansion => Hides::AnyCommand,
+            Stop::Heredoc | Stop::Comment | Stop::Backticks | Stop::Quoting => Hides::AnyCommand,
         }
     }
 
@@ -51,8 +56,10 @@ impl Stop {
             Stop::Torn => "A quote, bracket or statement in it is never closed.",
             Stop::Deep => "Its substitutions stand deeper in each other than is read: write them one after the other.",
             Stop::Spelling => "A $'...' string in it holds an escape that cannot be read for certain: write the character itself.",
-            Stop::Form => "It holds a case statement, a coproc or a lone bracket that cannot be read for certain: use if and plain patterns, or put the code in a scratchpad file.",
-            Stop::Expansion => "A ${...} in it holds quotes that cannot be read for certain: set the variable on a line of its own.",
+            Stop::Character => "It holds a control character or an unusual blank outside quotes: write a plain space, and end lines without a carriage return.",
+            Stop::Form => "It holds a case statement, a coproc, a bracket or an operator in a form that is not read for certain: use if and plain patterns, or put the code in a scratchpad file.",
+            Stop::Words => "A {a,b} or a wildcard in it may write a command: write the words out.",
+            Stop::Expansion => "A ${...} in it is not read for certain: set the variable on a line of its own.",
             Stop::Heredoc => "The end of a heredoc in it cannot be told for certain: write its end mark alone on a line, and start it on a line of its own.",
             Stop::Comment => "A comment inside brackets holds a quote or a bracket: take the comment out.",
             Stop::Backticks => "A backtick substitution in it leaves a quote or bracket open: write $(...).",

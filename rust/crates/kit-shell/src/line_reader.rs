@@ -1,11 +1,12 @@
-//! A bash line whose double-quoted texts hold substitutions with quotes of their own, written for judging: no quote
-//! stands inside another, and the commands of every substitution follow the command that holds it. `echo "a $(b "c")"`
-//! becomes `echo "a "$(b "c")"" ; (b "c"` and a line with `)`, so each is a segment in the loop and folder it runs in.
+//! A bash line written for judging: no quote stands inside another, and the commands of a substitution stand before the
+//! command that holds them, as bash runs them: `echo "a $(b "c")"` becomes ` (b "c"` and `) && echo "a "$(b "c")""`.
+//! Only a list of forms is read, by bash's own rules; any other ends the reading with the [`Stop`] that names why.
 //!
-//! Every step gives what it read or the [`Stop`] that names why it cannot, so no line ends unread without a reason.
-//! [`unnested`] stops at comments, heredocs, `case`, `$'` and quotes in `${}`; [`unnested_lines`] reads them.
+//! [`unnested`] stops at comments, heredocs, `case`, `$'` and quotes in `${}` too, and writes the commands of a
+//! substitution behind the command; [`unnested_lines`] reads them.
 
 mod ansi;
+mod braces;
 mod heredoc;
 mod parameter;
 mod position;
@@ -28,13 +29,46 @@ const MOST_LEVELS: usize = 5;
 pub struct Lines {
     /// What to judge in their place.
     pub text: String,
+    /// The same without the texts of its parameters and the variables where a command is due, where it has any: what bash
+    /// runs when they hold nothing.
+    pub without_texts: Option<String>,
     /// Why the lines below them are not read, where there are any.
     pub stopped: Result<(), Stop>,
 }
 
+/// How many parameters with a text of their own were read.
+#[derive(Clone, Copy, Default)]
+struct OwnTexts {
+    quoted: usize,
+    /// Nothing may stand in the place of one, so the word behind it may be the command.
+    bare: usize,
+}
+
+impl OwnTexts {
+    fn add(&mut self, quoted: bool) {
+        *if quoted { &mut self.quoted } else { &mut self.bare } += 1;
+    }
+}
+
+impl std::ops::AddAssign for OwnTexts {
+    fn add_assign(&mut self, more: OwnTexts) {
+        *self = OwnTexts { quoted: self.quoted + more.quoted, bare: self.bare + more.bare };
+    }
+}
+
+/// How far the command that is read has come.
+#[derive(Clone, Copy, PartialEq)]
+enum Due {
+    /// Nothing but variables, assignments and redirections stands in it.
+    Command,
+    /// Its first word is read.
+    Word,
+    Past,
+}
+
 struct Reader<'a> {
     rest: &'a str,
-    /// The character before `rest`; `None` at the start.
+    /// The character before `rest` as far as it decides what follows; `None` at the start, `\` behind what ends no word.
     before: Option<char>,
     out: String,
     level: usize,
@@ -43,7 +77,15 @@ struct Reader<'a> {
     /// A comment is left out, where it is plain that it ends no quote or substitution, and what [`rewritten`],
     /// [`heredoc`] and [`parameter`] name is written anew.
     rewrites: bool,
+    /// The text of a parameter stands in its place.
+    gives: bool,
+    own_texts: OwnTexts,
     place: Place,
+    due: Due,
+    /// Where the word that [`Due::Word`] names starts in `out`.
+    word: usize,
+    /// Where the command that is read starts in `out`.
+    command: usize,
     /// The heredocs whose texts follow the line.
     heredocs: Vec<Heredoc>,
     /// How much is written up to the last newline that stands in no command.
@@ -66,14 +108,38 @@ enum Step {
     Done,
 }
 
+/// The only blanks bash splits words at, the newline aside.
+fn is_blank(c: char) -> bool {
+    matches!(c, ' ' | '\t')
+}
+
 fn starts_word(before: Option<char>) -> bool {
-    before.is_none_or(|c| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '('))
+    before.is_none_or(|c| is_blank(c) || matches!(c, '\n' | ';' | '&' | '|' | '(' | ')'))
 }
 
 impl<'a> Reader<'a> {
-    fn new(text: &'a str, level: usize, rewrites: bool) -> Self {
-        let (place, heredocs) = (Place::default(), Vec::new());
-        Reader { rest: text, before: None, out: String::new(), level, cases: 0, rewrites, place, heredocs, kept: 0 }
+    fn new(text: &'a str, rewrites: bool, gives: bool) -> Self {
+        Reader {
+            rest: text,
+            before: None,
+            out: String::new(),
+            level: 0,
+            cases: 0,
+            rewrites,
+            gives,
+            own_texts: OwnTexts::default(),
+            place: Place::default(),
+            due: Due::Command,
+            word: 0,
+            command: 0,
+            heredocs: Vec::new(),
+            kept: 0,
+        }
+    }
+
+    /// A reader of a text inside this one.
+    fn inside<'b>(&self, text: &'b str, level: usize) -> Reader<'b> {
+        Reader { level, ..Reader::new(text, self.rewrites, self.gives) }
     }
 
     /// Copies `bytes` of the text; the caller names a length that ends at a character.
@@ -106,6 +172,17 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
+    /// Passes a backslash at the end of a line: nothing stands between what is before it and what follows.
+    fn join_lines(&mut self) -> Result<(), Stop> {
+        let rest = &self.rest[2..];
+        // Two halves of one operator are not put together here.
+        if matches!(self.before, Some('$' | '<' | '>' | ';' | '(')) && rest.starts_with(['(', '<', '>', ';', '&', '|', '-', '{', '\'', '"', '[', '\\']) {
+            return Err(Stop::Form);
+        }
+        self.rest = rest;
+        Ok(())
+    }
+
     /// Whether an operator stands here, not a part of a redirection.
     fn ends_command(&self, next: char) -> bool {
         let redirects = matches!(self.before, Some('>' | '<'));
@@ -117,9 +194,14 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Writes the commands of the substitutions the command before held, the closer on a line of its own so that it is
-    /// no word of the last one.
+    /// Writes the commands of the substitutions the command held, each closer on a line of its own so that it is no word
+    /// of the last one. They join the `&&` chain of the command: where it runs, so did they.
     fn write_held(&mut self, held: &mut Vec<String>) {
+        if self.rewrites {
+            let before: String = held.drain(..).map(|commands| format!(" ({commands}\n) && ")).collect();
+            self.out.insert_str(self.command, &before);
+            return;
+        }
         for commands in held.drain(..) {
             self.out.push_str(&format!(" ; ({commands}\n)"));
         }
@@ -135,9 +217,10 @@ impl<'a> Reader<'a> {
             "case" if self.rewrites && leads && whole => self.case().map(|()| Step::Passed),
             "esac" if leads && whole && ends == Ends::Arm => Ok(Step::Done),
             "case" | "esac" | "coproc" if self.rewrites && leads => Err(Stop::Form),
+            _ if self.rewrites && leads && Self::is_pattern(&word) => Err(Stop::Words),
             _ => {
                 self.enter_word(&word);
-                Ok(Step::Read)
+                Ok(if self.write_lists() { Step::Passed } else { Step::Read })
             }
         }
     }
@@ -145,6 +228,14 @@ impl<'a> Reader<'a> {
     /// Reads commands: to the end of the text, past the `)` that closes them, or past the end of an arm but not past an
     /// `esac`.
     fn commands(&mut self, ends: Ends) -> Result<(), Stop> {
+        let around = (self.command, self.due);
+        (self.command, self.due) = (self.out.len(), Due::Command);
+        self.run_of_commands(ends)?;
+        (self.command, self.due) = around;
+        Ok(())
+    }
+
+    fn run_of_commands(&mut self, ends: Ends) -> Result<(), Stop> {
         let owed = self.heredocs.len();
         let mut held = Vec::new();
         loop {
@@ -160,13 +251,10 @@ impl<'a> Reader<'a> {
                 continue;
             }
             if self.rewrites && self.rest.starts_with("\\\n") {
-                // The line goes on: nothing stands between what is before it and what follows.
-                let before = self.before;
-                self.copy(2);
-                self.before = before;
+                self.join_lines()?;
                 continue;
             }
-            if starts_word(self.before) && next == '#' {
+            if next == '#' && (starts_word(self.before) || matches!(self.before, Some('<' | '>'))) {
                 self.skip_comment()?;
                 continue;
             }
@@ -174,10 +262,14 @@ impl<'a> Reader<'a> {
                 match self.start_word(ends)? {
                     Step::Read => {}
                     Step::Passed => continue,
-                    Step::Done => return Ok(()),
+                    Step::Done => {
+                        self.write_held(&mut held);
+                        return Ok(());
+                    }
                 }
             }
-            if self.ends_command(next) {
+            let operator = self.ends_command(next);
+            if operator {
                 self.write_held(&mut held);
                 self.pass_operator();
             }
@@ -198,22 +290,48 @@ impl<'a> Reader<'a> {
                 return Ok(());
             }
             self.piece(next, &mut held)?;
+            if operator {
+                (self.command, self.due) = (self.out.len(), Due::Command);
+            }
         }
     }
 }
 
 /// The line to judge in place of `line`, `None` when it cannot be read for certain.
 pub fn unnested(line: &str) -> Option<String> {
-    let mut reader = Reader::new(line, 0, false);
+    let mut reader = Reader::new(line, false, true);
     reader.commands(Ends::Text).ok().map(|()| reader.out)
+}
+
+/// Where a carriage return stands that joins what is on either side of it: the bash of Git for Windows drops each one,
+/// in quotes too. At the end of a line it joins nothing but a backslash before it.
+fn dropped_return(text: &str) -> Option<usize> {
+    let ends_line = |at: usize| text[at + 1..].is_empty() || text[at + 1..].starts_with('\n');
+    text.match_indices('\r').map(|(at, _)| at).find(|at| !ends_line(*at) || text[..*at].ends_with('\\'))
 }
 
 /// The lines of `text` read for certain, its comments left out: all, or those above the first line that cannot be read.
 pub fn unnested_lines(text: &str) -> Lines {
-    let mut reader = Reader::new(text, 0, true);
-    let stopped = reader.commands(Ends::Text);
-    if stopped.is_err() {
-        reader.out.truncate(reader.kept);
+    let doubtful = dropped_return(text);
+    let text = doubtful.map_or(text, |at| &text[..text[..at].rfind('\n').unwrap_or(0)]);
+    let read = |gives: bool| {
+        let mut reader = Reader::new(text, true, gives);
+        let stopped = reader.commands(Ends::Text);
+        if stopped.is_err() {
+            reader.out.truncate(reader.kept);
+        }
+        (reader.out, reader.own_texts, stopped)
+    };
+    let (given, own_texts, mut stopped) = read(true);
+    let without = (own_texts.quoted + own_texts.bare > 0).then(|| read(false));
+    stopped = stopped.and(without.as_ref().map_or(Ok(()), |(_, _, stopped)| *stopped));
+    let without_texts = without.map(|(text, _, _)| text);
+    if own_texts.bare > 1 && stopped.is_ok() {
+        // Each may stand there or not, and only all and none of them are judged.
+        stopped = Err(Stop::Expansion);
     }
-    Lines { text: reader.out, stopped }
+    if doubtful.is_some() {
+        stopped = Err(Stop::Character);
+    }
+    Lines { text: given, without_texts, stopped }
 }

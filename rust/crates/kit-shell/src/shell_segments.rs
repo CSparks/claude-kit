@@ -4,7 +4,6 @@
 //! A line whose quoting the lexer cannot resolve is ambiguous: its segments cannot be trusted. A deny gate that sees it
 //! tests the raw command, or judges the pieces of [`blind_segments`].
 
-use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use kit_base::msys_path::msys_to_native;
@@ -39,6 +38,11 @@ pub struct Segments {
 impl Segments {
     pub fn ambiguous(&self) -> bool {
         self.ambiguity.is_some()
+    }
+
+    fn same_as(&self, other: &Segments) -> bool {
+        let plain = |read: &Segments| read.parts.iter().map(|part| (part.after, part.text.trim().to_string())).collect::<Vec<_>>();
+        plain(self) == plain(other)
     }
 }
 
@@ -103,12 +107,6 @@ impl Readings {
     }
 }
 
-/// Whether `more` holds a segment `known` does not.
-fn adds(more: &Segments, known: &Segments) -> bool {
-    let known: HashSet<&str> = known.parts.iter().map(|part| part.text.trim()).collect();
-    more.parts.iter().any(|part| !known.contains(part.text.trim()))
-}
-
 /// The readings of a command: the segments of the lexer, of an ambiguous line those above the doubt, and what
 /// [`unnested_lines`] finds beside them. Bash runs each whole line before it reads the next, so a quote that never closes
 /// stops none above it.
@@ -120,14 +118,19 @@ pub fn readings(cmd: &str, shell: &str) -> Readings {
         return Readings { all: vec![above_the_doubt(read, shell)], stopped };
     }
     let lines = unnested_lines(cmd);
-    let written = segments(&lines.text, shell);
-    let stopped = if doubted && written.ambiguous() { Err(Stop::Quoting) } else { lines.stopped };
-    let (read, unnested) = (above_the_doubt(read, shell), above_the_doubt(written, shell));
-    let mut all = match (adds(&unnested, &read), adds(&read, &unnested)) {
-        (false, _) => vec![read],
-        (true, false) if doubted => vec![unnested],
-        (true, _) => vec![read, unnested],
-    };
+    let mut stopped = lines.stopped;
+    let mut all = vec![above_the_doubt(read, shell)];
+    for text in std::iter::once(lines.text).chain(lines.without_texts) {
+        let written = segments(&text, shell);
+        if written.ambiguous() {
+            stopped = Err(Stop::Quoting);
+        }
+        let written = above_the_doubt(written, shell);
+        // The same segments in the same order run in the same folders.
+        if all.iter().all(|known| !known.same_as(&written)) {
+            all.push(written);
+        }
+    }
     if stopped.is_err_and(|stop| stop.hides() != Hides::Nothing) {
         // No operator is sure behind such a stop, so each piece between two of them may be a command.
         all.push(Segments { parts: blind_segments(cmd), ..Segments::default() });

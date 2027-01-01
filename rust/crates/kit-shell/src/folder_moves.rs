@@ -69,6 +69,22 @@ struct Reading {
     behind: Vec<TokenKind>,
     command: Option<usize>,
     compound: bool,
+    /// A `!` stands before the command: a `&&` behind it goes on only where the command failed.
+    negated: bool,
+}
+
+impl Reading {
+    /// Whether the move `name` has more words than bash takes: it fails then, and the shell stays where it is.
+    fn may_refuse(&self, name: &str) -> bool {
+        let words = self.words.iter().skip(self.command.map_or(0, |at| at + 1));
+        let most = usize::from(!POPS.contains(&name));
+        words.filter(|a| !a.value.starts_with('-') && !a.value.eq_ignore_ascii_case("/d")).count() > most
+    }
+
+    /// The folder the move at `at` names.
+    fn target_word(&self, at: usize) -> Option<&Token> {
+        self.words[at + 1..].iter().rfind(|a| !a.value.starts_with('-') && !a.value.eq_ignore_ascii_case("/d"))
+    }
 }
 
 /// A segment's words and groups. A PowerShell group is no subshell, so its brackets are not read.
@@ -84,13 +100,15 @@ fn reading(text: &str, shell: &str) -> Reading {
     let compound = tokens.iter().any(|t| matches!(t.value.as_str(), "{" | "}"))
         || tokens.first().is_some_and(|t| STRUCTURE_WORDS.iter().any(|w| t.value.eq_ignore_ascii_case(w)));
     let grouped = group_words(&tokens.iter().map(|t| &t.value).collect::<Vec<_>>());
-    tokens.drain(..grouped);
+    let mut lead: Vec<Token> = tokens.drain(..grouped).collect();
     let values: Vec<&str> = tokens.iter().map(|t| t.value.as_str()).collect();
     let command = command_word_index(&values, &WalkOptions::default());
+    lead.extend(tokens[..command.unwrap_or(0)].iter().cloned());
+    let negated = lead.iter().any(|t| t.value == "!");
     let starts = command.map_or(usize::MAX, |at| tokens[at].start);
     let (before, behind): (Vec<_>, Vec<_>) = brackets.into_iter().partition(|(at, _)| *at < starts);
     let kinds = |list: Vec<(usize, TokenKind)>| list.into_iter().map(|(_, kind)| kind).collect();
-    Reading { words: tokens, before: kinds(before), behind: kinds(behind), command, compound }
+    Reading { words: tokens, before: kinds(before), behind: kinds(behind), command, compound, negated }
 }
 
 #[derive(Clone)]
@@ -108,10 +126,16 @@ struct Line<'a> {
 }
 
 impl Line<'_> {
-    fn target(&self, from: &Folder, word: Option<&Token>) -> Folder {
-        let word = word?;
-        let mut path = word.literal.clone();
-        if expands(&word.raw) {
+    /// Where a move to `word` leads, and where else it may: bash drops a backslash the writer may have meant to stand.
+    fn targets(&self, from: &Folder, word: Option<&Token>) -> (Folder, Option<Folder>) {
+        let Some(word) = word else { return (None, None) };
+        let other = (word.literal != word.value).then(|| self.target(from, &word.raw, &word.value));
+        (self.target(from, &word.raw, &word.literal), other)
+    }
+
+    fn target(&self, from: &Folder, raw: &str, path: &str) -> Folder {
+        let mut path = path.to_string();
+        if expands(raw) {
             path = expand_temp_variable(&path, self.command, self.shell, self.env);
             if expands(&path) {
                 return None;
@@ -127,9 +151,12 @@ impl Line<'_> {
 
     fn enter(&self, place: &mut Place, word: Option<&Token>, sure: bool, chained: bool) {
         for from in std::mem::take(&mut place.here) {
-            let to = self.target(&from, word);
-            let entered = to.as_deref().is_some_and(|to| (self.enters)(to));
+            let (to, other) = self.targets(&from, word);
+            let enters = |to: &Folder| to.as_deref().is_some_and(|to| (self.enters)(to));
+            // Bash goes only where the word without its backslashes names a folder.
+            let entered = enters(other.as_ref().unwrap_or(&to));
             add(&mut place.here, [to]);
+            add(&mut place.here, other.filter(enters));
             if !sure || !entered {
                 add(&mut place.here, [from]);
             } else if chained {
@@ -137,6 +164,25 @@ impl Line<'_> {
             }
         }
     }
+}
+
+/// Of the folders `from` a move of `command` may start in, those the shell is in no more once it succeeded. `text` is
+/// the move's own segment. Empty where its success is not what the next step of an `&&` chain waits for, or where it
+/// leads is not in its words.
+pub fn folders_left(command: &str, text: &str, from: &[Folder], shell: &str, env: &Env) -> Vec<Folder> {
+    let line = Line { command, shell, env, enters: &|_| true };
+    let read = reading(text, shell);
+    let Some(at) = read.command else { return Vec::new() };
+    let pops = POPS.iter().any(|word| command_name(&read.words[at].value).eq_ignore_ascii_case(word));
+    if pops || read.negated {
+        return Vec::new();
+    }
+    let mut to = Vec::new();
+    for folder in from {
+        let (first, other) = line.targets(folder, read.target_word(at));
+        add(&mut to, [Some(first), other].into_iter().flatten());
+    }
+    from.iter().filter(|folder| !to.contains(folder)).cloned().collect()
 }
 
 /// For each segment of `parts`, the segments of `command`, the folders its command may run in, the one the moves lead
@@ -174,7 +220,7 @@ pub fn folders_per_segment(
         out.push(place.here.clone());
         let name = segment.command.map(|at| command_name(&segment.words[at].value).to_ascii_lowercase()).unwrap_or_default();
         if MOVES.contains(&name.as_str()) {
-            let sure = plain && SEQUENCE.contains(&part.after) && parts.get(i + 1).is_none_or(|next| SEQUENCE.contains(&next.after));
+            let sure = plain && !segment.negated && !segment.may_refuse(&name) && SEQUENCE.contains(&part.after) && parts.get(i + 1).is_none_or(|next| SEQUENCE.contains(&next.after));
             if POPS.contains(&name.as_str()) {
                 let back = pushed.pop().unwrap_or_else(|| vec![None]);
                 let left = std::mem::replace(&mut place.here, back);
@@ -185,9 +231,12 @@ pub fn folders_per_segment(
                 if PUSHES.contains(&name.as_str()) {
                     pushed.push(place.here.clone());
                 }
-                let args = &segment.words[segment.command.map_or(0, |at| at + 1)..];
-                let word = args.iter().rfind(|a| !a.value.starts_with('-') && !a.value.eq_ignore_ascii_case("/d"));
+                let word = segment.command.and_then(|at| segment.target_word(at));
                 line.enter(&mut place, word, sure, part.after == CHAIN);
+            }
+            if segment.negated {
+                let here = place.here.clone();
+                add(&mut place.stopped, here);
             }
         }
         cross(&mut place, &segment.behind);

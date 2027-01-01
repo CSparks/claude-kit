@@ -1,6 +1,6 @@
 //! Heredocs: their text is left out of what is judged, and the commands bash runs for an unquoted one are kept.
 
-use super::{Reader, Stop};
+use super::{is_blank, Reader, Stop};
 
 pub(super) struct Heredoc {
     /// The line that ends it.
@@ -9,6 +9,8 @@ pub(super) struct Heredoc {
     tabs: bool,
     /// Its text is taken as it is.
     literal: bool,
+    /// Where the command it is for starts in what is written.
+    command: usize,
 }
 
 impl Reader<'_> {
@@ -20,7 +22,8 @@ impl Reader<'_> {
         let (mut mark, mut literal) = (String::new(), false);
         while let Some(next) = self.rest.chars().next() {
             let length = match next {
-                _ if next.is_whitespace() || matches!(next, ';' | '&' | '|' | '(' | ')' | '<' | '>') => break,
+                ';' | '&' | '|' | '(' | ')' | '<' | '>' | '\n' => break,
+                _ if is_blank(next) => break,
                 '\\' => {
                     let escaped = self.rest[1..].chars().next().ok_or(Stop::Heredoc)?;
                     mark.push(escaped);
@@ -38,17 +41,18 @@ impl Reader<'_> {
                     end + 2
                 }
                 '$' | '`' => return Err(Stop::Heredoc),
-                plain => {
-                    mark.push(plain);
-                    plain.len_utf8()
+                other => {
+                    mark.push(other);
+                    other.len_utf8()
                 }
             };
             self.pass(length);
         }
-        if mark.is_empty() && !literal {
+        // Bash keeps a carriage return as a part of the mark, and no other blank ends it.
+        if mark.is_empty() && !literal || mark.contains(|c: char| c.is_whitespace() && c != ' ' || c.is_control()) {
             return Err(Stop::Heredoc);
         }
-        self.heredocs.push(Heredoc { mark, tabs, literal });
+        self.heredocs.push(Heredoc { mark, tabs, literal, command: self.command });
         Ok(())
     }
 
@@ -66,9 +70,21 @@ impl Reader<'_> {
                     break from + line.len();
                 }
                 from += line.len() + 1;
+                if let Some(head) = shown.strip_suffix('\\').filter(|_| !heredoc.literal) {
+                    // The line goes on into the next, which is then no mark, or the two make one together.
+                    let next = text.get(from..).unwrap_or("").trim_start_matches('\t');
+                    if heredoc.mark.starts_with(head) || next.starts_with(&heredoc.mark) {
+                        return Err(Stop::Heredoc);
+                    }
+                }
             };
             if !heredoc.literal {
-                held.extend(self.text_commands(&text[..from])?);
+                let commands = self.text_commands(&text[..from])?;
+                if !commands.is_empty() && heredoc.command != self.command {
+                    // They run before the commands behind theirs, which may change the folder.
+                    return Err(Stop::Heredoc);
+                }
+                held.extend(commands);
             }
             (self.rest, self.before) = (&text[end..], None);
         }
@@ -76,13 +92,14 @@ impl Reader<'_> {
     }
 
     /// The commands bash runs for the text of an unquoted heredoc.
-    fn text_commands(&self, text: &str) -> Result<Vec<String>, Stop> {
-        let mut inner = Reader::new(text, self.level, true);
+    fn text_commands(&mut self, text: &str) -> Result<Vec<String>, Stop> {
+        let mut inner = self.inside(text, self.level);
         let mut held = Vec::new();
         while let Some(next) = inner.rest.chars().next() {
             // What the text leaves open is torn for bash too, but the lines below it still run.
             inner.text_piece(next, &mut held).map_err(|stop| if stop == Stop::Torn { Stop::Heredoc } else { stop })?;
         }
+        self.own_texts += inner.own_texts;
         Ok(held)
     }
 
@@ -91,7 +108,7 @@ impl Reader<'_> {
             '\\' => self.copy_escaped()?,
             '`' => held.push(self.copy_backticks(false)?),
             '$' if self.rest.starts_with("${") => self.parameter(true, held)?,
-            '$' if self.copy_arithmetic() => {}
+            '$' if self.copy_arithmetic(held)? => {}
             '$' if self.rest.starts_with("$(") => held.push(self.copy_substitution()?),
             _ => self.copy_char()?,
         }

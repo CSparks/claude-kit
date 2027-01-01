@@ -202,6 +202,16 @@ fn a_permissive_or_unfound_package_passes_with_the_ledger_note() {
 }
 
 #[test]
+fn a_line_that_may_hide_an_added_package_is_refused_unasked() {
+    let repo = Repo::new(true);
+    for command in ["coproc npm install lodash", "{npm,install,lodash}", "${x:-echo} ${y:-echo} npm install lodash"] {
+        let (answer, asked) = repo.judged(command);
+        assert!(answer.is_refusal() && asked.is_empty(), "{command}");
+    }
+    assert!(!repo.judged("echo coproc npm install").0.is_refusal());
+}
+
+#[test]
 fn the_refusal_names_each_package_and_the_escape() {
     let repo = Repo::new(true);
     let (answer, _) = repo.judged("npm install gpl-pkg bare-pkg lodash see-pkg old-pkg both-pkg && cargo add copyleft");

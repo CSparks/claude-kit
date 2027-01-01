@@ -166,7 +166,7 @@ fn runs(tokens: &[String], shell: &str, depth: usize) -> bool {
         || tokens.iter().any(|t| {
             let plain = unquote_spans(t);
             let is_line = plain.contains(char::is_whitespace);
-            is_line && if depth < MAX_NESTING { line_runs(&plain, shell, depth + 1, false) } else { names_one(&Deeper::from(plain.as_str())) }
+            is_line && if depth < MAX_NESTING { line_runs(&plain, shell, depth + 1, Line::Text) } else { names_one(&Deeper::from(plain.as_str())) }
         })
         || words.iter().enumerate().any(|(i, t)| is_runtime(t) && runtime_runs(&words, i))
 }
@@ -190,8 +190,20 @@ fn without_prose(parts: &[Segment], index: usize, shell: &str, tokens: Vec<Strin
     tokens.into_iter().filter(|t| !t.contains(['"', '\''])).collect()
 }
 
+/// What a text is that is read as a command line.
+#[derive(Clone, Copy, PartialEq)]
+enum Line {
+    /// The command itself.
+    Whole,
+    /// A text a shell in it runs.
+    Inner,
+    /// A script of another language or a quoted argument, which mostly is no shell line: that it cannot be read as one
+    /// says nothing.
+    Text,
+}
+
 /// Each segment of `text`, then the command texts it runs.
-fn line_runs(text: &str, shell: &str, depth: usize, top: bool) -> bool {
+fn line_runs(text: &str, shell: &str, depth: usize, line: Line) -> bool {
     let plain = segments(text, shell);
     if plain.ambiguous() {
         // Quotes, brackets and expansion marks read as blanks, for no one can say what they hold together.
@@ -199,12 +211,12 @@ fn line_runs(text: &str, shell: &str, depth: usize, top: bool) -> bool {
         if runs(&blanked.split_whitespace().map(str::to_string).collect::<Vec<_>>(), shell, depth) {
             return true;
         }
-    } else if prints(&plain) || (top && parse_only(&plain.parts)) {
+    } else if prints(&plain) || (line == Line::Whole && parse_only(&plain.parts)) {
         return false;
     }
     let found = shell_segments::readings(text, shell);
     // Where a command may be in no reading, a line that names an entry counts as one that runs it.
-    let hides = found.stopped.is_err_and(|stop| stop.hides() != Hides::Nothing);
+    let hides = line != Line::Text && found.stopped.is_err_and(|stop| stop.hides() != Hides::Nothing);
     hides && names_one(&Deeper::from(text)) || found.all.iter().any(|read| segments_run(&read.parts, shell, depth))
 }
 
@@ -213,7 +225,7 @@ fn segments_run(parts: &[Segment], shell: &str, depth: usize) -> bool {
         let tokens = without_prose(parts, i, shell, shell_tokens(&marks_apart(&segment.text, |quoted| !quoted)));
         let inner = inner_runs(&segment.text, shell, depth);
         runs(&tokens, shell, depth)
-            || inner.runs.iter().any(|run| line_runs(&run.text, run.shell, depth + 1, false))
+            || inner.runs.iter().any(|run| line_runs(&run.text, run.shell, depth + 1, Line::Inner))
             || names_one(&inner.deeper)
     })
 }
@@ -237,12 +249,13 @@ fn starts_programs(source: &str) -> bool {
     TEST_HARNESS.is_match(source) || (called && (named || STARTS_PROGRAMS.is_match(source)))
 }
 
-/// A heredoc body that reaches an entry the way a script does, or is itself a command line running one.
-pub fn body_runs_entry(body: &str, shell: &str) -> bool {
+/// A heredoc body that reaches an entry the way a script does, or is itself a command line running one. `is_script` says
+/// that it goes to another language.
+pub fn body_runs_entry(body: &str, shell: &str, is_script: bool) -> bool {
     (HOOKS_FOLDER.is_match(body)
         && ((starts_programs(body) && entry_literal(body))
             || (IMPORT_WORD.is_match(body) && HOOKS_PATH.captures_iter(body).any(|m| is_entry(&m[1])))))
-        || line_runs(body, shell, 0, false)
+        || line_runs(body, shell, 0, if is_script { Line::Text } else { Line::Inner })
 }
 
 /// Whether the name of an entry stands anywhere in `seen`, a command in lower case without its quotes.
@@ -254,7 +267,7 @@ pub fn names_entry(seen: &str) -> bool {
 pub fn hook_run(command: &str, tool: &str) -> bool {
     let shell = shell_of_tool(tool);
     let stripped = without_plain_heredocs(command, shell);
-    stripped.hooked || line_runs(&stripped.text, shell, 0, true)
+    stripped.hooked || line_runs(&stripped.text, shell, 0, Line::Whole)
 }
 
 /// The script files a line hands a runtime, test files left out.

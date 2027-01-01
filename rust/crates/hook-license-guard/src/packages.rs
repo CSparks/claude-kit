@@ -1,5 +1,6 @@
 //! The package names an install command adds. The line is split as the shell splits it, so only the words of the install
-//! itself are read. A line whose quoting cannot be resolved adds none, nor does any below it.
+//! itself are read. Where a part of it is not read for certain, [`hidden`] says so. NOT COVERED: a name a variable
+//! or a substitution holds or completes, and a PowerShell line whose quoting is in doubt, with all below it.
 
 use std::sync::LazyLock;
 

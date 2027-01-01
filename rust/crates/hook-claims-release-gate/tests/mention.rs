@@ -124,7 +124,17 @@ fn a_hook_entry_is_read_however_its_name_is_escaped_and_named_where_a_line_is_in
     for command in [r"node $'hooks/fl\x75sh.mjs'", r"$'\x6eode' $'hooks/flush.\155js'", "coproc node hooks/flush.mjs"] {
         assert_eq!(answer(&side, "Bash", command, "subAgent1").0, 2, "{command}");
     }
+    assert_eq!(answer(&side, "Bash", "bash <<'E'\ncoproc node hooks/flush.mjs\nE", "subAgent1").0, 2, "a text bash runs");
     assert_eq!(answer(&side, "Bash", r"node $'tools/b\x75ild.mjs'", "subAgent1").0, 0);
+    let names_hooks = "cat > target/list.mjs <<'E'\nconsole.log('see hooks/flush.mjs', `it's (${one})`);\nE\nls";
+    assert_eq!(answer(&side, "Bash", names_hooks, "subAgent1").0, 0, "a script that only names one");
+    for command in [
+        "bin/t notes KIT-T1 'The tests (uncommitted in hooks/flush.mjs) end; only hooks/lib/a.mjs(b) is left.'; git status -sb | head -1",
+        "node -e '\nconst r=(a,b)=>{if(!a)throw Error(\"no: \"+a)};\nr(\"[paths: hooks/flush.mjs, hooks/lib/a.mjs]\",\"the hook\\u0027s `x\")' a",
+    ] {
+        assert_eq!(answer(&side, "Bash", command, "subAgent1").0, 0, "an argument that only names one: {command}");
+    }
+    assert_eq!(answer(&side, "Bash", "bash -c 'coproc node hooks/flush.mjs'", "subAgent1").0, 2, "an argument a shell runs");
 }
 
 #[test]

@@ -3,7 +3,7 @@
 
 use super::ansi::ansi_text;
 use super::position::{lead, Place};
-use super::{Ends, Reader, Stop, MOST_LEVELS};
+use super::{is_blank, Ends, Reader, Stop, MOST_LEVELS};
 
 impl Reader<'_> {
     /// Writes the `$'...'` whose `$` is written already as the same word in plain quotes.
@@ -15,19 +15,22 @@ impl Reader<'_> {
         Ok(())
     }
 
+    /// Writes the commands `held` as commands of their own.
+    fn write_apart(&mut self, held: Vec<String>) {
+        for commands in held {
+            self.out.push_str(&format!(" ({commands}\n) ;"));
+        }
+    }
+
     /// Passes blanks and newlines, and the texts of the heredocs of the line before.
     fn pass_blanks(&mut self) -> Result<(), Stop> {
-        while let Some(next) = self.rest.chars().next().filter(|c| c.is_whitespace()) {
+        while let Some(next) = self.rest.chars().next().filter(|c| is_blank(*c) || *c == '\n') {
             if next != '\n' || self.heredocs.is_empty() {
                 self.pass(next.len_utf8());
                 continue;
             }
-            let mut held = self.pass_heredocs()?;
-            if !held.is_empty() {
-                self.out.push_str(" :");
-                self.write_held(&mut held);
-                self.out.push_str(" ;");
-            }
+            let held = self.pass_heredocs()?;
+            self.write_apart(held);
         }
         Ok(())
     }
@@ -57,6 +60,7 @@ impl Reader<'_> {
             }
             '{' if self.before == Some('$') => Err(Stop::Form),
             '\'' | '"' | '`' | '(' | '\n' | ';' | '&' | '<' | '>' | '#' => Err(Stop::Form),
+            other if other.is_control() && other != '\t' || other.is_whitespace() && !is_blank(other) => Err(Stop::Character),
             other => Ok(other.len_utf8()),
         }
     }
@@ -91,20 +95,20 @@ impl Reader<'_> {
         self.out.push_str("{ : ");
         self.place = Place::Word;
         let mut held = Vec::new();
-        while let Some(next) = self.rest.chars().next().filter(|c| !c.is_whitespace()) {
-            if self.ends_command(next) || next == '(' {
+        while let Some(next) = self.rest.chars().next().filter(|c| !is_blank(*c) && *c != '\n') {
+            if self.rest.starts_with("\\\n") || self.ends_command(next) || next == '(' {
                 return Err(Stop::Form);
             }
             self.piece(next, &mut held)?;
         }
-        self.write_held(&mut held);
+        self.out.push_str(" ;");
+        self.write_apart(held);
         self.pass_blanks()?;
         if lead(self.rest) != "in" {
             return Err(if self.rest.is_empty() { Stop::Torn } else { Stop::Form });
         }
         self.pass("in".len());
         loop {
-            self.out.push_str(" ;");
             self.pass_blanks()?;
             while self.rest.starts_with('#') {
                 self.skip_comment()?;
@@ -118,7 +122,9 @@ impl Reader<'_> {
             }
             self.pass_pattern()?;
             (self.before, self.place) = (None, Place::Command);
+            self.out.push(' ');
             self.commands(Ends::Arm)?;
+            self.out.push_str(" ;");
         }
     }
 }

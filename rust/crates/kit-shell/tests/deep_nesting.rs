@@ -106,7 +106,8 @@ fn of_a_line_in_doubt_the_lines_above_it_are_surely_run() {
         assert!(run(&format!("a; {doubt}")).concat().is_empty(), "{doubt}");
         assert!(run(&format!("{doubt}\na")).concat().is_empty(), "{doubt}");
     }
-    assert_eq!(run("a\nb \"c\n$(d \"e\")\" f"), ["a", "b \"c\n\"$(d \"e\")\"\" f", "(d \"e\"", ")"], "only the quotes inside quotes are in doubt");
+    let (above, written) = (["a"], ["a", "(d \"e\"", ")", "b \"c\n\"$(d \"e\")\"\" f"]);
+    assert_eq!(run("a\nb \"c\n$(d \"e\")\" f"), [&above[..], &written].concat(), "only the quotes inside quotes are in doubt");
     assert_eq!(run("a\nb \"c\n$(d \"e\" f"), ["a"], "the doubt stands in a quote that opens a line above");
     let beside = run("a\nb \"$(cat <<'X'\nsay \"c\nd\nX\n)\"\ne");
     assert!(beside.contains(&"e".to_string()) && !beside.contains(&"d".to_string()), "text of a heredoc is no command: {beside:?}");

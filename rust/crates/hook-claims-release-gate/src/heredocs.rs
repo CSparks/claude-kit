@@ -100,8 +100,9 @@ pub fn without_plain_heredocs(command: &str, shell: &str) -> Stripped {
             if stop.is_some() && data_reader(line, whole.start, quoted, &body) {
                 rewritten = rewritten.replacen(&line[whole], "", 1);
             } else {
-                out.hooked |= body_runs_entry(&body, shell);
-                if stop.is_some() && plain_reader(line, whole.start, quoted, &body) {
+                let is_script = stop.is_some() && plain_reader(line, whole.start, quoted, &body);
+                out.hooked |= body_runs_entry(&body, shell, is_script);
+                if is_script {
                     rewritten = rewritten.replacen(&line[whole], "", 1);
                 } else {
                     left_in.extend(lines[i..next].iter().map(|l| l.to_string()));
