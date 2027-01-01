@@ -4,6 +4,7 @@
 use std::sync::LazyLock;
 
 use kit_shell::command_lead::{command_name, command_word_index, WalkOptions};
+use kit_shell::deeper_commands::{runs_deeper, Named};
 use kit_shell::shell_lexer::{words, LexOptions};
 use kit_shell::shell_segments::surely_run;
 use regex::Regex;
@@ -66,6 +67,12 @@ fn added(command: &str, shell: &str, managers: &[Manager]) -> Vec<String> {
         }
     }
     found
+}
+
+/// Whether a command that adds a package may stand deeper in the line than commands are read.
+pub fn hides_one(command: &str, shell: &str) -> bool {
+    let wanted: Vec<Named> = NPM.iter().chain(CARGO).map(|manager| (manager.name, manager.adds)).collect();
+    runs_deeper(command, shell, &wanted)
 }
 
 /// What `npm install`, `npm i`, `npm add`, `yarn add`, `pnpm add`, `pnpm install` and `pnpm i` name, each with the

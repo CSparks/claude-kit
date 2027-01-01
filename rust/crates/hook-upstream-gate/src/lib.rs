@@ -17,6 +17,7 @@ use hook_file_rules::push_pins::{unpushed_pin_message, unpushed_pins_in};
 use kit_base::jspath::{join, slashed, Style};
 use kit_base::local_files::exists;
 use kit_base::paths::git_root;
+use kit_shell::deeper_commands::TOO_DEEP_MESSAGE;
 use kit_shell::shell_segments::{segments, shell_of_tool, AMBIGUOUS_MESSAGE};
 use kit_store::exclusions::{exclude_footer, marker_excluded_lines, path_excluded};
 use regex::Regex;
@@ -254,13 +255,20 @@ impl Gate<'_> {
     fn judge(&self, command: &str) -> Answer {
         let marks = marker_excluded_lines(command, CHECK_ID);
         let marked = marks.whole_file || !marks.lines.is_empty();
-        if !marked && segments(command, "").ambiguous() && leads_submission(command) {
-            return Answer::refuse(format!(
-                "\nBLOCKED: a gh or git submission cannot be matched to its target repo (KIT-T395). {AMBIGUOUS_MESSAGE}\n{}",
+        let unmatched = |why: &str| {
+            Answer::refuse(format!(
+                "\nBLOCKED: a gh or git submission cannot be matched to its target repo (KIT-T395). {why}\n{}",
                 self.footer(CHECK_ID)
-            ));
+            ))
+        };
+        if !marked && segments(command, "").ambiguous() && leads_submission(command) {
+            return unmatched(AMBIGUOUS_MESSAGE);
         }
-        let found = submissions(command, shell_of_tool(self.call.payload.tool_name()), &self.call.cwd, &self.call.env);
+        let read = submissions(command, shell_of_tool(self.call.payload.tool_name()), &self.call.cwd, &self.call.env);
+        if !marked && read.hides_one() {
+            return unmatched(TOO_DEEP_MESSAGE);
+        }
+        let found = read.found;
         let mut notes = String::new();
         let dirs: Vec<&str> = found.iter().filter(|s| s.kind == PUSH).map(|s| s.dir.as_str()).collect();
         // Side by side, for the time git takes on a loaded machine; the first refusal in this order is the answer.

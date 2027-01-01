@@ -102,8 +102,8 @@ impl Check for WorktreeGuard {
         }
         let env = &call.env;
         let mut calls = git_calls(command, shell_of_tool(call.payload.tool_name()), &call.cwd, env);
-        calls.retain(|git| !git.sub.is_empty());
-        let named = calls.iter().find(|git| git.explicit_dir).map(|git| git.dir.clone());
+        calls.calls.retain(|git| !git.sub.is_empty());
+        let named = calls.calls.iter().find(|git| git.explicit_dir).map(|git| git.dir.clone());
         let dir = named.clone().unwrap_or_else(|| call.cwd.clone());
         // Adoption belongs to the repo: a linked work tree may carry no .ai/ on its branch.
         let root = git_root(&dir, env);
@@ -116,11 +116,11 @@ impl Check for WorktreeGuard {
             || env.non_empty("CLAUDE_KIT_ALLOW_STASH").is_some_and(|v| ["1", "true", "yes"].iter().any(|yes| v.eq_ignore_ascii_case(yes)));
         // A git folder that may not be read is a folder elsewhere, as a linked work tree's is.
         let linked = || in_agent_tree(&dir) || git_dirs(&root).is_none_or(|dirs| dirs.is_linked_worktree());
-        if !allowed && !excluded("worktree-stash") && calls.iter().any(|git| git.sub == "stash") && linked() {
+        if !allowed && !excluded("worktree-stash") && calls.may_run("stash") && linked() {
             return Ok(Answer::refuse(stash_refusal(command, &call.transcript())));
         }
         // Only an implicit directory can be an accident; a named one was chosen.
-        let warning = (named.is_none() && drifted && !excluded("worktree-cwd")).then(|| drift_warning(&calls, &call.cwd, &call.transcript())).flatten();
+        let warning = (named.is_none() && drifted && !excluded("worktree-cwd")).then(|| drift_warning(&calls.calls, &call.cwd, &call.transcript())).flatten();
         Ok(Answer::pass().warn(&warning.unwrap_or_default()))
     }
 }

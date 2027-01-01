@@ -12,7 +12,8 @@ use kit_broker::slots::tree_hold::Tree;
 use kit_shell::command_lead::{lead_index, WalkOptions};
 use kit_shell::folder_moves::folders_per_segment;
 use kit_shell::git_subcommand::{git_command, GitCommand};
-use kit_shell::lead_command_walk::{cleaned, command_runs, command_tokens, MAX_NESTING};
+use kit_shell::deeper_commands::{inner_runs, Deeper};
+use kit_shell::lead_command_walk::{cleaned, command_tokens};
 use kit_shell::shell_segments::{blind_segments, dequoted, segments, to_path};
 use tree_changes::leads::{kind_of, Kind, Place};
 
@@ -260,6 +261,22 @@ fn command(found: &mut Rewrites, line: &Line, text: &str, shell: &str, lead: &st
     }
 }
 
+/// What stands deeper than is read: each word that names a command this reading knows counts as a call of it, and the
+/// writes of the rest cannot be told.
+fn unread(found: &mut Rewrites, line: &Line, deeper: &Deeper, dirs: &[String], unsure: bool) {
+    let is_known = |name: &str| matches!(name, "git" | "cargo" | "rustfmt" | "taplo") || KIT_VERBS.contains(&name);
+    for call in deeper.commands(&is_known) {
+        match call[0].as_str() {
+            "git" => git(found, line, &call[1..], &call[1..], dirs, unsure),
+            lead => command(found, line, "", line.shell, lead, &call[1..], dirs.first().filter(|_| !unsure).map(String::as_str)),
+        }
+    }
+    if let Some(word) = deeper.words().first() {
+        found.may_build = true;
+        found.cannot_tell(word);
+    }
+}
+
 /// `inherited`: the folder the text starts in is not surely `cwd`.
 fn walk(found: &mut Rewrites, line: &Line, text: &str, shell: &str, cwd: &str, depth: usize, inherited: bool) {
     let read = segments(text, shell);
@@ -290,14 +307,14 @@ fn walk(found: &mut Rewrites, line: &Line, text: &str, shell: &str, cwd: &str, d
                 command(found, line, &segment.text, shell, lead, &words[at + 1..], dir.as_deref());
             }
         }
-        if depth < MAX_NESTING {
-            if dirs.is_empty() {
-                dirs.push(cwd.to_string());
-            }
-            for run in command_runs(&segment.text, shell) {
-                for start in &dirs {
-                    walk(found, line, &run.text, run.shell, start, depth + 1, unsure);
-                }
+        if dirs.is_empty() {
+            dirs.push(cwd.to_string());
+        }
+        let inner = inner_runs(&segment.text, shell, depth);
+        unread(found, line, &inner.deeper, &dirs, unsure);
+        for run in inner.runs {
+            for start in &dirs {
+                walk(found, line, &run.text, run.shell, start, depth + 1, unsure);
             }
         }
     }

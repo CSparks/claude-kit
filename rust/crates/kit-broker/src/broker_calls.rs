@@ -3,6 +3,7 @@
 
 use std::sync::LazyLock;
 
+use kit_shell::deeper_commands::Deeper;
 use kit_shell::js::SPACE_CLASS;
 use kit_shell::shell_segments::segments;
 use regex::Regex;
@@ -105,8 +106,13 @@ fn calls_at(command: &str, depth: u32) -> Vec<BrokerCall> {
             continue;
         }
         let lead = words.iter().find(|w| !ENV_ASSIGN.is_match(w));
-        if depth < WRAP_DEPTH && lead.is_some_and(|lead| is_wrapper(lead)) {
+        if lead.is_some_and(|lead| is_wrapper(lead)) {
             for word in words.iter().filter(|w| is_wrapped_command(w)) {
+                if depth >= WRAP_DEPTH {
+                    let calls = Deeper::from(*word).commands(&|name| script_name(name).is_some());
+                    out.extend(calls.iter().filter_map(|call| call_of(&call.iter().map(String::as_str).collect::<Vec<_>>())));
+                    continue;
+                }
                 let mut readings = wrapped_readings(word).into_iter().map(|inner| calls_at(&inner, depth + 1));
                 out.extend(readings.find(|calls| !calls.is_empty()).unwrap_or_default());
             }
@@ -125,8 +131,13 @@ fn tool_calls_at(command: &str, tool: &Regex, depth: u32, out: &mut Vec<Vec<Stri
         let Some(at) = words.iter().position(|w| !ENV_ASSIGN.is_match(w)) else { continue };
         if tool.is_match(&base(words[at])) {
             out.push(words[at + 1..].iter().map(|w| w.to_string()).collect());
-        } else if depth < WRAP_DEPTH && is_wrapper(words[at]) {
+        } else if is_wrapper(words[at]) {
             for word in words.iter().filter(|w| is_wrapped_command(w)) {
+                if depth >= WRAP_DEPTH {
+                    let calls = Deeper::from(*word).commands(&|name| tool.is_match(name));
+                    out.extend(calls.into_iter().map(|call| call[1..].to_vec()));
+                    continue;
+                }
                 let before = out.len();
                 for inner in wrapped_readings(word) {
                     if out.len() == before {
@@ -164,6 +175,17 @@ mod tests {
         assert_eq!((found[0].script.as_str(), found[0].sub.as_str()), ("broker", "status"));
         assert_eq!((found[1].script.as_str(), found[1].words.clone()), ("wait", vec!["abc".to_string()]));
         assert!(broker_calls("q code \"wait.mjs\"").is_empty());
+    }
+
+    #[test]
+    fn a_call_deeper_than_is_read_is_found_by_its_words() {
+        let nested = |command: &str, deep: usize| (0..deep).fold(command.to_string(), |inner, _| format!("bash -c '{}'", inner.replace('\'', "''")));
+        for deep in [1, WRAP_DEPTH as usize, WRAP_DEPTH as usize + 1, WRAP_DEPTH as usize + 3] {
+            assert!(uses_cargo(&nested("cargo test", deep)), "{deep}");
+            assert!(!uses_cargo(&nested("ls src", deep)), "{deep}");
+            let calls = broker_calls(&nested("node scripts/broker/wait.mjs abc", deep));
+            assert_eq!(calls.first().map(|call| (call.script.as_str(), call.sub.as_str())), Some(("wait", "abc")), "{deep}");
+        }
     }
 
     #[test]

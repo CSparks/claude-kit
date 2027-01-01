@@ -82,7 +82,7 @@ fn noted(call: &Call, command: &str, writer: &str, whole: &str) -> bool {
 
 fn block_for(call: &Call, command: &str, writer: &str, whole: &str) -> String {
     let shell = shell_of_tool(call.payload.tool_name());
-    let count = |text: &str, shell: &str| git_calls(text, shell, &call.cwd, &call.env).len();
+    let count = |text: &str, shell: &str| git_calls(text, shell, &call.cwd, &call.env).calls.len();
     let Some(split) = split_git_calls(command, shell, count) else { return block_text(whole) };
     let build = split.build.filter(|b| !b.is_empty()).and_then(|b| shimmed(call, &b, writer));
     match (build, split.git.filter(|g| !g.is_empty())) {

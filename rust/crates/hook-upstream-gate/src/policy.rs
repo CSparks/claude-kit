@@ -9,7 +9,8 @@ use kit_base::Env;
 use kit_shell::command_lead::{command_name, command_word_index, WalkOptions};
 use kit_shell::folder_moves::{enters_directory, folders_per_segment, git_folders};
 use kit_shell::git_subcommand::git_command;
-use kit_shell::lead_command_walk::{cleaned, command_runs, MAX_NESTING};
+use kit_shell::deeper_commands::{inner_runs, Deeper};
+use kit_shell::lead_command_walk::{cleaned, command_runs};
 use kit_shell::shell_segments::{blind_segments, segments, to_path};
 use regex::Regex;
 
@@ -101,10 +102,23 @@ pub struct Found {
     pub unchecked: Option<String>,
 }
 
+/// The submissions read, and whether one may stand deeper than is read.
+#[derive(Default)]
+pub struct Submissions {
+    pub found: Vec<Found>,
+    deeper: Deeper,
+}
+
+impl Submissions {
+    pub fn hides_one(&self) -> bool {
+        self.deeper.names(&[("git", &["push"]), ("gh", &["create", "comment"])])
+    }
+}
+
 /// Every submission of `command`: each segment, then the command strings it runs (`bash -c`, `ssh`, `eval`,
 /// substitutions), in every folder the segment may run in. `shell` is the tool's.
-pub fn submissions(command: &str, shell: &str, cwd: &str, env: &Env) -> Vec<Found> {
-    let mut out = Vec::new();
+pub fn submissions(command: &str, shell: &str, cwd: &str, env: &Env) -> Submissions {
+    let mut out = Submissions::default();
     collect(command, shell, cwd, env, &mut out, 0);
     out
 }
@@ -113,7 +127,7 @@ fn resolve(from: &str, to: &str) -> String {
     jspath::resolve(Style::native(), from, &[to])
 }
 
-fn collect(command: &str, shell: &str, cwd: &str, env: &Env, out: &mut Vec<Found>, depth: usize) {
+fn collect(command: &str, shell: &str, cwd: &str, env: &Env, out: &mut Submissions, depth: usize) {
     let parts = segments(command, "").parts;
     let folders = folders_per_segment(command, &parts, cwd, shell, env, &enters_directory);
     for (segment, folders) in parts.iter().zip(folders) {
@@ -122,12 +136,12 @@ fn collect(command: &str, shell: &str, cwd: &str, env: &Env, out: &mut Vec<Found
             continue;
         }
         for dir in git_folders(folders) {
-            if depth < MAX_NESTING {
-                for run in command_runs(text, "") {
-                    collect(&run.text, run.shell, &dir, env, out, depth + 1);
-                }
+            let inner = inner_runs(text, "", depth);
+            out.deeper.add(inner.deeper);
+            for run in inner.runs {
+                collect(&run.text, run.shell, &dir, env, out, depth + 1);
             }
-            judge_words(tokenize(text, ""), &dir, env, out);
+            judge_words(tokenize(text, ""), &dir, env, &mut out.found);
         }
     }
 }

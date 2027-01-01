@@ -5,7 +5,9 @@ use kit_base::jspath::Style;
 use kit_base::local_files::is_dir;
 use kit_base::local_path::{is_local, leads_away};
 use kit_base::Env;
+use kit_shell::deeper_commands::{runs_deeper, Named};
 use kit_shell::git_subcommand::{git_command, GitCommand};
+use kit_shell::shell_segments::shell_of_tool;
 
 use crate::command::{commands, expands, path_in, Command};
 
@@ -78,6 +80,23 @@ pub const LIST: &[Entry] = &[
         risk: recursive_delete,
     },
 ];
+
+/// What the list is about, by its words alone.
+const WORDS: &[Named] = &[
+    ("git", &["reset", "clean", "checkout", "restore", "stash", "push"]),
+    ("rm", &[]),
+    ("rmdir", &[]),
+    ("rd", &[]),
+    ("del", &[]),
+    ("erase", &[]),
+    ("remove-item", &[]),
+    ("ri", &[]),
+];
+
+/// Whether one of them may stand deeper in the line than commands are read.
+pub fn hides_one(command: &str, tool: &str) -> bool {
+    runs_deeper(command, shell_of_tool(tool), WORDS)
+}
 
 /// One command of a line that is on the list.
 pub struct Found {

@@ -12,6 +12,7 @@ use kit_base::local_files::{exists, is_file};
 use kit_base::local_path::leads_away;
 use kit_base::paths::{adopted, git_root};
 use kit_base::Env;
+use kit_shell::deeper_commands::{runs_deeper, TOO_DEEP_MESSAGE};
 use kit_shell::hits::git_calls::commit_calls;
 use kit_shell::shell_cwd::payload_start_dir;
 use kit_shell::shell_segments::shell_of_tool;
@@ -393,6 +394,12 @@ fn lifts_foreign(cited: &str) -> bool {
     })
 }
 
+/// The refusal of a commit that stands deeper in the line than commands are read: neither its folder nor its files are known.
+fn hidden(command: &str, shell: &str, start: &str, env: &Env) -> Option<Answer> {
+    let is_hidden = runs_deeper(command, shell, &[("git", &["commit"])]) && adopted(&git_root(start, env));
+    is_hidden.then(|| Answer::refuse(format!("\nBLOCKED: what this git commit takes cannot be told. {TOO_DEEP_MESSAGE}\n")))
+}
+
 /// The answer when the judgement ran out of time or crashed: a commit of an adopted repo waits.
 pub fn unjudged(call: &Call) -> Answer {
     let start = payload_start_dir(call.payload.value(), &call.cwd);
@@ -424,6 +431,9 @@ pub fn judge(call: &Call) -> Answer {
         return Answer::refuse(REFUSAL);
     }
     let start = payload_start_dir(call.payload.value(), &call.cwd);
+    if let Some(refusal) = hidden(command, shell, start, env) {
+        return refusal;
+    }
     let typed = same_command_adds(command, shell, start, env);
     let commits = commits(command, shell, start, env);
     if commits.is_empty() {

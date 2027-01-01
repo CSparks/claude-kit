@@ -68,7 +68,7 @@ fn a_git_call_is_given_once_for_each_folder_it_may_act_in() {
     let env = Env::from_process();
     let crate_dir = env!("CARGO_MANIFEST_DIR");
     let folders = |command: &str| -> Vec<String> {
-        git_calls(command, "bash", crate_dir, &env).into_iter().map(|c| c.dir.replace('\\', "/")).collect()
+        git_calls(command, "bash", crate_dir, &env).calls.into_iter().map(|c| c.dir.replace('\\', "/")).collect()
     };
     let here = crate_dir.replace('\\', "/");
     let src = format!("{here}/src");

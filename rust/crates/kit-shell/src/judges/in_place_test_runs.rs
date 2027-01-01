@@ -10,6 +10,7 @@ use kit_base::jspath::{resolve, Style};
 use kit_base::Env;
 use regex::Regex;
 
+use crate::deeper_commands::Deeper;
 use crate::runner_texts::runner_texts;
 use crate::shell_cwd::command_cwd_each;
 use crate::shell_segments::{dequoted, segments, shell_tokens, to_path};
@@ -48,9 +49,15 @@ fn collect(command: &str, cwd: &str, shell: &str, depth: usize, env: &Env, found
             _ => name,
         };
         let rest = &words[lead + 1..];
-        if depth < WRAP_DEPTH {
-            for inner in runner_texts(name, rest, shell, false) {
+        for inner in runner_texts(name, rest, shell, false) {
+            if depth < WRAP_DEPTH {
                 collect(&inner.text, &here, inner.shell, depth + 1, env, found);
+                continue;
+            }
+            // Deeper than is read, each word that names a test program counts as its run.
+            for word in Deeper::from(inner.text.as_str()).words().into_iter().filter(|word| PATH_WORD.is_match(word)) {
+                let path = resolve(Style::native(), &here, &[&to_path(&word, env)]);
+                found.extend(cmake_test_exe(&here, &path).map(|test| Run { word, exe: test.exe, args: Vec::new() }));
             }
         }
         if !PATH_WORD.is_match(&word) {

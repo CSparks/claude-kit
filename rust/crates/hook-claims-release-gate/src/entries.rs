@@ -10,7 +10,8 @@ use std::sync::LazyLock;
 use hook_core::wiring::wired;
 use kit_base::jspath::{self, Style};
 use kit_base::local_files;
-use kit_shell::lead_command_walk::{command_runs, MAX_NESTING};
+use kit_shell::deeper_commands::{inner_runs, Deeper};
+use kit_shell::lead_command_walk::MAX_NESTING;
 use kit_shell::shell_segments::{segments, shell_of_tool, shell_tokens, unquote_spans, Segment};
 use regex::Regex;
 
@@ -153,12 +154,18 @@ fn may_lead(tokens: &[String], at: usize) -> bool {
     OPENS.contains(&before) || HAND_ON.contains(&before) || (before.contains('=') && !before.starts_with('-'))
 }
 
+/// Whether a word of what stands deeper than is read names an entry, wherever it stands.
+fn names_one(deeper: &Deeper) -> bool {
+    deeper.words().iter().any(|word| named(word))
+}
+
 fn runs(tokens: &[String], shell: &str, depth: usize) -> bool {
     let words: Vec<String> = tokens.iter().filter(|token| !is_mark(token)).cloned().collect();
     tokens.iter().enumerate().any(|(i, t)| named(t) && may_lead(tokens, i))
         || tokens.iter().any(|t| {
             let plain = unquote_spans(t);
-            depth < MAX_NESTING && plain.contains(char::is_whitespace) && line_runs(&plain, shell, depth + 1, false)
+            let is_line = plain.contains(char::is_whitespace);
+            is_line && if depth < MAX_NESTING { line_runs(&plain, shell, depth + 1, false) } else { names_one(&Deeper::from(plain.as_str())) }
         })
         || words.iter().enumerate().any(|(i, t)| is_runtime(t) && runtime_runs(&words, i))
 }
@@ -195,9 +202,10 @@ fn line_runs(text: &str, shell: &str, depth: usize, top: bool) -> bool {
     }
     parsed.parts.iter().enumerate().any(|(i, segment)| {
         let tokens = without_prose(&parsed.parts, i, shell, shell_tokens(&marks_apart(&segment.text, |quoted| !quoted)));
+        let inner = inner_runs(&segment.text, shell, depth);
         runs(&tokens, shell, depth)
-            || (depth < MAX_NESTING
-                && command_runs(&segment.text, shell).iter().any(|run| line_runs(&run.text, run.shell, depth + 1, false)))
+            || inner.runs.iter().any(|run| line_runs(&run.text, run.shell, depth + 1, false))
+            || names_one(&inner.deeper)
     })
 }
 

@@ -2,6 +2,8 @@
 //! starts at most 200 git calls, all of them waited for.
 
 use hook_commit_gate::CHECK;
+use kit_shell::deeper_commands::TOO_DEEP_MESSAGE;
+use kit_shell::lead_command_walk::MAX_NESTING;
 use kit_store::checkout_holder::{holders_dir, Claim, Holders};
 use tree_changes::testing::Repo;
 
@@ -47,6 +49,21 @@ fn paths_only_the_shell_knows_are_judged_by_everything_the_commit_could_take() {
     for form in forms {
         let refused = judged(&repo, &format!("git commit {form}"));
         assert!(refused.contains(NOT_OURS) && refused.contains("src/theirs.mjs") && refused.contains(NAME_THEM), "{form}: {refused}");
+    }
+}
+
+/// Below the last level read a commit is refused, and a line that only commits at the top is judged as ever.
+#[test]
+fn a_commit_is_judged_however_deep_it_stands() {
+    let repo = Repo::new();
+    edit(&repo, "src/a.mjs", "export const a = 3;\n");
+    repo.write("src/theirs.mjs", "export const b = 1;\n");
+    for deep in [1, MAX_NESTING, MAX_NESTING + 1, MAX_NESTING * 3] {
+        let inside = |command: &str| (1..deep).fold(command.to_string(), |inner, _| format!("echo $({inner})"));
+        let refused = judged(&repo, &format!("echo \"$({})\"", inside("git commit -m KIT-T1 -- src/theirs.mjs")));
+        assert!(refused.contains(if deep > MAX_NESTING { TOO_DEEP_MESSAGE } else { NOT_OURS }), "{deep}: {refused}");
+        let own = format!("git commit -m \"change KIT-T1 $({})\" -- src/a.mjs", inside("date"));
+        assert_eq!(judged(&repo, &own), "", "{own}");
     }
 }
 

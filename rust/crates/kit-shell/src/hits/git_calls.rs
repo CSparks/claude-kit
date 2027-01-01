@@ -11,11 +11,13 @@ use crate::command_lead::{lead_index, WalkOptions};
 use crate::git_subcommand::{git_command, GitOption};
 use crate::folder_moves::{enters_directory, folders_per_segment, git_folders, is_move};
 use crate::js;
-use crate::lead_command_walk::{cleaned, command_runs, command_tokens, MAX_NESTING};
+use crate::deeper_commands::{inner_runs, Deeper};
+use crate::lead_command_walk::{cleaned, command_tokens};
 use crate::shell_segments::{blind_segments, dequoted, segments, to_path};
 
 const DIR_FLAG: &str = "-C";
 const COMMIT: &str = "commit";
+const GIT: &str = "git";
 
 static LEGACY_COMMIT: LazyLock<Regex> = LazyLock::new(|| {
     let s = js::SPACE_CLASS;
@@ -45,8 +47,39 @@ pub struct GitCall {
     pub is_elsewhere: bool,
     /// The call before this one again, in another folder it may act in.
     pub same_call: bool,
-    /// A line whose quoting cannot be trusted that reads as a commit.
+    /// Known by its words alone, no argument read: a line whose quoting cannot be trusted that reads as a commit, or a
+    /// call that stands deeper than is read.
     pub unparsed: bool,
+}
+
+impl GitCall {
+    fn unread(sub: &str, cwd: &str) -> GitCall {
+        GitCall {
+            sub: sub.to_string(),
+            args: Vec::new(),
+            typed: Vec::new(),
+            options: Vec::new(),
+            dir: cwd.to_string(),
+            explicit_dir: false,
+            is_elsewhere: false,
+            same_call: false,
+            unparsed: true,
+        }
+    }
+}
+
+/// The calls read, and what stands deeper than is read.
+#[derive(Clone, Debug, Default)]
+pub struct GitCalls {
+    pub calls: Vec<GitCall>,
+    pub deeper: Deeper,
+}
+
+impl GitCalls {
+    /// Whether the line may run `git <sub>`, at whatever depth.
+    pub fn may_run(&self, sub: &str) -> bool {
+        self.calls.iter().any(|call| call.sub == sub) || self.deeper.names(&[(GIT, &[sub])])
+    }
 }
 
 fn is_git(name: &str, _: &[String]) -> bool {
@@ -65,7 +98,7 @@ fn resolve(dir: &str, path: &str, env: &Env) -> String {
 }
 
 /// `again`: this text was read once already, in another folder it may run in.
-fn collect(text: &str, shell: &str, cwd: &str, again: bool, depth: usize, env: &Env, found: &mut Vec<GitCall>) {
+fn collect(text: &str, shell: &str, cwd: &str, again: bool, depth: usize, env: &Env, found: &mut GitCalls) {
     let read = segments(text, shell);
     let parts = if read.ambiguous() { blind_segments(text) } else { read.parts };
     let folders = folders_per_segment(text, &parts, cwd, shell, env, &enters_directory);
@@ -79,7 +112,7 @@ fn collect(text: &str, shell: &str, cwd: &str, again: bool, depth: usize, env: &
             let named = call.options.iter().any(|o| o.flag == DIR_FLAG);
             for (at, dir) in dirs.iter().enumerate() {
                 let acts_in = call.options.iter().filter(|o| o.flag == DIR_FLAG).fold(dir.clone(), |dir, o| resolve(&dir, &o.value, env));
-                found.push(GitCall {
+                found.calls.push(GitCall {
                     sub: call.sub.clone(),
                     args: call.args.clone(),
                     typed: typed[typed.len() - call.args.len()..].to_vec(),
@@ -94,44 +127,37 @@ fn collect(text: &str, shell: &str, cwd: &str, again: bool, depth: usize, env: &
         } else if lead_index(&words, |name, _| is_move(name), &WalkOptions::default()).is_some() {
             moved = true;
         }
-        if depth < MAX_NESTING {
-            for run in command_runs(&segment.text, shell) {
-                for (at, dir) in dirs.iter().enumerate() {
-                    collect(&run.text, run.shell, dir, again || at > 0, depth + 1, env, found);
-                }
+        let inner = inner_runs(&segment.text, shell, depth);
+        found.deeper.add(inner.deeper);
+        for run in inner.runs {
+            for (at, dir) in dirs.iter().enumerate() {
+                collect(&run.text, run.shell, dir, again || at > 0, depth + 1, env, found);
             }
         }
     }
 }
 
-pub fn git_calls(command: &str, shell: &str, cwd: &str, env: &Env) -> Vec<GitCall> {
-    let mut found = Vec::new();
+pub fn git_calls(command: &str, shell: &str, cwd: &str, env: &Env) -> GitCalls {
+    let mut found = GitCalls::default();
     collect(command, shell, cwd, false, 0, env, &mut found);
     found
 }
 
-/// The first call whose subcommand is one of `subs`.
+/// The first call whose subcommand is one of `subs`; one that stands deeper than is read is `unparsed`.
 pub fn first_git_call(command: &str, subs: &[&str], shell: &str, cwd: &str, env: &Env) -> Option<GitCall> {
-    git_calls(command, shell, cwd, env).into_iter().find(|call| subs.contains(&call.sub.as_str()))
+    let GitCalls { calls, deeper } = git_calls(command, shell, cwd, env);
+    let hidden = || subs.iter().find(|sub| deeper.names(&[(GIT, &[sub])])).map(|sub| GitCall::unread(sub, cwd));
+    calls.into_iter().find(|call| subs.contains(&call.sub.as_str())).or_else(hidden)
 }
 
-/// Every `git commit`, once each in the first folder it may act in; an untrusted line the legacy pattern reads as a
-/// commit yields an `unparsed` call.
+/// Every `git commit`, once each in the first folder it may act in. An untrusted line the legacy pattern reads as a commit
+/// yields an `unparsed` call, and so does a commit that stands deeper than is read.
 pub fn commit_calls(command: &str, shell: &str, cwd: &str, env: &Env) -> Vec<GitCall> {
-    let mut found = git_calls(command, shell, cwd, env);
+    let GitCalls { calls: mut found, deeper } = git_calls(command, shell, cwd, env);
     found.retain(|call| call.sub == COMMIT && !call.same_call);
-    if found.is_empty() && segments(command, shell).ambiguous() && LEGACY_COMMIT.is_match(command) {
-        found.push(GitCall {
-            sub: COMMIT.to_string(),
-            args: Vec::new(),
-            typed: Vec::new(),
-            options: Vec::new(),
-            dir: cwd.to_string(),
-            explicit_dir: false,
-            is_elsewhere: false,
-            same_call: false,
-            unparsed: true,
-        });
+    let is_doubted = || found.is_empty() && segments(command, shell).ambiguous() && LEGACY_COMMIT.is_match(command);
+    if deeper.names(&[(GIT, &[COMMIT])]) || is_doubted() {
+        found.push(GitCall::unread(COMMIT, cwd));
     }
     found
 }

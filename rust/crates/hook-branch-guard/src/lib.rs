@@ -13,6 +13,7 @@ use kit_base::jspath::{self, Style};
 use kit_base::local_files;
 use kit_base::local_path::is_local;
 use kit_base::paths::{adopted, git_root};
+use kit_shell::deeper_commands::{runs_deeper, TOO_DEEP_MESSAGE};
 use kit_shell::folder_moves::{enters_directory, folders_per_segment, git_folders};
 use kit_shell::git_subcommand::git_command;
 use kit_shell::shell_segments::{segments, shell_of_tool, to_path, AMBIGUOUS_MESSAGE};
@@ -232,11 +233,16 @@ impl Check for BranchGuard {
             return Ok(Answer::pass());
         }
         let shell = shell_of_tool(call.payload.tool_name());
-        if segments(command, shell).ambiguous() {
+        let doubt = if segments(command, shell).ambiguous() {
+            Some(AMBIGUOUS_MESSAGE)
+        } else {
+            runs_deeper(command, shell, &[("git", &MOVES)]).then_some(TOO_DEEP_MESSAGE)
+        };
+        if let Some(why) = doubt {
             let here = call.root();
             return Ok(if here.is_empty() || adopted(&here) {
                 Answer::refuse(format!(
-                    "\nBLOCKED: a git command that may switch, branch or clone cannot be judged (KIT-D039). {AMBIGUOUS_MESSAGE}\n{}",
+                    "\nBLOCKED: a git command that may switch, branch or clone cannot be judged (KIT-D039). {why}\n{}",
                     triage_footer(&call.transcript())
                 ))
             } else {

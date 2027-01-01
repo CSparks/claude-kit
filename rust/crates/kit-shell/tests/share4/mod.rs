@@ -31,7 +31,7 @@ impl Context {
     pub fn answer(&self, name: &str, s: &str) -> Value {
         let env = &self.env;
         match name {
-            "gitCalls" => each(|shell| Value::Array(git_calls(s, shell, &self.repo, env).iter().map(call).collect())),
+            "gitCalls" => each(|shell| Value::Array(git_calls(s, shell, &self.repo, env).calls.iter().map(call).collect())),
             "commitCall" => {
                 each(|shell| commit_call(s, shell, &self.repo, env).as_ref().map_or(Value::Null, call))
             }
