@@ -5,7 +5,6 @@ use std::cell::RefCell;
 use std::io::IsTerminal;
 use std::path::Path;
 use std::process::{Child, ExitStatus};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -20,11 +19,12 @@ use crate::child::{exit_code, is_interrupted, start, Output};
 use crate::command::{clamp_jobs, is_quiet};
 use crate::copy_runner::with_copy_runner;
 use crate::entry::{deeper, EXIT_NOT_STARTED, HELD_ENV};
+use crate::error_pipe::Errors;
 use crate::job_pool::{JobPool, MAKEFLAGS_ENV};
 use crate::known_break;
 use crate::log::Seen;
 use crate::machine::{now_ms, Machine};
-use crate::output_watch::{read_line, watch, Said};
+use crate::output_watch::{read_line, Said};
 use crate::phase::{PhaseWatch, Stretch, POLL_MS};
 use crate::priority::{own_number, Level};
 use crate::round::{needs_tidying, tidy, Round};
@@ -37,8 +37,6 @@ use crate::waiting::not_built;
 const THREAD_ENVS: [&str; 3] = ["CARGO_BUILD_JOBS", "RUST_TEST_THREADS", "NEXTEST_TEST_THREADS"];
 /// How often cargo's end is looked for.
 const LOOK: Duration = Duration::from_millis(25);
-/// How long the last lines of an ended cargo are waited for: something it started may hold its error stream open.
-const LAST_LINES: Duration = Duration::from_secs(1);
 
 /// The environment of a build: every width cut to the cores held, and the mark that lets nested tools through.
 fn held_env(env: &Env, cores: i64) -> Env {
@@ -48,21 +46,6 @@ fn held_env(env: &Env, cores: i64) -> Env {
         held.set(name, &number_in(env, name).unwrap_or(cores).min(cores).to_string());
     }
     held
-}
-
-fn next_said(said: &mut Option<Receiver<Said>>, wait: Duration) -> Option<Said> {
-    match said.as_ref().map(|said| said.recv_timeout(wait)) {
-        Some(Ok(line)) => Some(line),
-        Some(Err(RecvTimeoutError::Timeout)) => None,
-        Some(Err(RecvTimeoutError::Disconnected)) => {
-            *said = None;
-            None
-        }
-        None => {
-            thread::sleep(wait);
-            None
-        }
-    }
 }
 
 /// How a watched cargo ended.
@@ -132,20 +115,27 @@ impl Granted<'_> {
         }
     }
 
-    /// Waits for `child`, keeping the hold's charge, the drive and the round in view.
-    fn wait_for(&mut self, child: &mut Child, tests: bool) -> End {
+    /// Waits for `child`, keeping the hold's charge, the drive and the round in view. `errors` is its error stream where that
+    /// is read, and all of it has been passed on when this returns.
+    fn wait_for(&mut self, child: &mut Child, tests: bool, mut errors: Option<Errors>) -> End {
         let tree = StartedTree::of(child);
         // This process may be killed alone. Its hold is over then, so its compile ends with it; tests that run do not.
         // A quiet cargo does not say when they start.
         tree.ends_with_this_process(!self.seen.blind);
-        let mut said = child.stderr.take().map(|errors| watch(errors, std::io::stderr()));
         let stretch = self.pool.as_ref().map(|pool| Stretch { ceiling: pool.ceiling() });
         let width = self.pool.as_ref().map_or(self.slot.granted, JobPool::cores);
         let mut phase = PhaseWatch::new(child.id(), tests, self.machine.width() == Width::Scope, width).stretching(stretch);
         let mut polled = Instant::now();
         let mut stopped = false;
         let status = loop {
-            if let Some(line) = next_said(&mut said, LOOK) {
+            let said = match errors.as_mut() {
+                Some(errors) => errors.next(LOOK),
+                None => {
+                    thread::sleep(LOOK);
+                    None
+                }
+            };
+            if let Some(line) = said {
                 match line {
                     Said::Started => tree.ends_with_this_process(false),
                     Said::DocTests => tree.ends_with_this_process(true),
@@ -195,12 +185,7 @@ impl Granted<'_> {
         };
         // What cargo left running, such as a compiler's helper that other builds use too, goes on.
         tree.ends_with_this_process(false);
-        let end = Instant::now() + LAST_LINES;
-        while said.is_some() && Instant::now() < end {
-            if let Some(line) = next_said(&mut said, LOOK) {
-                self.on_said(line);
-            }
-        }
+        errors.map_or_else(Vec::new, Errors::rest).into_iter().for_each(|line| self.on_said(line));
         match status {
             _ if stopped => End::Stopped,
             Some(status) => End::Exited(status),
@@ -220,7 +205,7 @@ impl Granted<'_> {
         let others = self.round.as_ref().map_or(0, |round| round.size - 1);
         eprintln!("[build-round] this build first compiles for {others} queued build(s) too, its output in {}; then it runs as written", log.display());
         let child = file.ok().and_then(|file| start(self.build.real, call, &env, Some(self.level), Output::File(file)));
-        let end = child.map_or(End::Lost, |mut child| self.wait_for(&mut child, false));
+        let end = child.map_or(End::Lost, |mut child| self.wait_for(&mut child, false, None));
         for said in std::fs::read(&log).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default().lines().filter_map(read_line) {
             // Another member's error is not this build's.
             if matches!(said, Said::Crate(_)) {
@@ -262,11 +247,21 @@ impl Granted<'_> {
             self.seen.crates.get_or_insert_default();
         }
         // A terminal keeps cargo's own stream; anything else is read for the errors of a failed compile.
-        let output = if is_read || !std::io::stderr().is_terminal() { Output::ReadErrors } else { Output::Inherit };
+        let (output, errors) = if is_read || !std::io::stderr().is_terminal() {
+            match Errors::open(std::io::stderr()) {
+                Ok((stream, errors)) => (Output::Errors(stream), Some(errors)),
+                Err(why) => {
+                    eprintln!("{}", not_built(&format!("its error stream could not be opened: {why}")));
+                    return EXIT_NOT_STARTED;
+                }
+            }
+        } else {
+            (Output::Inherit, None)
+        };
         let Some(mut child) = start(real, &copied.unwrap_or(clamped), &env, level, output) else {
             return EXIT_NOT_STARTED;
         };
-        let end = self.wait_for(&mut child, judged.tests);
+        let end = self.wait_for(&mut child, judged.tests, errors);
         if matches!(&end, End::Exited(status) if status.success()) {
             self.pass();
         }

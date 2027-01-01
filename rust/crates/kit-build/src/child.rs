@@ -13,8 +13,8 @@ use crate::waiting::not_built;
 pub enum Output {
     /// To this command's own streams.
     Inherit,
-    /// The error stream is read on its way to this command's own.
-    ReadErrors,
+    /// The error stream into this one, which is read on its way to this command's own.
+    Errors(Stdio),
     /// Both into a file.
     File(std::fs::File),
 }
@@ -25,8 +25,8 @@ pub fn start(program: &str, args: &[String], env: &Env, level: Option<Level>, ou
     command.args(args).env_clear().envs(env.iter());
     match output {
         Output::Inherit => {}
-        Output::ReadErrors => {
-            command.stderr(Stdio::piped());
+        Output::Errors(stream) => {
+            command.stderr(stream);
         }
         Output::File(file) => {
             command.stdin(Stdio::null());

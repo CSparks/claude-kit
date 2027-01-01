@@ -1,10 +1,7 @@
-//! Cargo's error stream, passed on byte for byte as it comes, and what its lines say of the build: compiled, running, or
-//! compiling the documentation's tests (scripts/broker/test-run-phase.mjs).
+//! What the lines of cargo's error stream say of the build: compiled, running, or compiling the documentation's tests
+//! (scripts/broker/test-run-phase.mjs). [`crate::error_pipe`] reads the stream.
 
-use std::io::{ErrorKind, Read, Write};
-use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::LazyLock;
-use std::thread;
 
 use regex::Regex;
 
@@ -16,7 +13,6 @@ static CRATE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(?:Compiling|C
 static ERROR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^error(?:\[(E[0-9]{4})\])?: ").expect("fixed pattern"));
 /// The short form of a compiler's error, and the site under a long one.
 static SITE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r":[0-9]+:[0-9]+: error[\[:]|^\s*--> ").expect("fixed pattern"));
-const PART_BYTES: usize = 8192;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Said {
@@ -58,12 +54,12 @@ pub fn read_line(line: &str) -> Option<Said> {
 
 /// Reads one cargo's lines in order, and leaves out the compiler calls that a verbose one names as if programs started.
 #[derive(Default)]
-struct Reader {
+pub struct Reader {
     is_compiled: bool,
 }
 
 impl Reader {
-    fn said(&mut self, line: &str) -> Option<Said> {
+    pub fn said(&mut self, line: &str) -> Option<Said> {
         let said = read_line(line)?;
         match said {
             Said::Compiled => self.is_compiled = true,
@@ -73,36 +69,6 @@ impl Reader {
         }
         Some(said)
     }
-}
-
-fn pass_on(mut from: impl Read, mut to: impl Write, said: &Sender<Said>) {
-    let mut reader = Reader::default();
-    let mut part = [0; PART_BYTES];
-    let mut rest: Vec<u8> = Vec::new();
-    loop {
-        let read = match from.read(&mut part) {
-            Ok(0) => return,
-            Ok(read) => read,
-            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-            Err(_) => return,
-        };
-        // Nobody reads this command's errors any more; the build goes on.
-        let _ = to.write_all(&part[..read]).and_then(|()| to.flush());
-        rest.extend_from_slice(&part[..read]);
-        while let Some(end) = rest.iter().position(|byte| *byte == b'\n') {
-            let line: Vec<u8> = rest.drain(..=end).collect();
-            if let Some(what) = reader.said(String::from_utf8_lossy(&line).trim_end_matches(['\r', '\n'])) {
-                let _ = said.send(what);
-            }
-        }
-    }
-}
-
-/// Passes `from` on to `to` in a thread. The answer closes when `from` ends.
-pub fn watch(from: impl Read + Send + 'static, to: impl Write + Send + 'static) -> Receiver<Said> {
-    let (send, said) = mpsc::channel();
-    thread::spawn(move || pass_on(from, to, &send));
-    said
 }
 
 #[cfg(test)]
@@ -138,26 +104,5 @@ mod tests {
         assert_eq!(read(&test), compiled);
         let doc = [&test[..], &["   Doc-tests game", "     Running `C:\\rust\\bin\\rustdoc.exe --edition=2021 --test 'src\\lib.rs'`"]].concat();
         assert_eq!(read(&doc), [&compiled[..], &[Said::DocTests]].concat(), "rustdoc reads the sources");
-    }
-
-    #[test]
-    fn every_byte_is_passed_on_and_a_line_split_in_two_is_read_whole() {
-        struct Parts(Vec<&'static [u8]>);
-        impl Read for Parts {
-            fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
-                if self.0.is_empty() {
-                    return Ok(0);
-                }
-                let part = self.0.remove(0);
-                into[..part.len()].copy_from_slice(part);
-                Ok(part.len())
-            }
-        }
-        let (send, said) = mpsc::channel();
-        let mut out = Vec::new();
-        pass_on(Parts(vec![b"   Compi", b"ling a v1\r\n\xff\xfe no line", b" end"]), &mut out, &send);
-        drop(send);
-        assert_eq!(out, b"   Compiling a v1\r\n\xff\xfe no line end");
-        assert_eq!(said.iter().collect::<Vec<_>>(), [Said::Crate("a".into())]);
     }
 }

@@ -13,6 +13,7 @@ pub mod command;
 pub mod copy_runner;
 pub mod entry;
 pub mod edits_first;
+pub mod error_pipe;
 pub mod fix_turn;
 pub mod job_pool;
 pub mod known_break;
