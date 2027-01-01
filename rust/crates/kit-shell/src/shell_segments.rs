@@ -4,6 +4,7 @@
 //! A line whose quoting the lexer cannot resolve is ambiguous: its segments cannot be trusted. A deny gate that sees it
 //! tests the raw command, or judges the pieces of [`blind_segments`].
 
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use kit_base::msys_path::msys_to_native;
@@ -14,7 +15,7 @@ pub use crate::inert_heredoc::inert_text;
 pub use crate::shell_lexer_rules::{is_typographic_quote, reads_typographic_quote};
 
 use crate::js;
-use crate::nested_quotes::unnested_lines;
+use crate::nested_quotes::{unnested_lines, Doubt};
 use crate::shell_lexer::{lex, reason, Ambiguity, LexOptions, Mark, Token, TokenKind};
 
 pub const AMBIGUOUS_MESSAGE: &str =
@@ -87,19 +88,43 @@ fn first_doubt(text: &[u16], marks: &[Mark]) -> usize {
     marks.iter().find(|mark| mark.is_doubt() || opens_heredoc(mark)).map_or(0, |mark| mark.at)
 }
 
-/// The segments a shell runs whatever it makes of the quoting: of an ambiguous command, those of the lines above the first
-/// one that cannot be read. Bash runs each whole line before it reads the next, so a quote that never closes stops none
-/// above it. A line whose only doubt is a quoted substitution with quotes of its own, a `$'` string or a closed `case`
-/// statement is read by [`unnested_lines`].
-pub fn surely_run(cmd: &str, shell: &str) -> Segments {
-    let read = segments(cmd, shell);
-    if !read.ambiguous() {
-        return read;
+/// What a shell runs of a command whatever it makes of the quoting. Each reading is judged on its own, and a command that
+/// stands in any of them counts.
+#[derive(Clone, Debug, Default)]
+pub struct Readings {
+    pub all: Vec<Segments>,
+    /// A form in it that may run anything.
+    pub doubt: Option<Doubt>,
+}
+
+impl Readings {
+    pub fn parts(&self) -> impl Iterator<Item = &Segment> {
+        self.all.iter().flat_map(|read| &read.parts)
     }
-    let (lines, length) = if shell == "bash" { unnested_lines(&read.text) } else { Default::default() };
-    let above = above_the_doubt(read, shell);
-    let unnested = (length > above.text.len()).then(|| segments(&lines, shell));
-    unnested.filter(|read| !read.ambiguous()).unwrap_or(above)
+}
+
+/// Bash words whose statements the lexer may take for plain commands.
+const READ_ANEW: [&str; 2] = ["case", "coproc"];
+
+/// The readings of a command: of an ambiguous one, the lines above the first that cannot be read. Bash runs each whole line
+/// before it reads the next, so a quote that never closes stops none above it. A line whose only doubt is a quoted
+/// substitution with quotes of its own, a `$'` string or a closed `case` statement is read by [`unnested_lines`].
+pub fn readings(cmd: &str, shell: &str) -> Readings {
+    let read = segments(cmd, shell);
+    if shell != "bash" || !read.ambiguous() && !READ_ANEW.iter().any(|word| read.text.contains(word)) {
+        return Readings { all: vec![above_the_doubt(read, shell)], doubt: None };
+    }
+    let lines = unnested_lines(&read.text);
+    // Behind such a form no operator is sure, so each piece between two of them may be a command.
+    let blind = lines.doubt.map(|_| Segments { parts: blind_segments(&read.text), ..Segments::default() });
+    if !read.ambiguous() && !lines.rewritten {
+        return Readings { all: std::iter::once(read).chain(blind).collect(), doubt: lines.doubt };
+    }
+    let (above, unnested) = (above_the_doubt(read, shell), above_the_doubt(segments(&lines.text, shell), shell));
+    let known: HashSet<&str> = unnested.parts.iter().map(|part| part.text.trim()).collect();
+    let adds = above.parts.iter().any(|part| !known.contains(part.text.trim()));
+    let all = std::iter::once(unnested).chain(adds.then_some(above)).chain(blind).collect();
+    Readings { all, doubt: lines.doubt }
 }
 
 fn above_the_doubt(mut read: Segments, shell: &str) -> Segments {

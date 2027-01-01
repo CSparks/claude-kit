@@ -112,7 +112,7 @@ fn a_script_that_starts_a_hook_is_found_beside_an_ansi_string_and_in_a_case() {
     let side = Side::new("mention-script");
     side.write("repo/target/probe/spawns.mjs", "import { spawnSync } from 'node:child_process';\nspawnSync(process.execPath, ['D:/kit/hooks/orient.mjs'], { input: '{}' });\n");
     side.write("repo/target/probe/plain.mjs", "console.log(1);\n");
-    for command in [r"echo $'it\'s' && node target/probe/spawns.mjs", "case x in y) ls;; *) node target/probe/spawns.mjs;; esac"] {
+    for command in [r"echo $'it\'s' && node target/probe/spawns.mjs", "case x in y) ls;; *) node target/probe/spawns.mjs;; esac", "while case x in y) ls;; esac; do ls; done; node target/probe/spawns.mjs; echo $'a'", r"echo $'\x{61}'; node target/probe/spawns.mjs"] {
         assert_eq!(answer(&side, "Bash", command, "subAgent1").0, 2, "{command}");
         assert_eq!(answer(&side, "Bash", &command.replace("spawns", "plain"), "subAgent1").0, 0, "{command}");
     }

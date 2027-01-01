@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use kit_shell::command_lead::{command_name, command_word_index, WalkOptions};
 use kit_shell::deeper_commands::{runs_deeper, Named};
 use kit_shell::shell_lexer::{words, LexOptions};
-use kit_shell::shell_segments::surely_run;
+use kit_shell::shell_segments::readings;
 use regex::Regex;
 
 /// A package manager: the words that add a package, and the options whose value is the next word.
@@ -45,8 +45,8 @@ fn added(command: &str, shell: &str, managers: &[Manager]) -> Vec<String> {
     if !managers.iter().any(|manager| command.contains(manager.name)) {
         return Vec::new();
     }
-    let mut found = Vec::new();
-    for part in &surely_run(command, shell).parts {
+    let mut found: Vec<String> = Vec::new();
+    for part in readings(command, shell).parts() {
         let tokens = words(&part.text, LexOptions::shell(shell));
         let values: Vec<&str> = tokens.iter().filter(|t| !t.redirect && t.raw != "{").map(|t| t.value.as_str()).collect();
         let Some(at) = command_word_index(&values, &WalkOptions::default()) else { continue };
@@ -63,7 +63,12 @@ fn added(command: &str, shell: &str, managers: &[Manager]) -> Vec<String> {
         }
         if operands.first().is_some_and(|verb| manager.adds.contains(verb)) {
             let named = operands[1..].iter().filter(|word| !word.starts_with(['.', '/']) && !word.contains("://"));
-            found.extend(named.map(|word| word.to_string()));
+            for word in named {
+                // Two readings of the line may both hold the command.
+                if !found.iter().any(|known| known == word) {
+                    found.push(word.to_string());
+                }
+            }
         }
     }
     found

@@ -1,0 +1,71 @@
+//! Where in a line a command may start. A reserved word counts only there, and it is there only behind an operator, a
+//! newline, a bracket, or another reserved word that itself counts.
+
+use super::{starts_word, Reader};
+use crate::shell_lexer_rules::COMMAND_WORDS;
+
+/// What ends a compound command; another reserved word may follow at once.
+const CLOSERS: [&str; 4] = ["}", "fi", "done", "esac"];
+/// What a name follows, and behind the name a reserved word.
+const NAMED: [&str; 3] = ["for", "select", "function"];
+/// The options of `time`, the only reserved word that takes any.
+const TIME_OPTIONS: [&str; 2] = ["-p", "--"];
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Place {
+    #[default]
+    Command,
+    /// Behind a word of [`NAMED`].
+    Name,
+    /// Behind the first word of a command.
+    Word,
+    /// In `[[ ]]` or the brackets of an array, where no operator starts a command.
+    Operand,
+}
+
+/// The unquoted word at the start of `text`.
+pub(super) fn lead(text: &str) -> &str {
+    &text[..text.find(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '<' | '>')).unwrap_or(text.len())]
+}
+
+impl Reader<'_> {
+    /// Whether a word starts here with `next`.
+    pub(super) fn is_word_start(&self, next: char) -> bool {
+        starts_word(self.before) && !next.is_whitespace() && next != '(' && !self.ends_command(next)
+    }
+
+    /// Takes note of the word that starts here.
+    pub(super) fn enter_word(&mut self) {
+        let word = lead(self.rest);
+        self.place = match self.place {
+            Place::Command if word == "[[" => Place::Operand,
+            Place::Command if NAMED.contains(&word) => Place::Name,
+            Place::Command if [&COMMAND_WORDS[..], &CLOSERS, &TIME_OPTIONS].iter().any(|words| words.contains(&word)) => Place::Command,
+            Place::Name => Place::Command,
+            Place::Operand if word != "]]" => Place::Operand,
+            _ => Place::Word,
+        };
+    }
+
+    pub(super) fn pass_operator(&mut self) {
+        if self.place != Place::Operand {
+            self.place = Place::Command;
+        }
+    }
+
+    /// Reads the `(...)` that opens here: a group of commands, the list of an array or the brackets behind a function's name.
+    pub(super) fn copy_group(&mut self) -> Option<()> {
+        let is_array = self.before == Some('=');
+        let names_function = !is_array && self.rest[1..].trim_start().starts_with(')');
+        let around = self.place;
+        self.copy(1);
+        self.place = if is_array || around == Place::Operand { Place::Operand } else { Place::Command };
+        self.nested()?;
+        self.place = if around == Place::Word && names_function || around == Place::Name { Place::Command } else { around };
+        if self.rewrites && self.place == Place::Command {
+            // What follows is a word of its own, blank or not.
+            self.before = Some(' ');
+        }
+        Some(())
+    }
+}

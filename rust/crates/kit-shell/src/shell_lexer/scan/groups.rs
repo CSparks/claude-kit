@@ -3,11 +3,10 @@
 use super::{Inert, Opened, State};
 use crate::js::{self, u};
 use crate::shell_lexer::{reason, Mark, Token, TokenKind};
-use crate::shell_lexer_rules::is_plain_hash_lead;
+use crate::shell_lexer_rules::{is_plain_hash_lead, COMMAND_WORDS};
 use crate::shell_lexer_spans::heredoc_delimiter;
 
 const CASE_WORD: &str = "case";
-const COMMAND_WORDS: [&str; 7] = ["then", "do", "else", "elif", "time", "!", "{"];
 
 /// Longest first, as the alternation is tried.
 const REDIRECTS: [&str; 12] = ["&>>", "&>", "<<<", "<<-", "<<", ">>", ">|", ">&", "<&", "<>", "<", ">"];

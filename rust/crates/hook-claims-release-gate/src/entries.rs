@@ -12,7 +12,7 @@ use kit_base::jspath::{self, Style};
 use kit_base::local_files;
 use kit_shell::deeper_commands::{inner_runs, Deeper};
 use kit_shell::lead_command_walk::MAX_NESTING;
-use kit_shell::shell_segments::{segments, shell_of_tool, shell_tokens, surely_run, unquote_spans, Segment};
+use kit_shell::shell_segments::{self, segments,shell_of_tool, shell_tokens, unquote_spans, Segment};
 use regex::Regex;
 
 use crate::heredocs::without_plain_heredocs;
@@ -191,18 +191,22 @@ fn without_prose(parts: &[Segment], index: usize, shell: &str, tokens: Vec<Strin
 
 /// Each segment of `text`, then the command texts it runs.
 fn line_runs(text: &str, shell: &str, depth: usize, top: bool) -> bool {
-    let parsed = surely_run(text, shell);
-    if segments(text, shell).ambiguous() {
+    let plain = segments(text, shell);
+    if plain.ambiguous() {
         // Quotes, brackets and expansion marks read as blanks, for no one can say what they hold together.
         let blanked = marks_apart(text, |_| true).replace(['"', '\'', '`', '$', '<', '>', '[', ']', '@', ';', '|'], " ");
         if runs(&blanked.split_whitespace().map(str::to_string).collect::<Vec<_>>(), shell, depth) {
             return true;
         }
-    } else if prints(&parsed) || (top && parse_only(&parsed.parts)) {
+    } else if prints(&plain) || (top && parse_only(&plain.parts)) {
         return false;
     }
-    parsed.parts.iter().enumerate().any(|(i, segment)| {
-        let tokens = without_prose(&parsed.parts, i, shell, shell_tokens(&marks_apart(&segment.text, |quoted| !quoted)));
+    shell_segments::readings(text, shell).all.iter().any(|read| segments_run(&read.parts, shell, depth))
+}
+
+fn segments_run(parts: &[Segment], shell: &str, depth: usize) -> bool {
+    parts.iter().enumerate().any(|(i, segment)| {
+        let tokens = without_prose(parts, i, shell, shell_tokens(&marks_apart(&segment.text, |quoted| !quoted)));
         let inner = inner_runs(&segment.text, shell, depth);
         runs(&tokens, shell, depth)
             || inner.runs.iter().any(|run| line_runs(&run.text, run.shell, depth + 1, false))
@@ -251,9 +255,8 @@ pub fn hook_run(command: &str, tool: &str) -> bool {
 
 /// The script files a line hands a runtime, test files left out.
 fn scripts_run(command: &str, shell: &str) -> Vec<String> {
-    surely_run(command, shell)
-        .parts
-        .iter()
+    shell_segments::readings(command, shell)
+        .parts()
         .filter_map(|segment| {
             let tokens = shell_tokens(&segment.text);
             let at = tokens.iter().position(|t| is_runtime(t))?;

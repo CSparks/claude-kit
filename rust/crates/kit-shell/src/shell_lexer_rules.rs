@@ -23,6 +23,9 @@ pub const AMBIGUOUS: [&str; 9] = [
     reason::QUOTE_IN_SUBSTITUTION, reason::HERE_STRING, reason::UNCLOSED_SUBSTITUTION, reason::CASE_STATEMENT,
 ];
 
+/// The reserved words of bash that a command follows.
+pub(crate) const COMMAND_WORDS: [&str; 10] = ["if", "then", "elif", "else", "while", "until", "do", "time", "!", "{"];
+
 /// The Unicode single and double quotes PowerShell reads as quote characters.
 pub fn is_typographic_quote(unit: u16) -> bool {
     (0x2018..=0x201E).contains(&unit)

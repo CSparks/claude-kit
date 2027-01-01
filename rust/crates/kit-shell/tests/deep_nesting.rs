@@ -8,7 +8,7 @@ use kit_shell::command_leads::without_data_segment_arguments;
 use kit_shell::js;
 use kit_shell::shell_lexer::{lex, reason, LexOptions};
 use kit_shell::shell_lexer_spans::ReadAhead;
-use kit_shell::shell_segments::{segments, surely_run};
+use kit_shell::shell_segments::{readings, segments};
 
 const MANY: usize = 20_000;
 /// Far above what a linear reading takes in a debug build beside other builds, and far below a quadratic one.
@@ -41,7 +41,7 @@ fn thousands_of_groups_hold_no_reading_up() {
             segments(&text, shell);
             assert!(start.elapsed() < LIMIT, "{name} in {shell}: {:?}", start.elapsed());
             let start = Instant::now();
-            surely_run(&text, shell);
+            readings(&text, shell);
             assert!(start.elapsed() < LIMIT, "{name} run by {shell}: {:?}", start.elapsed());
         }
     }
@@ -53,7 +53,7 @@ fn the_word_case_leads_a_command_by_what_stands_right_before_it() {
         let marks = lex(&format!("{before}case x in"), LexOptions::shell("bash")).marks;
         marks.iter().rev().find(|mark| mark.reason == reason::CASE_STATEMENT).and_then(|mark| mark.command)
     };
-    for before in ["", "  ", "ls;", "ls &&  ", "(", "(ls) ", "echo a\n", "echo a \n  ", "do ", "ls; then\t", "{ ", "time  "] {
+    for before in ["", "  ", "ls;", "ls &&  ", "(", "(ls) ", "echo a\n", "echo a \n  ", "do ", "ls; then\t", "{ ", "time  ", "if ", "ls; while ", "until\n"] {
         assert_eq!(leads(before), Some(true), "{before:?}");
     }
     for before in ["echo ", "undo ", "\u{e9}do ", "echo \u{1f600} ", "case "] {
@@ -96,7 +96,7 @@ fn a_remembered_answer_is_the_one_a_new_scan_gives() {
 
 #[test]
 fn of_a_line_in_doubt_the_lines_above_it_are_surely_run() {
-    let run = |command: &str| surely_run(command, "bash").parts.into_iter().map(|part| part.text.trim().to_string()).collect::<Vec<_>>();
+    let run = |command: &str| readings(command, "bash").parts().map(|part| part.text.trim().to_string()).collect::<Vec<_>>();
     assert_eq!(run("a 'b c' && d"), ["a 'b c'", "d"]);
     for doubt in ["echo \"oops", "echo 'oops", "echo $(oops", "echo \"$(oops\"", "echo `oops", "case x in"] {
         assert_eq!(run(&format!("a; b\n{doubt}")), ["a", "b"], "{doubt}");

@@ -347,6 +347,56 @@ fn a_listed_command_beside_an_ansi_string_or_in_a_case_is_refused() {
     ]);
 }
 
+/// Another doubt on the line, here an escaped quote, hides none of them.
+#[test]
+fn a_listed_command_behind_any_form_of_case_is_refused() {
+    let project = Project::new();
+    project.temp.write("repo/src/a.rs", "changed\n");
+    for form in [
+        "if case x in y) ls;; esac; then ls; fi",
+        "while case x in y) false;; esac; do ls; done",
+        "until case x in y) ls;; esac; do ls; done",
+        "case x in y) { ls; } esac",
+        "case x in y) if ls; then ls; fi esac",
+        "case x in y) for f in a; do ls; done esac",
+        "case x in y) (ls) esac",
+        "case x in y) case z in z) ls;; esac esac",
+        "f() case x in y) ls;; esac",
+    ] {
+        for rest in ["", "; echo $'a'", r"; echo $'it\'s'"] {
+            project.refused(&[&format!("{form}; git reset --hard{rest}"), &format!("{form}\ngit checkout -- .{rest}")]);
+            project.passed(&[&format!("{form}; git status{rest}"), &format!("{form}; echo git reset --hard{rest}")]);
+        }
+    }
+}
+
+#[test]
+fn a_listed_command_is_read_however_its_words_are_escaped() {
+    let project = Project::new();
+    project.temp.write("repo/src/a.rs", "changed\n");
+    project.refused(&[
+        r"git reset $'\x2d-hard'",
+        r"git $'\162eset' --hard",
+        r"$'\u0067it' reset --hard",
+        r"git reset $'--hard\0 soft'",
+        r"git reset $'--hard\c@x'",
+    ]);
+    project.passed(&[r"echo $'\x67it reset --hard'", r"git reset $'\x2d-soft' HEAD"]);
+}
+
+#[test]
+fn a_line_that_may_run_anything_is_refused_and_told_why() {
+    let project = Project::new();
+    for (command, why) in [
+        (r"echo $'\x{67}'", "$'...' string"),
+        ("coproc git reset --hard", "coproc"),
+        ("case x in $(echo ')')) ls;; esac; ls", "case statement"),
+    ] {
+        assert!(project.refusal("Bash", command).is_some_and(|said| said.contains(why)), "{command}");
+    }
+    project.passed(&["echo coproc", "case x in", "echo \"lowercase\""]);
+}
+
 /// The advice of the worktree guard's refusal of `git stash`, over uncommitted files.
 #[test]
 fn what_the_worktree_guard_advises_passes() {

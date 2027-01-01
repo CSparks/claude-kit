@@ -1,7 +1,8 @@
 //! PreToolUse (Bash, PowerShell): refuses the few commands whose loss neither git nor a later check can undo. The list
 //! is [`list::LIST`]. A command on it that would lose nothing passes, every other command passes, and so does one that
 //! cannot be read (an unresolved variable, or a quote in doubt on its line or above it).
-//! A command inside another is not read; only one that stands deeper than any check reads is refused, by its words.
+//! A command inside another is not read; only one that stands deeper than any check reads is refused, by its words. So is
+//! a line with a `case` statement, a `coproc` or a `$'` string that cannot be read for certain, whatever it names.
 //!
 //! It takes over the before-command half of `hooks/source-shell-gate.mjs` and `hooks/tree-delete-gate.mjs`.
 //!
@@ -16,6 +17,7 @@ pub use loss::throwaway;
 
 use hook_core::{Answer, Call, Check, Verdict};
 use kit_shell::deeper_commands::TOO_DEEP_MESSAGE;
+use kit_shell::shell_segments::{readings, shell_of_tool};
 use kit_store::exclusions::exclude_footer;
 
 pub const CHECK: &dyn Check = &DestructiveGate;
@@ -24,14 +26,17 @@ const CHECK_ID: &str = "destructive-command";
 
 pub struct DestructiveGate;
 
-/// The refusal of a line in which a listed command may stand deeper than commands are read.
+/// The refusal of a line in which a listed command may stand deeper than commands are read, or in a form that may run
+/// anything. The other checks leave such a form to this one.
 fn hidden(call: &Call) -> Option<Answer> {
-    list::hides_one(call.payload.command(), call.payload.tool_name()).then(|| {
-        Answer::refuse(format!(
-            "\nBLOCKED: a command that can lose work is hidden in this line. {TOO_DEEP_MESSAGE}\n{}",
-            exclude_footer(CHECK_ID, &call.transcript())
-        ))
-    })
+    let (command, tool) = (call.payload.command(), call.payload.tool_name());
+    let why = if list::hides_one(command, tool) {
+        format!("a command that can lose work is hidden in this line. {TOO_DEEP_MESSAGE}")
+    } else {
+        let doubt = readings(command, shell_of_tool(tool)).doubt?;
+        format!("what this line runs cannot be told, so it may lose work. {}", doubt.message())
+    };
+    Some(Answer::refuse(format!("\nBLOCKED: {why}\n{}", exclude_footer(CHECK_ID, &call.transcript()))))
 }
 
 impl Check for DestructiveGate {

@@ -5,10 +5,46 @@
 //! quote or a substitution elsewhere (a heredoc, a quote in `${}`), one left open and nesting past [`MOST_LEVELS`] give no
 //! line. Comments, `case` statements and `$'` strings are such constructs for [`unnested`]; [`unnested_lines`] reads them.
 
+mod ansi;
+mod position;
 mod rewritten;
+
+use position::{lead, Place};
 
 /// Each level repeats what it holds.
 const MOST_LEVELS: usize = 5;
+
+/// A form that runs commands which cannot be told for certain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Doubt {
+    /// A `$'...'` string that may spell any word.
+    Spelling,
+    /// A `case` statement or a `coproc`.
+    Form,
+}
+
+impl Doubt {
+    /// What a refusal says of it.
+    pub fn message(self) -> &'static str {
+        match self {
+            Doubt::Spelling => "A $'...' string in it holds an escape that cannot be read for certain: write the character itself.",
+            Doubt::Form => "It holds a case statement or a coproc that cannot be read for certain: use if and plain patterns, or put the code in a scratchpad file.",
+        }
+    }
+}
+
+/// The lines of a text read for certain.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Lines {
+    /// What to judge in their place.
+    pub text: String,
+    /// How many bytes of the text they stand for.
+    pub read: usize,
+    /// What stopped the reading, where it is such a form.
+    pub doubt: Option<Doubt>,
+    /// Whether a `case` statement or a `$'` string is written anew in them.
+    pub rewritten: bool,
+}
 
 /// The lines written for judging, and how many bytes of the text they stand for.
 #[derive(Clone, Copy, Default)]
@@ -28,6 +64,9 @@ struct Reader<'a> {
     /// A comment is left out, where it is plain that it ends no quote or substitution, and what [`rewritten`] names is
     /// written anew.
     rewrites: bool,
+    place: Place,
+    doubt: Option<Doubt>,
+    rewritten: bool,
     /// Up to the last newline that stands in no command.
     kept: Kept,
 }
@@ -68,7 +107,18 @@ fn backtick_body(text: &str, quoted: bool) -> Option<(String, usize)> {
 
 impl<'a> Reader<'a> {
     fn new(text: &'a str, level: usize, rewrites: bool) -> Self {
-        Reader { rest: text, before: None, out: String::new(), level, cases: 0, rewrites, kept: Kept::default() }
+        Reader {
+            rest: text,
+            before: None,
+            out: String::new(),
+            level,
+            cases: 0,
+            rewrites,
+            place: Place::default(),
+            doubt: None,
+            rewritten: false,
+            kept: Kept::default(),
+        }
     }
 
     /// Copies `bytes` of the text; the caller names a length that ends at a character.
@@ -104,7 +154,9 @@ impl<'a> Reader<'a> {
     fn copy_substitution(&mut self) -> Option<String> {
         self.copy(2);
         let from = self.out.len();
+        let around = std::mem::take(&mut self.place);
         self.nested()?;
+        self.place = around;
         Some(self.out[from..self.out.len() - 1].to_string())
     }
 
@@ -119,7 +171,9 @@ impl<'a> Reader<'a> {
     fn copy_backticks(&mut self, quoted: bool) -> Option<String> {
         let (body, end) = backtick_body(self.rest, quoted)?;
         let mut inner = Reader::new(&body, self.level + 1, self.rewrites);
-        (inner.level <= MOST_LEVELS).then(|| inner.commands(Ends::Text)).flatten()?;
+        let read = (inner.level <= MOST_LEVELS).then(|| inner.commands(Ends::Text)).flatten();
+        (self.doubt, self.rewritten) = (inner.doubt, self.rewritten || inner.rewritten);
+        read?;
         self.out.push_str(&format!("$({})", inner.out));
         self.before = Some(')');
         self.rest = &self.rest[end..];
@@ -163,25 +217,38 @@ impl<'a> Reader<'a> {
                 self.write_held(&mut held);
                 return (ends == Ends::Text).then_some(());
             };
-            let after_word = self.rest.strip_prefix("case").map(|rest| rest.chars().next().is_none_or(char::is_whitespace));
-            if starts_word(self.before) && after_word == Some(true) {
-                if !self.rewrites {
-                    return None;
-                }
-                if self.opens_case() {
-                    self.case()?;
-                    continue;
-                }
+            if self.rewrites && self.rest.starts_with("\\\n") {
+                // The line goes on: nothing stands between what is before it and what follows.
+                let before = self.before;
+                self.copy(2);
+                self.before = before;
+                continue;
             }
-            if ends == Ends::Arm && starts_word(self.before) && self.closes_case()? {
-                return Some(());
+            let after_case = self.rest.strip_prefix("case").map(|rest| rest.chars().next().is_none_or(char::is_whitespace));
+            if !self.rewrites && starts_word(self.before) && after_case == Some(true) {
+                return None;
             }
             if starts_word(self.before) && next == '#' {
                 self.skip_comment()?;
                 continue;
             }
+            if self.is_word_start(next) {
+                if self.rewrites && self.place == Place::Command {
+                    match lead(self.rest) {
+                        "case" => {
+                            self.case()?;
+                            continue;
+                        }
+                        "esac" if ends == Ends::Arm => return Some(()),
+                        "esac" | "coproc" => return self.unsure(Doubt::Form),
+                        _ => {}
+                    }
+                }
+                self.enter_word();
+            }
             if self.ends_command(next) {
                 self.write_held(&mut held);
+                self.pass_operator();
             }
             if next == '\n' && self.level == 0 {
                 self.kept = Kept { written: self.out.len(), read: source - self.rest.len() };
@@ -225,10 +292,7 @@ impl<'a> Reader<'a> {
             '$' | '<' | '>' if self.rest[1..].starts_with('(') => held.push(self.copy_substitution()?),
             '<' if self.rest.starts_with("<<<") => self.copy(3),
             '<' if self.rest.starts_with("<<") => return None,
-            '(' => {
-                self.copy(1);
-                self.nested()?;
-            }
+            '(' => self.copy_group()?,
             _ => self.copy_char()?,
         }
         Some(())
@@ -269,20 +333,20 @@ pub fn unnested(line: &str) -> Option<String> {
     Some(reader.out)
 }
 
-/// The lines of `text` to judge in place of those read for certain, its comments left out, and how many bytes of it they
-/// stand for: all, or those above the first line that cannot be read.
-pub fn unnested_lines(text: &str) -> (String, usize) {
+/// The lines of `text` read for certain, its comments left out: all, or those above the first line that cannot be read.
+pub fn unnested_lines(text: &str) -> Lines {
     let mut reader = Reader::new(text, 0, true);
-    if reader.commands(Ends::Text).is_some() {
-        return (reader.out, text.len());
+    let mut read = text.len();
+    if reader.commands(Ends::Text).is_none() {
+        reader.out.truncate(reader.kept.written);
+        read = reader.kept.read;
     }
-    reader.out.truncate(reader.kept.written);
-    (reader.out, reader.kept.read)
+    Lines { text: reader.out, read, doubt: reader.doubt, rewritten: reader.rewritten }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{unnested, unnested_lines};
+    use super::{unnested, unnested_lines, Doubt};
 
     #[test]
     fn a_substitution_is_lifted_out_of_its_quotes_and_its_commands_follow() {
@@ -344,11 +408,53 @@ mod tests {
             ("a\ncase b in c) d;;\ne", "a", "a"),
             ("case b in c) echo esac;; d) e;; esac", "{ : b ; echo esac ; e ; }", "case b in c) echo esac;; d) e;; esac"),
             ("echo case b $'\\''", "echo case b ''\"'\"''", "echo case b $'\\''"),
-            ("case b in c) echo $(d) esac;; e) f;; esac", "", ""),
+            ("case b in c) echo $(d) esac;; e) f;; esac", "{ : b ; echo $(d) esac ; (d\n) ; f ; }", "case b in c) echo $(d) esac;; e) f;; esac"),
             ("case b in $(c)) d;; esac", "", ""),
             (r"a $'b\'", "", ""),
         ] {
-            assert_eq!(unnested_lines(text), (lines.to_string(), read.len()), "{text}");
+            let found = unnested_lines(text);
+            assert_eq!((found.text.as_str(), found.read), (lines, read.len()), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_case_statement_is_read_wherever_a_command_starts_and_nowhere_else() {
+        for (text, lines) in [
+            ("case b in c) (d) esac; e", "{ : b ; (d)  ; }; e"),
+            ("case b in c) { d; } esac; e", "{ : b ; { d; }  ; }; e"),
+            ("case b in c) if d; then e; fi esac; f", "{ : b ; if d; then e; fi  ; }; f"),
+            ("case b in c) for d in e; do f; done esac; g", "{ : b ; for d in e; do f; done  ; }; g"),
+            ("case b in c) case d in e) f;; esac esac; g", "{ : b ; { : d ; f ; }  ; }; g"),
+            ("if case b in c) d;; esac; then e; fi", "if { : b ; d ; }; then e; fi"),
+            ("while ! case b in c) d;; esac; do e; done", "while ! { : b ; d ; }; do e; done"),
+            ("until time -p case b in c) d;; esac; do e; done", "until time -p { : b ; d ; }; do e; done"),
+            ("f() case b in c) d;; esac; e", "f() { : b ; d ; }; e"),
+            ("function f { case b in c) d;; esac; }", "function f { { : b ; d ; }; }"),
+            ("a &&\\\ncase b in c) d;; esac", "a &&\\\n{ : b ; d ; }"),
+            ("for case in esac; do if b; then c; fi; done", "for case in esac; do if b; then c; fi; done"),
+            ("echo then case b; a=(case b); [[ a && case == b ]]", "echo then case b; a=(case b); [[ a && case == b ]]"),
+        ] {
+            assert_eq!(unnested_lines(text).text, lines, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_form_that_may_run_anything_is_named_and_a_torn_line_is_not() {
+        for (text, doubt) in [
+            (r"a $'\x{72}'", Some(Doubt::Spelling)),
+            (r"a `b $'\x{72}'`", Some(Doubt::Spelling)),
+            ("case b in $(c)) d;; esac", Some(Doubt::Form)),
+            ("case b in @(c|d)) e;; esac", Some(Doubt::Form)),
+            ("for case in esac; do case; done", Some(Doubt::Form)),
+            ("coproc a { b; }", Some(Doubt::Form)),
+            ("a; esac", Some(Doubt::Form)),
+            ("case b in c) d", None),
+            ("case b", None),
+            (r"a $'b", None),
+            ("a \"$(cat <<'E'\nb\nE\n)\"", None),
+            ("echo coproc esac", None),
+        ] {
+            assert_eq!(unnested_lines(text).doubt, doubt, "{text}");
         }
     }
 }

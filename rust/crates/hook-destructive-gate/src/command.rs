@@ -6,7 +6,7 @@ use kit_base::Env;
 use kit_shell::command_lead::{command_name, command_word_index, WalkOptions};
 use kit_shell::folder_moves::{folders_per_segment, is_move, Folder};
 use kit_shell::shell_lexer::{lex, LexOptions, Token, TokenKind};
-use kit_shell::shell_segments::{shell_of_tool, surely_run};
+use kit_shell::shell_segments::{readings, shell_of_tool, Segment};
 
 const CHAIN: &str = "&&";
 
@@ -41,13 +41,17 @@ pub fn path_in(dir: Option<&str>, path: &str, env: &Env) -> Option<String> {
 /// resolved gives none, nor does any below it. `enters` says whether a `cd` into a folder succeeds.
 pub fn commands(command: &str, tool: &str, cwd: &str, env: &Env, enters: &dyn Fn(&str) -> bool) -> Vec<Command> {
     let shell = shell_of_tool(tool);
+    let read = |parts: &[Segment]| commands_of(parts, folders_per_segment(command, parts, cwd, shell, env, enters), shell);
+    readings(command, shell).all.iter().flat_map(|reading| read(&reading.parts)).collect()
+}
+
+/// The commands of one reading, `folders` naming where each of its segments runs.
+fn commands_of(parts: &[Segment], folders: Vec<Vec<Folder>>, shell: &str) -> Vec<Command> {
     let powershell = shell == "powershell";
-    let split = surely_run(command, shell);
-    let folders = folders_per_segment(command, &split.parts, cwd, shell, env, enters);
     let mut found = Vec::new();
     // The folders the last move of this `&&` chain left: what follows it runs only where the move succeeded.
     let mut left: Vec<Folder> = Vec::new();
-    for (part, folders) in split.parts.iter().zip(folders) {
+    for (part, folders) in parts.iter().zip(folders) {
         if part.after != CHAIN {
             left.clear();
         }
