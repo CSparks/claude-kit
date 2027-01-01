@@ -17,7 +17,7 @@ use hook_file_rules::push_pins::{unpushed_pin_message, unpushed_pins_in};
 use kit_base::jspath::{join, slashed, Style};
 use kit_base::local_files::exists;
 use kit_base::paths::git_root;
-use kit_shell::deeper_commands::TOO_DEEP_MESSAGE;
+use kit_shell::deeper_commands::{joined_lines, unsplit, TOO_DEEP_MESSAGE};
 use kit_shell::shell_segments::{segments, shell_of_tool, AMBIGUOUS_MESSAGE};
 use kit_store::exclusions::{exclude_footer, marker_excluded_lines, path_excluded};
 use regex::Regex;
@@ -50,10 +50,13 @@ static TOOL: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?-u:\b)(?:gh|git)(?:\
 static VERB: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?-u:\b)(?:create|comment|push)(?-u:\b)"));
 
 fn may_submit(command: &str) -> bool {
-    (command.contains("gh") || command.contains("git"))
-        && ["create", "comment", "push"].iter().any(|word| command.contains(word))
-        && TOOL.is_match(command)
-        && VERB.is_match(command)
+    let named = |text: &str| {
+        (text.contains("gh") || text.contains("git"))
+            && ["create", "comment", "push"].iter().any(|word| text.contains(word))
+            && TOOL.is_match(text)
+            && VERB.is_match(text)
+    };
+    named(command) || named(&unsplit(command))
 }
 
 fn policy_hint(slug: &str) -> String {
@@ -261,10 +264,11 @@ impl Gate<'_> {
                 self.footer(CHECK_ID)
             ))
         };
-        if !marked && segments(command, "").ambiguous() && leads_submission(command) {
+        let shell = shell_of_tool(self.call.payload.tool_name());
+        if !marked && segments(command, "").ambiguous() && leads_submission(&joined_lines(command, shell)) {
             return unmatched(AMBIGUOUS_MESSAGE);
         }
-        let read = submissions(command, shell_of_tool(self.call.payload.tool_name()), &self.call.cwd, &self.call.env);
+        let read = submissions(command, shell, &self.call.cwd, &self.call.env);
         if !marked && read.hides_one() {
             return unmatched(TOO_DEEP_MESSAGE);
         }
@@ -313,7 +317,7 @@ impl Check for UpstreamGate {
     /// Past the limit or after a crash a submission is refused; any other command passes.
     fn at_limit(&self, call: &Call) -> Answer {
         let command = call.payload.command();
-        if !may_submit(command) || !runs_submission(command) {
+        if !may_submit(command) || !runs_submission(&joined_lines(command, shell_of_tool(call.payload.tool_name()))) {
             return Answer::pass();
         }
         Answer::refuse(format!(

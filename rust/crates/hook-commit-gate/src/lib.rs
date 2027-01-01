@@ -36,7 +36,8 @@ fn holds(command: &str, word: &str) -> bool {
 
 /// Every command that can commit or add holds these texts.
 fn may_commit(command: &str) -> bool {
-    holds(command, "git") && ["commit", "add", "stage"].iter().any(|word| holds(command, word))
+    let named = |text: &str| holds(text, "git") && ["commit", "add", "stage"].iter().any(|word| holds(text, word));
+    named(command) || named(&kit_shell::deeper_commands::unsplit(command))
 }
 
 impl Check for CommitGate {

@@ -60,8 +60,10 @@ fn a_commit_is_judged_however_deep_it_stands() {
     repo.write("src/theirs.mjs", "export const b = 1;\n");
     for deep in [1, MAX_NESTING, MAX_NESTING + 1, MAX_NESTING * 3] {
         let inside = |command: &str| (1..deep).fold(command.to_string(), |inner, _| format!("echo $({inner})"));
-        let refused = judged(&repo, &format!("echo \"$({})\"", inside("git commit -m KIT-T1 -- src/theirs.mjs")));
-        assert!(refused.contains(if deep > MAX_NESTING { TOO_DEEP_MESSAGE } else { NOT_OURS }), "{deep}: {refused}");
+        for commit in ["git commit", "git com\\\nmit"] {
+            let refused = judged(&repo, &format!("echo \"$({})\"", inside(&format!("{commit} -m KIT-T1 -- src/theirs.mjs"))));
+            assert!(refused.contains(if deep > MAX_NESTING { TOO_DEEP_MESSAGE } else { NOT_OURS }), "{deep} {commit}: {refused}");
+        }
         let own = format!("git commit -m \"change KIT-T1 $({})\" -- src/a.mjs", inside("date"));
         assert_eq!(judged(&repo, &own), "", "{own}");
     }

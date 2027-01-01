@@ -13,7 +13,7 @@ use kit_base::jspath::{self, Style};
 use kit_base::local_files;
 use kit_base::local_path::is_local;
 use kit_base::paths::{adopted, git_root};
-use kit_shell::deeper_commands::{runs_deeper, TOO_DEEP_MESSAGE};
+use kit_shell::deeper_commands::{may_act_elsewhere, runs_deeper, unsplit, TOO_DEEP_MESSAGE};
 use kit_shell::folder_moves::{enters_directory, folders_per_segment, git_folders};
 use kit_shell::git_subcommand::git_command;
 use kit_shell::shell_segments::{segments, shell_of_tool, to_path, AMBIGUOUS_MESSAGE};
@@ -44,7 +44,8 @@ static SCHEME: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[a-z][a-z0-9+.-]*:/
 static USER: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[^@/]+@"));
 
 fn may_move(command: &str) -> bool {
-    command.contains("git") && MOVES.iter().any(|word| command.contains(word)) && GIT.is_match(command) && MOVE.is_match(command)
+    let named = |text: &str| text.contains("git") && MOVES.iter().any(|word| text.contains(word)) && GIT.is_match(text) && MOVE.is_match(text);
+    named(command) || named(&unsplit(command))
 }
 
 fn is_url(source: &str) -> bool {
@@ -240,7 +241,7 @@ impl Check for BranchGuard {
         };
         if let Some(why) = doubt {
             let here = call.root();
-            return Ok(if here.is_empty() || adopted(&here) {
+            return Ok(if here.is_empty() || adopted(&here) || (why == TOO_DEEP_MESSAGE && may_act_elsewhere(command)) {
                 Answer::refuse(format!(
                     "\nBLOCKED: a git command that may switch, branch or clone cannot be judged (KIT-D039). {why}\n{}",
                     triage_footer(&call.transcript())

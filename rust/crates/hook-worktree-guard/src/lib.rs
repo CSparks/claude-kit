@@ -9,6 +9,7 @@ use hook_core::{Answer, Budget, Call, Check, Verdict};
 use hook_file_rules::git_refs::git_dirs;
 use kit_base::jspath::{self, Style};
 use kit_base::paths::{adopted, git_root};
+use kit_shell::deeper_commands::{may_act_elsewhere, unsplit};
 use kit_shell::hits::git_calls::{git_calls, GitCall};
 use kit_shell::shell_segments::shell_of_tool;
 use kit_store::exclusions::{exclude_footer, path_excluded};
@@ -97,11 +98,18 @@ impl Check for WorktreeGuard {
     fn run(&self, call: &Call) -> Verdict {
         let command = call.payload.command();
         let drifted = in_agent_tree(&call.cwd);
-        if !command.contains("git") || !(drifted || command.contains("stash")) {
+        let may_stash = |text: &str| text.contains("git") && text.contains("stash");
+        if !(drifted && command.contains("git") || may_stash(command) || may_stash(&unsplit(command))) {
             return Ok(Answer::pass());
         }
         let env = &call.env;
+        let allowed = ALLOW.is_match(command)
+            || env.non_empty("CLAUDE_KIT_ALLOW_STASH").is_some_and(|v| ["1", "true", "yes"].iter().any(|yes| v.eq_ignore_ascii_case(yes)));
         let mut calls = git_calls(command, shell_of_tool(call.payload.tool_name()), &call.cwd, env);
+        // A stash deeper than is read, in a line that names another folder, may be of any work tree.
+        if !allowed && calls.deeper.names(&[("git", &["stash"])]) && may_act_elsewhere(command) {
+            return Ok(Answer::refuse(stash_refusal(command, &call.transcript())));
+        }
         calls.calls.retain(|git| !git.sub.is_empty());
         let named = calls.calls.iter().find(|git| git.explicit_dir).map(|git| git.dir.clone());
         let dir = named.clone().unwrap_or_else(|| call.cwd.clone());
@@ -112,8 +120,6 @@ impl Check for WorktreeGuard {
             return Ok(Answer::pass());
         }
         let excluded = |check: &str| path_excluded(&root, check, &dir) || (!main.is_empty() && path_excluded(&main, check, &dir));
-        let allowed = ALLOW.is_match(command)
-            || env.non_empty("CLAUDE_KIT_ALLOW_STASH").is_some_and(|v| ["1", "true", "yes"].iter().any(|yes| v.eq_ignore_ascii_case(yes)));
         // A git folder that may not be read is a folder elsewhere, as a linked work tree's is.
         let linked = || in_agent_tree(&dir) || git_dirs(&root).is_none_or(|dirs| dirs.is_linked_worktree());
         if !allowed && !excluded("worktree-stash") && calls.may_run("stash") && linked() {

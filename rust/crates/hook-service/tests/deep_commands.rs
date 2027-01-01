@@ -7,7 +7,7 @@ use std::thread;
 
 use hook_core::Event;
 use kit_shell::lead_command_walk::MAX_NESTING;
-use shell_project::{judge, shell_checks, AGENT, BASH};
+use shell_project::{judge, judge_in, shell_checks, AGENT, BASH};
 
 /// What some check refuses, one of each kind.
 const REFUSED: &[&str] = &[
@@ -21,6 +21,13 @@ const REFUSED: &[&str] = &[
     "gh pr create --fill",
     "git commit -am x",
     "git -C \"$X\" commit -m x",
+    "git pu\\\nsh",
+    "git check\\\nout -b other",
+    "git re\\\nset --hard",
+    "npm ins\\\ntall left-pad",
+    "npm.cmd install left-pad",
+    "yarn.bat add left-pad",
+    "cargo.exe add serde",
     "rm -rf src",
     "npm install left-pad",
     "cargo add serde",
@@ -57,6 +64,12 @@ const DEEP_ONLY: &[(&str, &str)] = &[
     ("destructive-gate", "rm -rf src"),
     ("license-guard", "npm install left-pad"),
     ("license-guard", "cargo add serde"),
+    ("destructive-gate", "git re\\\nset --hard"),
+    ("license-guard", "npm ins\\\ntall left-pad"),
+    ("license-guard", "npm.cmd install left-pad"),
+    ("license-guard", "yarn.bat add left-pad"),
+    ("license-guard", "cargo.exe add serde"),
+    ("branch-guard", "git check\\\nout -b other"),
     ("branch-guard", "git checkout -b other"),
     ("branch-guard", "git worktree add ../w"),
 ];
@@ -99,12 +112,34 @@ fn what_is_refused_inside_one_command_is_refused_inside_any_number() {
     for (check, command) in [
         ("upstream-gate", "git push"), ("upstream-gate", "gh pr create"), ("claims-release-gate", "hooks/pre-write.mjs"),
         ("commit-gate", "commit -m x"), ("branch-guard", "git checkout"), ("test-exe-in-place-gate", "cp a.exe"),
+        ("upstream-gate", r"git pu\\\nsh"),
     ] {
         let line = met.lines().find(|line| line.starts_with(check)).unwrap_or_default();
         assert!(line.contains(command), "{check} refuses no {command}: {line}");
     }
     let hidden: Vec<String> = found.into_iter().flat_map(|(_, hidden)| hidden).collect();
     assert!(hidden.is_empty(), "passed: {hidden:#?}");
+}
+
+/// From a repo without the kit a deep commit, stash or checkout is refused where the line names another folder, which may
+/// be a project's, and passes where it names none.
+#[test]
+fn a_deep_git_call_is_refused_from_outside_when_the_line_names_another_folder() {
+    for (name, call) in [("commit-gate", "commit -m x"), ("worktree-guard", "stash"), ("branch-guard", "checkout -b other")] {
+        let check = shell_checks(Event::PreToolUse).into_iter().find(|check| check.name() == name).expect("the check runs before a shell call");
+        let refuses = |line: &str| judge_in("plain", check, Event::PreToolUse, BASH, AGENT, line).is_refusal();
+        let deep = |command: &str| at_depth(FORMS[0], MAX_NESTING + 1, command);
+        for away in [
+            deep(&format!("git -C ../repo {call}")),
+            deep(&format!("git --git-dir=../repo/.git {call}")),
+            deep(&format!("GIT_DIR=../repo/.git git {call}")),
+            deep(&format!("env -C ../repo git {call}")),
+            format!("cd ../repo && {}", deep(&format!("git {call}"))),
+        ] {
+            assert!(refuses(&away), "{name}: {away}");
+        }
+        assert!(!refuses(&deep(&format!("git {call}"))), "{name}");
+    }
 }
 
 /// Depth alone refuses nothing.

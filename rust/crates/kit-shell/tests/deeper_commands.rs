@@ -1,7 +1,7 @@
 //! What the shared reading says of commands deeper than it reads. The command strings are data and are never run.
 
 use kit_base::Env;
-use kit_shell::deeper_commands::{inner_runs, runs_deeper, Deeper, Named};
+use kit_shell::deeper_commands::{inner_runs, may_act_elsewhere, runs_deeper, unsplit, Deeper, Named};
 use kit_shell::hits::git_calls::{commit_calls, first_git_call, git_calls};
 use kit_shell::lead_command_walk::MAX_NESTING;
 
@@ -28,6 +28,32 @@ fn a_call_is_hidden_only_below_the_last_level_read() {
         assert!(!runs_deeper(&format!("git push {}", inside("date", deep)), "bash", PUSH), "a call at the top hides nothing");
         let quoted = (0..deep.min(MAX_NESTING + 2)).fold("git push".to_string(), |inner, _| format!("echo \"$({inner})\""));
         assert!(runs_deeper(&quoted, "bash", PUSH), "{quoted}");
+    }
+}
+
+/// A name is read as the other readers read it, and a word split over two lines is whole.
+#[test]
+fn a_call_is_found_by_any_spelling_of_its_name_and_over_split_lines() {
+    const INSTALL: &[Named] = &[("npm", &["install"])];
+    for call in ["npm install a", "npm.cmd install a", "NPM.BAT install a", "npm ins\\\ntall a", "n\\\npm install a"] {
+        let line = format!("echo \"$({})\"", inside(call, MAX_NESTING + 1));
+        assert!(runs_deeper(&line, "bash", INSTALL), "{line}");
+    }
+    assert!(Deeper::from("npm ins`\r\ntall a").names(INSTALL), "PowerShell");
+    assert!(Deeper::from("echo a\\\\\nnpm ins\\\ntall a").names(INSTALL), "an escaped escape ends its line");
+    for other in ["npm.txt install", "npm ins\ntall a", "npm ls \\\n install-strategy"] {
+        assert!(!runs_deeper(&format!("echo \"$({})\"", inside(other, MAX_NESTING + 1)), "bash", INSTALL), "{other}");
+    }
+    assert_eq!(unsplit("git pu\\\nsh \"o\"\nls"), "git push o\nls");
+}
+
+#[test]
+fn a_line_that_names_another_folder_is_told() {
+    for away in ["cd /r && ls", "git -C /r add a", "env -C/r ls", "git --git-dir=/r/.git add", "GIT_WORK_TREE=/r git add", "$env:GIT_DIR='r'; git add", "echo $(pus\\\nhd /r)"] {
+        assert!(may_act_elsewhere(away), "{away}");
+    }
+    for here in ["git commit -m x", "echo $(git commit -c HEAD)", "ls abcd"] {
+        assert!(!may_act_elsewhere(here), "{here}");
     }
 }
 

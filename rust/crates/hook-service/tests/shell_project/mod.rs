@@ -29,6 +29,11 @@ impl Project {
             ),
             ("repo/.git/objects/info/none", ""),
             ("repo/.git/refs/heads/.none", ""),
+            // A repo beside it that has not adopted the kit.
+            ("plain/.git/HEAD", "ref: refs/heads/main\n"),
+            ("plain/.git/config", "[core]\n\trepositoryformatversion = 0\n\tbare = false\n"),
+            ("plain/.git/objects/info/none", ""),
+            ("plain/.git/refs/heads/.none", ""),
             ("home/projects/p/s1.jsonl", ""),
             ("home/projects/p/s1/subagents/agent-a1.jsonl", ""),
         ] {
@@ -37,9 +42,10 @@ impl Project {
         Project(temp)
     }
 
-    pub fn call(&self, mut payload: Value) -> TestCall {
-        let repo = self.0.path("repo");
-        for (name, value) in [("session_id", "s1"), ("cwd", &repo), ("transcript_path", &self.0.path("home/projects/p/s1.jsonl"))] {
+    /// The call `payload` names, made in `folder` of the project.
+    pub fn call(&self, folder: &str, mut payload: Value) -> TestCall {
+        let cwd = self.0.path(folder);
+        for (name, value) in [("session_id", "s1"), ("cwd", &cwd),("transcript_path", &self.0.path("home/projects/p/s1.jsonl"))] {
             payload[name] = json!(value);
         }
         let mut call = TestCall::new(payload).kit_root(KIT_ROOT).env("CLAUDE_KIT_PIN_FETCH", "0").env("PATH", &std::env::var("PATH").unwrap_or_default());
@@ -56,12 +62,16 @@ impl Project {
 }
 
 pub fn judge(check: &dyn Check, event: Event, tool: &str, agent: &str, command: &str) -> Answer {
+    judge_in("repo", check, event, tool, agent, command)
+}
+
+pub fn judge_in(folder: &str, check: &dyn Check, event: Event, tool: &str, agent: &str, command: &str) -> Answer {
     let payload = json!({
         "hook_event_name": event.name(), "tool_name": tool, "tool_use_id": "u1", "agent_id": agent,
         "tool_input": { "command": command, "description": "d", "run_in_background": check.name() == "row-tag" },
         "tool_response": { "stdout": "" },
     });
-    let run = || Project::new().call(payload.clone()).run(check);
+    let run = || Project::new().call(folder, payload.clone()).run(check);
     // A busy machine can keep git from a project just written: one more try, in a new one.
     run().or_else(|_| run()).unwrap_or_else(|error| panic!("{} on {command}: {error:?}", check.name()))
 }

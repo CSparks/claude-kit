@@ -12,7 +12,7 @@ use kit_base::local_files::{exists, is_file};
 use kit_base::local_path::leads_away;
 use kit_base::paths::{adopted, git_root};
 use kit_base::Env;
-use kit_shell::deeper_commands::{runs_deeper, TOO_DEEP_MESSAGE};
+use kit_shell::deeper_commands::{may_act_elsewhere, runs_deeper, TOO_DEEP_MESSAGE};
 use kit_shell::hits::git_calls::commit_calls;
 use kit_shell::shell_cwd::payload_start_dir;
 use kit_shell::shell_segments::shell_of_tool;
@@ -394,9 +394,10 @@ fn lifts_foreign(cited: &str) -> bool {
     })
 }
 
-/// The refusal of a commit that stands deeper in the line than commands are read: neither its folder nor its files are known.
+/// The refusal of a commit that stands deeper in the line than commands are read: its files are not known, nor its folder
+/// where the line names another.
 fn hidden(command: &str, shell: &str, start: &str, env: &Env) -> Option<Answer> {
-    let is_hidden = runs_deeper(command, shell, &[("git", &["commit"])]) && adopted(&git_root(start, env));
+    let is_hidden = runs_deeper(command, shell, &[("git", &["commit"])]) && (may_act_elsewhere(command) || adopted(&git_root(start, env)));
     is_hidden.then(|| Answer::refuse(format!("\nBLOCKED: what this git commit takes cannot be told. {TOO_DEEP_MESSAGE}\n")))
 }
 
@@ -407,8 +408,11 @@ pub fn unjudged(call: &Call) -> Answer {
     if is_unwritten(command, shell) {
         return Answer::refuse(REFUSAL);
     }
+    if let Some(refusal) = hidden(command, shell, start, &call.env) {
+        return refusal;
+    }
     let commits = commit_calls(command, shell, start, &call.env);
-    if !commits.iter().any(|found| adopted(&git_root(&found.dir, &call.env))) {
+    if !commits.iter().any(|found| (found.unparsed && may_act_elsewhere(command)) || adopted(&git_root(&found.dir, &call.env))) {
         return Answer::pass();
     }
     Answer::refuse("\nBLOCKED: this commit could not be checked: the commit gate did not finish. Run the commit again; if it is refused again, commit fewer files at once.\n")

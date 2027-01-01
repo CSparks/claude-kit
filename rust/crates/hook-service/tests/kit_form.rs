@@ -247,7 +247,7 @@ fn a_stop_check_reads_both_forms_of_the_turn_s_commands_alike() {
             json!({ "type": "assistant", "timestamp": "2026-01-02T03:02:00Z", "message": { "role": "assistant", "content": [{ "type": "text", "text": said }] } }),
         ];
         project.0.write("home/projects/p/s1.jsonl", &rows.map(|row| row.to_string()).join("\n"));
-        project.call(json!({ "hook_event_name": "Stop", "last_assistant_message": said })).run(check).expect("judged")
+        project.call("repo", json!({ "hook_event_name": "Stop", "last_assistant_message": said })).run(check).expect("judged")
     };
     let of = |name: &str| ported().into_iter().find(|check| check.name() == name).expect("a ported check");
     let mut refused = Vec::new();
