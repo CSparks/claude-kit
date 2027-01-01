@@ -31,6 +31,7 @@ use crate::round::{needs_tidying, tidy, Round};
 use crate::run::{number_in, Build};
 use crate::run_copy::PROGRAM_PRIORITY_ENV;
 use crate::slot::Slot;
+use crate::stale_link::heal;
 use crate::storage::Storage;
 use crate::waiting::not_built;
 
@@ -62,6 +63,8 @@ pub struct Granted<'a> {
     pub machine: &'a Machine<'a>,
     pub storage: &'a [Storage<'a>],
     pub target_dir: &'a str,
+    /// The folder of what is compiled on the way.
+    pub objects: &'a str,
     pub level: Level,
     pub slot: Slot,
     pub round: Option<Round>,
@@ -212,7 +215,8 @@ impl Granted<'_> {
         eprintln!("[build-round] this build first compiles for {others} queued build(s) too, its output in {}; then it runs as written", log.display());
         let child = file.ok().and_then(|file| start(self.build.real, call, &env, Some(self.level), Output::File(file)));
         let end = child.map_or(End::Lost, |mut child| self.wait_for(&mut child, false, None));
-        for said in std::fs::read(&log).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default().lines().filter_map(read_line) {
+        let printed = std::fs::read(&log).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
+        for said in printed.lines().filter_map(read_line) {
             // Another member's error is not this build's.
             if matches!(said, Said::Crate(_)) {
                 self.seen.note(&said);
@@ -226,6 +230,7 @@ impl Granted<'_> {
         if matches!(&end, End::Exited(status) if status.success()) {
             return true;
         }
+        heal(&printed, self.objects);
         self.round = None;
         if matches!(end, End::Stopped) {
             return false;
@@ -277,6 +282,8 @@ impl Granted<'_> {
             let (flags, now) = (known_break::flags_of(args, at), now_ms());
             known_break::note(self.scope, &flags, self.writer, &self.seen.errors, self.seen.compile_start.unwrap_or(now), now, at);
         }
+        // While the folder is still this build's alone.
+        heal(&format!("{}{}", self.seen.errors, self.seen.linker), self.objects);
         if let Some(round) = &mut self.round {
             round.end();
         }

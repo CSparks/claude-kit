@@ -5,6 +5,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::stale_link::said_by_linker;
+
 static COLOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\x1b\[[0-9;]*[A-Za-z]").expect("fixed pattern"));
 static STARTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*Running (?:`|\s*[^`\s].*\(.+\)\s*$)").expect("fixed pattern"));
 static COMPILED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*Finished .*target\(s\) in ").expect("fixed pattern"));
@@ -28,6 +30,8 @@ pub enum Said {
     Error(String),
     /// A line that says where an error is.
     Site(String),
+    /// What a failed link says of stale units.
+    Linker(String),
 }
 
 /// The compiler's code of an error line, such as `E0308`.
@@ -47,8 +51,10 @@ pub fn read_line(line: &str) -> Option<Said> {
         Some(Said::DocTests)
     } else if ERROR.is_match(&line) {
         Some(Said::Error(line.trim_end().to_string()))
+    } else if SITE.is_match(&line) {
+        Some(Said::Site(line.trim_end().to_string()))
     } else {
-        SITE.is_match(&line).then(|| Said::Site(line.trim_end().to_string()))
+        said_by_linker(&line).map(Said::Linker)
     }
 }
 

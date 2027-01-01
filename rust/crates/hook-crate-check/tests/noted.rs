@@ -1,6 +1,6 @@
 //! A compile that failed is noted however it was run, and only a proven pass takes its mark away.
 
-use hook_core::testing::TestCall;
+use hook_core::testing::{TestCall, TEST_NOW_MS};
 use hook_crate_check::CHECK;
 use hook_file_rules::broken_crates::Markers;
 use hook_parity::{Pair, Side};
@@ -60,6 +60,19 @@ fn a_redirected_check_that_failed_leaves_the_mark() {
     assert!(marked(side).ends_with("src/lib.rs"), "a check that exited 101 is no pass");
     judged(side, "PostToolUse", "cargo check 2>&1 | tail -1", "");
     assert!(marked(side).ends_with("src/lib.rs"), "silence over an untouched file is no pass");
+}
+
+/// Its sources compile; a fault of the sources beside it still counts.
+#[test]
+fn a_crate_that_only_failed_to_link_is_not_marked() {
+    const LINK: &str = "error: linking with `rust-lld.exe` failed: exit code: 1\n  = note: rust-lld: error: undefined symbol: anon.abb7.38.llvm.1001\n\nerror: could not compile `one` (test \"t\") due to 1 previous error; 2 warnings emitted\n";
+    let pair = game();
+    let side = &pair.sides[1];
+    let marks = || Markers::of(&side.env).read(TEST_NOW_MS).len();
+    judged(side, "PostToolUseFailure", "cargo test --test t", LINK);
+    assert_eq!(marks(), 0);
+    judged(side, "PostToolUseFailure", "cargo test", &format!("{LINK}{BROKEN}"));
+    assert_eq!(marks(), 1);
 }
 
 /// What a stop of writer `s|a1` is told after it edited `src/mine.rs` and ran a redirected check that failed in

@@ -48,6 +48,8 @@ pub struct Seen {
     pub blind: bool,
     /// The compiler's error lines and their sites, up to `ERRORS_KEPT`.
     pub errors: String,
+    /// What a failed link said of stale units, each thing once.
+    pub linker: String,
 }
 
 const ERRORS_KEPT: usize = 64 * 1024;
@@ -67,6 +69,10 @@ impl Seen {
             }
         }
         match said {
+            Said::Linker(text) if self.linker.len() < ERRORS_KEPT && !self.linker.contains(text) => {
+                self.linker.push_str(text);
+                self.linker.push('\n');
+            }
             Said::Crate(name) if !self.blind => self.crates.get_or_insert_default().push(name.clone()),
             Said::Error(text) if self.error.is_none() => {
                 let is_cargos = !self.blind && self.crates.as_ref().is_some_and(|crates| !crates.is_empty());

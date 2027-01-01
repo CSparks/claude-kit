@@ -302,7 +302,7 @@ pub fn run_gated(build: &Build) -> i32 {
     // A build may grow up to what it asked for; an explicit width, a run and a jobserver of the caller's stay as they are.
     let grows = build.tool == CARGO && requested_jobs(args).is_none() && !judged.runs && env.get(MAKEFLAGS_ENV).is_none() && machine.width() == Width::Scope;
     let pool = grows.then(|| JobPool::new(cores, asked.min(machine.limits().budget))).flatten();
-    let mut granted = Granted { build, machine: &machine, storage: &storage, target_dir: &target_dir, level, slot, round, seen: log::Seen::default(), scope: &scope.scope, writer: &writer, pool };
+    let mut granted = Granted { build, machine: &machine, storage: &storage, target_dir: &target_dir, objects, level, slot, round, seen: log::Seen::default(), scope: &scope.scope, writer: &writer, pool };
     let mut goes_on = true;
     let mut more;
     if granted.round.is_none() {

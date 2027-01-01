@@ -261,10 +261,23 @@ pub fn first_error(output: &str) -> String {
 }
 
 /// The crate folders of the packages a check's `could not compile ... due to N previous errors` lines name, found among
-/// the manifests of its `scope`. A bare `could not compile` (a compiler that died) names none.
+/// the manifests of its `scope`. A bare `could not compile` (a compiler that died) names none, and neither does one under a
+/// failed link: the sources compile.
 pub fn package_crates(output: &str, scope: &[String], cwd: &str) -> Vec<String> {
     let failed = lazy!(r"could not compile `([^`]+)`[^\n]*(?-u:\b)due to (?:[0-9]+ )?previous errors?");
-    let names: Vec<String> = failed.captures_iter(output).map(|c| c[1].to_string()).collect();
+    let header = lazy!(r"^{S}*(?:{NS}+?:[0-9]+:[0-9]+:{S}+)?error(?:\[E[0-9]+\])?:");
+    let mut names: Vec<String> = Vec::new();
+    let mut is_link = false;
+    for line in output.lines() {
+        if let Some(found) = failed.captures(line) {
+            if !is_link {
+                names.push(found[1].to_string());
+            }
+            is_link = false;
+        } else if header.is_match(line) && !line.contains("error: aborting due to") {
+            is_link = line.contains("error: linking with `");
+        }
+    }
     if names.is_empty() {
         return Vec::new();
     }

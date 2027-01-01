@@ -1,16 +1,15 @@
-//! A link that fails on an undefined `anon.<hash>.llvm` symbol comes from a half-written incremental unit. Its crate's units
-//! are cleared, once no other build uses the target folder, and the command runs once more.
+//! A link that failed on stale incremental units ([`kit_build::stale_link`]): what the crates concerned left is cleared,
+//! once no other build uses the target folder, and the command runs once more.
 
-use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
-use kit_base::guarded_delete::{is_plain_folder, remove_folder_beneath};
 use kit_base::jspath::{self, Style};
 use kit_base::Env;
 use kit_broker::slots::build_slot_dir::slot_dir;
 use kit_broker::slots::build_slot_store::{live_holds, UNREADABLE};
 use kit_build::machine::now_ms;
+use kit_build::stale_link::{Stale, FAILED};
 use regex::Regex;
 use serde_json::Value;
 
@@ -18,43 +17,13 @@ use crate::record::join;
 
 const BUSY_FOR: Duration = Duration::from_secs(60);
 const LOOK_EVERY: Duration = Duration::from_secs(2);
-const FAILED: &str = "link failure (undefined anon.*.llvm symbol)";
 
 fn fixed(source: &str) -> Regex {
     Regex::new(source).expect("fixed pattern")
 }
 
-static LINK_FAILED: LazyLock<Regex> = LazyLock::new(|| fixed(r"linking with `[^`]+` failed"));
-static UNDEFINED: LazyLock<Regex> = LazyLock::new(|| fixed(r"undefined symbol: anon\.[0-9a-f]+\.\d+\.llvm\."));
-static NOT_COMPILED: LazyLock<Regex> = LazyLock::new(|| fixed(r"could not compile `([^`]+)`"));
-static LINKED_CRATE: LazyLock<Regex> = LazyLock::new(|| fixed(r">>>\s+lib(\w+)-[0-9a-f]{16}\.rlib\("));
 static LINKER_OUT: LazyLock<Regex> = LazyLock::new(|| fixed(r"/OUT:(.+?)[\\/]+(?:debug|release)[\\/]+deps[\\/]"));
 static DRIVE_PATH: LazyLock<Regex> = LazyLock::new(|| fixed(r#"^[A-Za-z]:[\\/][^<>:"|?*\x00]*$"#));
-
-fn is_crate_name(name: &str) -> bool {
-    !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
-
-/// The crates whose units may be stale: those the linker names, then the one that did not compile. `None` when the output
-/// shows no such failure, or a name no crate has.
-fn failure(log: &str) -> Option<Vec<String>> {
-    if !LINK_FAILED.is_match(log) || !UNDEFINED.is_match(log) {
-        return None;
-    }
-    let mut crates: Vec<String> = Vec::new();
-    for name in LINKED_CRATE.captures_iter(log).map(|found| found[1].to_string()).filter(|name| is_crate_name(name)) {
-        if !crates.contains(&name) {
-            crates.push(name);
-        }
-    }
-    if let Some(found) = NOT_COMPILED.captures(log) {
-        if !is_crate_name(&found[1]) {
-            return None;
-        }
-        crates.push(found[1].to_string());
-    }
-    Some(crates)
-}
 
 fn comparable(path: &str) -> String {
     let slashed = path.replace('\\', "/").trim_end_matches('/').to_string();
@@ -89,38 +58,6 @@ fn target_of(log: &str, cwd: &str, root: &str, env: &Env) -> Option<String> {
     named.or(configured_real.clone()).or_else(|| accepted(join(&[cwd, "target"])))
 }
 
-fn entries(dir: &Path) -> Vec<PathBuf> {
-    std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()).collect()
-}
-
-/// Removes the incremental units of `crates` in the checked folder `target`: how many went, and why others stayed. What a
-/// link stands for is neither listed nor removed.
-fn clear(target: &str, crates: &[String]) -> (usize, Vec<String>) {
-    let plain = |name: &str| name.replace('-', "_");
-    let wanted: Vec<String> = crates.iter().map(|name| plain(name)).collect();
-    let is_stale = |unit: &PathBuf| {
-        let name = unit.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        wanted.contains(&plain(name.rsplit_once('-').map_or(&name, |(owner, _)| owner)))
-    };
-    let (mut removed, mut kept) = (0, Vec::new());
-    for profile in entries(Path::new(target)).into_iter().filter(|profile| is_plain_folder(profile)) {
-        let incremental = profile.join("incremental");
-        if !is_plain_folder(&incremental) {
-            if incremental.exists() {
-                kept.push(format!("{} is a link", incremental.display()));
-            }
-            continue;
-        }
-        for unit in entries(&incremental).iter().filter(|unit| is_stale(unit)) {
-            match remove_folder_beneath(Path::new(target), unit) {
-                Ok(()) => removed += 1,
-                Err(why) => kept.push(why.to_string()),
-            }
-        }
-    }
-    (removed, kept)
-}
-
 /// The other builds that use the checkout of `target`.
 fn builds_in(target: &str, env: &Env) -> Vec<String> {
     let checkout = jspath::dirname(Style::native(), target);
@@ -147,9 +84,9 @@ pub struct Recovered {
 /// `None` when the output shows no stale link, or the run was stopped meanwhile. `goes_on` is asked while another build
 /// uses the folder.
 pub fn recover(log: &str, cwd: &str, root: &str, env: &Env, mut goes_on: impl FnMut(Duration) -> bool) -> Option<Recovered> {
-    let crates = failure(log)?;
+    let stale = Stale::of(log)?;
     let said = |note: String| Some(Recovered { note, retries: false });
-    if crates.is_empty() {
+    if stale.names_none() {
         return said(format!("{FAILED}: the output names no crate, so nothing was cleared and the command was not retried"));
     }
     let Some(target) = target_of(log, cwd, root, env) else {
@@ -166,8 +103,8 @@ pub fn recover(log: &str, cwd: &str, root: &str, env: &Env, mut goes_on: impl Fn
     if let Some(first) = busy.first() {
         return said(format!("{FAILED}: not cleared, {} other build(s) hold {target} ({first}); not retried", busy.len()));
     }
-    let (removed, kept) = clear(&target, &crates);
-    let cleared = format!("{FAILED}: cleared {removed} incremental unit(s) of {}", crates.join(", "));
+    let (removed, kept) = stale.clear(&target);
+    let cleared = format!("{FAILED}: cleared {removed} incremental unit(s) of {}", stale.names());
     if let Some(first) = kept.first() {
         return said(format!("{cleared}, left {} ({first}); not retried", kept.len()));
     }
@@ -176,6 +113,8 @@ pub fn recover(log: &str, cwd: &str, root: &str, env: &Env, mut goes_on: impl Fn
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
     use crate::testing::{link, Folder};
 
