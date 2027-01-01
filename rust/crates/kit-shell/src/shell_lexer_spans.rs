@@ -2,6 +2,7 @@
 //! a double-quoted string whose inner quotes a plain quote pairing would misread.
 
 use crate::js::{at, find, in_set, is, slice, starts_with, u};
+use crate::lead_command_walk::MAX_NESTING;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Heredoc {
@@ -121,9 +122,11 @@ fn skip_bodies(text: &[u16], newline: usize, pending: &[Heredoc]) -> Option<usiz
 }
 
 /// True when the `$(...)` at `at_index` holds a double quote outside its heredoc bodies, comments and single quotes, or
-/// never closes.
+/// never closes, or holds others nested deeper than [`MAX_NESTING`].
 pub fn substitution_holds_quote(text: &[u16], at_index: usize, escape: u8) -> bool {
     let mut depth = 0isize;
+    // The depth each open substitution stands at, this one first.
+    let mut open = Vec::new();
     let mut pending: Vec<Heredoc> = Vec::new();
     let mut j = at_index + 1;
     while j < text.len() {
@@ -165,8 +168,15 @@ pub fn substitution_holds_quote(text: &[u16], at_index: usize, escape: u8) -> bo
         }
         if c == u(b'(') {
             depth += 1;
+            if at(text,j as isize - 1) == Some(u(b'$')) {
+                open.push(depth);
+                if open.len() > MAX_NESTING {
+                    return true;
+                }
+            }
         }
         if c == u(b')') {
+            open.pop_if(|opened| *opened == depth);
             depth -= 1;
             if depth == 0 {
                 return false;

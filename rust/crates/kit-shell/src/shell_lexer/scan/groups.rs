@@ -53,7 +53,7 @@ impl State<'_> {
         if (hash || heredoc) && self.depth() > 0 {
             self.mark(reason::GROUP_COMMENT, i);
         }
-        let arithmetic = self.stack.iter().any(|opened| opened.arithmetic);
+        let arithmetic = self.stack.last().is_some_and(|opened| opened.arithmetic);
         if heredoc && !js::starts_with(src, i, "<<<") && prev != Some(u(b'<')) && !arithmetic {
             self.pending.extend(heredoc_delimiter(src, i));
         }
@@ -86,7 +86,8 @@ impl State<'_> {
         }
         let end = i + op.len();
         self.emit(TokenKind::Open, op, i, end);
-        self.stack.push(Opened { op, at: i, arithmetic: js::is(self.src, end, b'(') });
+        let (arithmetic, substituted) = self.stack.last().map_or((false, false), |around| (around.arithmetic, around.substituted));
+        self.stack.push(Opened { op, at: i, arithmetic: arithmetic || js::is(self.src, end, b'('), substituted: substituted || sub });
         if self.in_span() {
             self.keep(i, end);
         }

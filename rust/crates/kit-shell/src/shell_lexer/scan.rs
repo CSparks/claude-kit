@@ -33,7 +33,10 @@ struct Word {
 struct Opened {
     op: &'static str,
     at: usize,
+    /// It or one around it is arithmetic.
     arithmetic: bool,
+    /// It or one around it is a substitution.
+    substituted: bool,
 }
 
 pub(super) struct State<'a> {
@@ -77,7 +80,7 @@ impl<'a> State<'a> {
     }
 
     fn in_span(&self) -> bool {
-        self.spans && (self.backtick.is_some() || self.stack.iter().any(|open| open.op != "("))
+        self.spans && (self.backtick.is_some() || self.stack.last().is_some_and(|open| open.substituted))
     }
 
     fn mark(&mut self, reason: &'static str, at: usize) {
