@@ -5,10 +5,11 @@ use std::path::Path;
 
 use kit_base::jspath::{self, Style};
 use kit_base::jstext::trim;
+use kit_base::stat_cache::cache_dir;
 use kit_store::command::{file_error, Call};
 use kit_store::js::iso_string;
 use kit_store::tickets::frontmatter::scalar;
-use kit_store::tickets::id_utils::{file_for_id, id_exists};
+use kit_store::tickets::id_utils::holder_of_free;
 
 use crate::cap_text;
 use crate::item_file::{read, write};
@@ -83,9 +84,7 @@ fn plain(new: &New, label: &str, links: &str, now: &str) -> String {
 pub fn write_new(call: &Call, ai: &str, new: &New) -> Result<String, String> {
     let folder = jspath::join(Style::native(), &[ai, new.store]);
     fs::create_dir_all(&folder).map_err(|why| file_error(&why, "mkdir", &folder))?;
-    let io = |why: std::io::Error| why.to_string();
-    if id_exists(Path::new(ai), new.id).map_err(io)? {
-        let holder = file_for_id(Path::new(ai), new.id).map_err(io)?;
+    if let Some(holder) = holder_of_free(ai, new.id, &cache_dir(&call.env, &call.kit_root)).map_err(|why| why.to_string())? {
         return Err(format!(
             "refusing to create '{}': that id already exists ({holder}). The allocator handed back a used id — re-hydrate the cache (node scripts/hydrate-db.mjs) and retry.",
             new.id

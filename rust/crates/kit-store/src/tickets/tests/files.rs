@@ -11,6 +11,7 @@ use crate::registry::{read_registry, Registry};
 use crate::tickets::agent_roster::{append_row, ending_row, partition_agents, read_agents, record_agent, Row, AGENT_ROSTER_TAIL, AGENT_STALE_MS};
 use crate::tickets::check_fault::file_tickets;
 use crate::tickets::anchor_guard::{assert_safe_anchor, assert_safe_backup_folder};
+use crate::tickets::id_utils::holder_of_free;
 use crate::tickets::model_tag::{latest_assistant_model, Definitions};
 use crate::tickets::tool_write_compact::{compact_tool_writes, COMPACT_AT_BYTES, RETAIN_MS};
 use crate::tickets::tool_write_ledger::{append_tool_write_entries, tool_write_entries, tool_write_hashes, TOOL_WRITE_ENTRIES_MAX};
@@ -166,6 +167,32 @@ fn a_list_that_keeps_its_time_and_size_is_not_parsed_again_and_a_written_one_is(
     assert_eq!(ids(), [json!("a1")], "the same time and size read the file again");
     write("{\"id\":\"a1\"}\n{\"id\":\"a3\"}\n");
     assert_eq!(ids(), [json!("a1"), json!("a3")]);
+}
+
+/// A store holds thousands of items, and a free id is carried by none of them.
+#[test]
+fn a_free_id_is_looked_for_without_opening_an_unchanged_item_and_an_unread_one_is_an_error() {
+    let repo = Fixture::new("free-id");
+    let text = |path: std::path::PathBuf| path.to_string_lossy().into_owned();
+    let (ai, cache) = (text(repo.path.join(".ai")), text(repo.path.join("cache")));
+    let holder = |id: &str| holder_of_free(&ai, id, &cache);
+    let at = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    let write = |id: &str| {
+        let file = repo.write(".ai/notes/loose.md", &format!("---\nid: {id}\n---\n"));
+        fs::File::options().write(true).open(file).unwrap().set_modified(at).unwrap();
+    };
+    repo.write(".ai/tickets/archive/ZZ-T001-named.md", "---\nid: ZZ-T001\n---\n");
+    write("ZZ-T007");
+    assert_eq!(holder("ZZ-T001").unwrap().as_deref(), Some("tickets/archive/ZZ-T001-named.md"));
+    assert_eq!(holder("ZZ-T007").unwrap().as_deref(), Some("notes/loose.md"), "an id only the text carries");
+    assert_eq!(holder("ZZ-T002").unwrap(), None);
+    write("ZZ-T008");
+    assert_eq!(holder("ZZ-T008").unwrap(), None, "the same time and size opened the file again");
+    write("ZZ-T0088");
+    assert_eq!(holder("ZZ-T0088").unwrap().as_deref(), Some("notes/loose.md"));
+    // A folder by an item's name lets itself be listed and not read.
+    fs::create_dir_all(repo.path.join(".ai/notes/unread.md")).unwrap();
+    assert!(holder("ZZ-T002").is_err(), "nobody knows the id of an unread item");
 }
 
 /// The list is read from its end: rows wider than the first piece read, and a tail that ends on a line's first byte.

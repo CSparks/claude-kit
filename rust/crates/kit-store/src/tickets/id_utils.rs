@@ -153,18 +153,24 @@ pub fn scan_stores(ai_dir: &Path) -> io::Result<Vec<Item>> {
 
 /// [`scan_stores`], opening only the files whose time or size changed since the last scan kept in `cache`.
 pub fn scan_stores_cached(ai_dir: &str, cache: &str) -> Vec<Item> {
+    scan_kept(ai_dir, cache).0
+}
+
+/// [`scan_stores_cached`], with how many of its files could be read.
+fn scan_kept(ai_dir: &str, cache: &str) -> (Vec<Item>, usize) {
     let files = stat_store_files(Path::new(ai_dir));
     let path = |file: &StoreFile| jspath::join(Style::native(), &[ai_dir, &file.sub, &file.file]);
     let stats: Vec<FileStat> =
         files.iter().map(|file| FileStat { path: path(file), name: file.file.clone(), mtime_ms: file.mtime_ms, size: file.size }).collect();
     let id = |path: &str| read_text(Path::new(path)).map_or(Value::Null, |text| Value::from(field(frontmatter_block(&text), "id")));
     let ids = stat_cached(cache, &format!("store-ids-{}", path_key(ai_dir)), &stats, id);
-    let item = |(file, id): (StoreFile, Value)| {
+    let read = ids.iter().filter(|id| !id.is_null()).count();
+    let item =|(file, id): (StoreFile, Value)| {
         let (fm_id, file_id) = (id.as_str().unwrap_or_default().to_string(), id_from_filename(&file.file).to_string());
         let id = if fm_id.is_empty() { file_id.clone() } else { fm_id.clone() };
         Item { id, store: file.store, sub: file.sub, file: file.file, fm_id, file_id }
     };
-    files.into_iter().zip(ids).map(item).collect()
+    (files.into_iter().zip(ids).map(item).collect(), read)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -259,11 +265,40 @@ fn named(ai_dir: &Path, id: &str) -> Option<String> {
     })
 }
 
+fn carrying(items: Vec<Item>, id: &str) -> Option<String> {
+    items.into_iter().find(|item| item.id == id).map(|item| item.rel_path())
+}
+
 fn holder(ai_dir: &Path, id: &str) -> io::Result<Option<String>> {
     match named(ai_dir, id) {
         Some(path) => Ok(Some(path)),
-        None => Ok(scan_stores(ai_dir)?.into_iter().find(|item| item.id == id).map(|item| item.rel_path())),
+        None => Ok(carrying(scan_stores(ai_dir)?, id)),
     }
+}
+
+/// How many item files the folders of the stores name. A folder that cannot be read is an error.
+fn item_count(ai_dir: &Path) -> io::Result<usize> {
+    let mut count = 0;
+    for sub in store_dirs(ai_dir).into_iter().flat_map(|store| subdirs(&store)) {
+        let dir = ai_dir.join(&sub);
+        if local_files::exists(&dir.to_string_lossy()) {
+            count += names(&dir)?.iter().filter(|(file, _)| item_file(file)).count();
+        }
+    }
+    Ok(count)
+}
+
+/// The store-relative path of the file that holds `id`, for an id that should be free: no file is named by it, so every
+/// item is looked at, by the scan kept in `cache`. An item that cannot be read is an error, as its id is not known.
+pub fn holder_of_free(ai_dir: &str, id: &str, cache: &str) -> io::Result<Option<String>> {
+    let dir = Path::new(ai_dir);
+    if let Some(path) = named(dir, id) {
+        return Ok(Some(path));
+    }
+    let count = item_count(dir)?;
+    let (items, read) = scan_kept(ai_dir, cache);
+    // The full scan says which file it is.
+    Ok(carrying(if read == count { items } else { scan_stores(dir)? }, id))
 }
 
 pub fn id_exists(ai_dir: &Path, id: &str) -> io::Result<bool> {

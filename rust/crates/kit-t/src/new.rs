@@ -1,14 +1,13 @@
 //! A new ticket (scaffoldNew of scripts/t.mjs, with scripts/t-draft.mjs, scripts/t-dedup.mjs and
 //! scripts/t/regression-links.mjs). It is refused when an open ticket's title says the same work.
 
-use std::path::Path;
-
 use kit_base::jspath::{self, Style};
 use kit_base::jstext::trim;
+use kit_base::stat_cache::cache_dir;
 use kit_store::cache::similar::{similar, terms, Similar};
 use kit_store::command::{file_error, Call};
 use kit_store::tickets::frontmatter::scalar;
-use kit_store::tickets::id_utils::{file_for_id, id_exists};
+use kit_store::tickets::id_utils::holder_of_free;
 use kit_store::tickets::md_body::stamp;
 
 use crate::config::{self, Config};
@@ -168,8 +167,7 @@ pub fn write_ticket(call: &Call, root: &str, wish: &Wish) -> Result<(String, Str
     let id = reserve(call, root, TICKETS)?;
     let folder = jspath::join(Style::native(), &[&ai, TICKETS]);
     let path = jspath::join(Style::native(), &[&folder, &format!("{id}-{}.md", cap_text::slug(title, "ticket"))]);
-    if id_exists(Path::new(&ai), &id).map_err(|why| why.to_string())? {
-        let holder = file_for_id(Path::new(&ai), &id).map_err(|why| why.to_string())?;
+    if let Some(holder) = holder_of_free(&ai, &id, &cache_dir(&call.env, &call.kit_root)).map_err(|why| why.to_string())? {
         return Err(format!("t new: refusing to create '{id}' — that id already exists ({holder})"));
     }
     let apart = if wish.apart.is_empty() { String::new() } else { format!("Checked as possible duplicates and judged different work (--not-dup): {}", wish.apart.join(", ")) };
