@@ -103,9 +103,34 @@ impl Tail {
         }
         let added = Added { from: self.offset, started_over: !same, before: std::mem::take(&mut self.mark), bytes };
         self.offset += added.bytes.len() as u64;
-        self.mark = [added.before.as_slice(), &added.bytes].concat();
-        self.mark.drain(..self.mark.len().saturating_sub(MARK_BYTES));
+        // Cut before it is copied: the mark of a transcript of hundreds of megabytes is kept for the life of the service.
+        let last = &added.bytes[added.bytes.len().saturating_sub(MARK_BYTES)..];
+        let joined = [added.before.as_slice(), last].concat();
+        self.mark = joined[joined.len().saturating_sub(MARK_BYTES)..].to_vec();
         Ok(added)
+    }
+}
+
+#[cfg(test)]
+mod tail_tests {
+    use super::*;
+
+    #[test]
+    fn a_mark_holds_no_more_than_its_bytes_and_a_grown_file_goes_on_from_it() {
+        let file = std::env::temp_dir().join(format!("kit-tail-{}.jsonl", std::process::id()));
+        let path = file.to_string_lossy();
+        let mut tail = Tail::default();
+        let (mut text, mut read) = (String::new(), Vec::new());
+        for line in ["{}\n".repeat(MARK_BYTES * 100), "{}\n".to_string(), "[1]\n".to_string()] {
+            text += &line;
+            std::fs::write(&file, &text).unwrap();
+            let added = tail.read(&path).unwrap();
+            assert_eq!((added.from, added.started_over), (read.len() as u64, false));
+            read.extend(added.bytes);
+            assert!(tail.mark.capacity() <= MARK_BYTES && text.as_bytes().ends_with(&tail.mark));
+        }
+        assert_eq!(read, text.as_bytes());
+        std::fs::remove_file(&file).unwrap();
     }
 }
 
