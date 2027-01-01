@@ -35,11 +35,43 @@ fn below(folder: &str, path: &str) -> String {
     parts.join("/")
 }
 
+/// `command` with each `$( … )` as one word, the program it names or else a variable, and the commands inside them.
+fn as_words(command: &str) -> (String, Vec<&str>) {
+    let (mut text, mut inner, mut from) = (String::new(), Vec::new(), 0);
+    while let Some(open) = command[from..].find("$(").map(|at| from + at) {
+        let body = open + "$(".len();
+        let mut depth = 1usize;
+        let end = command[body..].char_indices().find_map(|(at, letter)| {
+            match letter {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                _ => {}
+            }
+            (depth == 0).then_some(body + at)
+        });
+        let Some(end) = end else { break };
+        let held = &command[body..end];
+        // Inside the string of a runner the sign is escaped.
+        text.push_str(command[from..open].trim_end_matches('\\'));
+        text.push_str(held.split([' ', '\t', '\n', '"', '\'', ')']).find(|word| is_program(word)).unwrap_or("$_"));
+        inner.push(held);
+        from = end + 1;
+    }
+    text.push_str(&command[from..]);
+    (text, inner)
+}
+
 /// The program in a `target/debug` folder that a command line copies there, moves or deletes.
 pub fn written_program(command: &str) -> Option<String> {
     if !command.to_ascii_lowercase().contains(".exe") {
         return None;
     }
+    // A pipe inside `$( … )` would end the `cp` around it before its last path.
+    let (words, inner) = as_words(command);
+    written_by(command, &["rm", "mv"]).or_else(|| written_by(&words, &["cp"])).or_else(|| inner.into_iter().find_map(written_program))
+}
+
+fn written_by(command: &str, tools: &[&str]) -> Option<String> {
     let mut folder = String::new();
     command_leads(&without_data_segment_arguments(command)).into_iter().find_map(|lead| {
         let names = lead.args.iter().take_while(|word| !word.contains(['<', '>'])).filter(|word| !word.starts_with('-'));
@@ -48,12 +80,12 @@ pub fn written_program(command: &str) -> Option<String> {
             folder = names.last().map_or_else(String::new, |to| below(&folder, to));
             return None;
         }
+        if !tools.contains(&lead.tool.as_str()) {
+            return None;
+        }
         let paths: Vec<String> = names.map(|name| if BUILD_FOLDER.is_match(name) { name.to_string() } else { below(&folder, name) }).collect();
-        let written = match lead.tool.as_str() {
-            "rm" | "mv" => &paths[..],
-            "cp" => paths.last().map_or(&[][..], std::slice::from_ref),
-            _ => return None,
-        };
+        // A copy leaves its source as it was.
+        let written = if lead.tool == "cp" { paths.last().map_or(&[][..], std::slice::from_ref) } else { &paths[..] };
         let holds_a_program = |path: &str| is_program(path) || (lead.tool != "rm" && paths.iter().any(|path| is_program(path)));
         written.iter().find(|path| BUILD_FOLDER.is_match(path) && holds_a_program(path)).map(|path| path.to_string())
     })
@@ -82,6 +114,29 @@ mod tests {
             ("cd /d/dev/x/target/debug/deps; rm a.exe b.exe", "/d/dev/x/target/debug/deps/a.exe"),
             ("cd D:/dev/x && cd target && cp run/a.exe debug/a.exe", "D:/dev/x/target/debug/a.exe"),
             ("cd /d/x/target/run && cp ../debug/a.exe ../debug/deps/b.exe", "/d/x/target/debug/deps/b.exe"),
+        ] {
+            assert_eq!(written_program(command).as_deref(), Some(path), "{command}");
+        }
+    }
+
+    /// A command whose output names the source ends no `cp`, whatever it is piped through.
+    #[test]
+    fn a_source_that_a_command_finds_is_not_taken_for_the_place_it_goes_to() {
+        for command in [
+            "cp $(ls -t target/debug/deps/a-*.exe | head -1) target/run/a.exe",
+            "cp \"$(ls -t target/debug/deps/a-*.exe | head -1)\" target/run/a.exe && target/run/a.exe",
+            "builds --run \"cargo test -p a --lib --no-run && cp \\$(ls -t target/debug/deps/a-*.exe | head -1) target/run/a.exe && sh t.sh\" --out target/o.txt | tail -6",
+            "cp $(ls $(echo target/debug)/a.exe | head -1) target/run/a.exe",
+        ] {
+            assert_eq!(written_program(command), None, "{command}");
+        }
+        for (command, path) in [
+            ("cp $(ls -t target/debug/deps/a-*.exe | head -1) target/debug/deps/a-first.exe", "target/debug/deps/a-first.exe"),
+            ("cp $(ls target/release/*.exe | head -1) target/debug/", "target/debug/"),
+            ("rm $(ls -t target/debug/deps/a-*.exe | tail -3)", "target/debug/deps/a-*.exe"),
+            ("mv $(ls -t target/debug/deps/a-*.exe | head -1) target/run/a.exe", "target/debug/deps/a-*.exe"),
+            ("x=$(cp target/run/a.exe target/debug/a.exe)", "target/debug/a.exe"),
+            ("exe=$(ls target/debug/deps/a-*.exe | head -1); cp \"$exe\" target/debug/deps/b.exe", "target/debug/deps/b.exe"),
         ] {
             assert_eq!(written_program(command).as_deref(), Some(path), "{command}");
         }
