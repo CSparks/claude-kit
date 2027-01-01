@@ -39,7 +39,7 @@ fn is_under_way(entries: &[Value], since_ms: i64, own: &str) -> bool {
 
 /// A file dated later than now does not count: the date says nothing of when it was saved.
 fn just_saved(root: &str, rel: &str) -> bool {
-    let saved = std::fs::metadata(format!("{root}/{rel}")).and_then(|meta| meta.modified());
+    let saved = kit_base::local_files::metadata(&format!("{root}/{rel}")).and_then(|meta| meta.modified());
     saved.is_ok_and(|at| SystemTime::now().duration_since(at).is_ok_and(|age| age <= LANDING))
 }
 
