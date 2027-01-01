@@ -40,16 +40,16 @@ mod tests {
     }
 
     #[test]
-    fn a_later_build_of_the_same_writer_that_covers_an_earlier_compile_replaces_it() {
+    fn a_later_build_of_the_same_writer_that_covers_an_earlier_compile_comes_behind_it() {
         let earlier = ticket("1", "s|a", "01", true, &["--lib", "--test=aim"]);
         let line = [earlier.clone()];
-        for (later, replaces) in [
+        for (later, comes_behind) in [
             (ticket("2", "s|a", "02", true, &["--lib", "--test=aim"]), true),
             (ticket("2", "s|a", "02", false, &["--lib", "--test=aim", "--test=roll"]), true),
             (ticket("2", "s|a", "02", true, &["--test=aim"]), false),
             (ticket("2", "s|b", "02", true, &["--lib", "--test=aim"]), false),
         ] {
-            assert_eq!(place_of(&line, &later), replaces.then_some("1"), "{later}");
+            assert_eq!(place_of(&line, &later), comes_behind.then_some("1"), "{later}");
         }
         let ran = ticket("1", "s|a", "01", false, &["--lib"]);
         assert_eq!(place_of(&[ran], &ticket("2", "s|a", "02", true, &["--lib"])), None, "a test run is asked for its results");

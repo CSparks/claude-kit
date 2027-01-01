@@ -233,6 +233,16 @@ impl Game {
         child
     }
 
+    /// The same check sent twice by one writer, both waiting for an edit of the library.
+    fn two_checks(&self) -> [Child; 2] {
+        open_window(&self.lib, EDITOR, 60, kind::REFUSED, now_ms(), self.place()).unwrap();
+        [1, 2].map(|queued| {
+            let child = self.at.rust(&self.dir, &["check"]).env("CLAUDE_KIT_BUILD_WRITER", "s|a").stderr(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+            until("the build queues", || self.at.tickets().len() == queued);
+            child
+        })
+    }
+
     /// One edit of the library as the guard lets it through: once no build compiles the file.
     fn edits(&self, more: &str) {
         let place = || HoldContext { cwd: &self.dir, env: &self.at.env, kit_root: "", now_ms: now_ms(), unreachable: &|_| false };
@@ -314,18 +324,34 @@ fn a_build_in_its_quiet_time_joins_the_round_of_one_that_waits_for_nothing() {
 #[test]
 fn a_writers_later_check_compiles_once_with_its_earlier_waiting_one() {
     let game = Game::new("quiet-replaced", "{}");
-    open_window(&game.lib, EDITOR, 60, kind::REFUSED, now_ms(), game.place()).unwrap();
-    let asks = |queued: usize| {
-        let child = game.at.rust(&game.dir, &["check"]).env("CLAUDE_KIT_BUILD_WRITER", "s|a").stderr(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-        until("the build queues", || game.at.tickets().len() == queued);
-        child
-    };
-    let builds = [asks(1), asks(2)];
+    let builds = game.two_checks();
     game.edits("\npub fn two() -> u32 {\n    2\n}\n");
     let ran = builds.map(|build| build.wait_with_output().unwrap());
     assert!(ran.iter().all(|output| output.status.success()), "{}{}", said(&ran[0]), said(&ran[1]));
     let ends = ends(&game.at);
     assert!(ends.len() == 2 && ends.iter().all(|line| line["round"]["members"] == 2), "{ends:?}");
+}
+
+#[test]
+fn a_check_sent_twice_fails_for_both_with_the_compilers_error() {
+    let game = Game::new("quiet-red", "{}");
+    let builds = game.two_checks();
+    game.edits("\npub fn two() -> u32 {\n    \"two\"\n}\n");
+    for output in builds.map(|build| build.wait_with_output().unwrap()) {
+        assert_eq!(output.status.code(), Some(101), "{}", said(&output));
+        assert!(said(&output).contains("error[E0308]"), "{}", said(&output));
+    }
+}
+
+#[test]
+fn a_later_check_ends_well_when_its_earlier_one_is_killed() {
+    let game = Game::new("quiet-killed", "{}");
+    let [mut earlier, later] = game.two_checks();
+    earlier.kill().unwrap();
+    earlier.wait().unwrap();
+    game.edits("\npub fn two() -> u32 {\n    2\n}\n");
+    let ran = later.wait_with_output().unwrap();
+    assert!(ran.status.success() && said(&ran).contains("Checking game"), "{}", said(&ran));
 }
 
 #[test]
