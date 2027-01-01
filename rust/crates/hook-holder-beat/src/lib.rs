@@ -13,6 +13,7 @@ mod edit_wait;
 mod foreign_paths;
 pub mod hold_wait;
 mod local_names;
+mod module_imports;
 mod removed_in_use;
 pub mod stopped;
 #[cfg(test)]

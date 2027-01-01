@@ -224,6 +224,37 @@ fn a_module_of_the_same_name_is_no_use_of_the_function() {
     assert!(game.edit("pub fn roll()", "pub fn turn()").is_some());
 }
 
+/// KIT-T2706.
+#[test]
+fn a_module_of_the_same_name_that_is_imported_is_no_use_of_the_function() {
+    let game = Crate::new();
+    game.temp.write("repo/src/door.rs", "pub fn open() {}\n");
+    game.temp.write("repo/src/lords.rs","pub mod drive;\npub mod roll;\npub mod lean;\n");
+    game.temp.write("repo/src/lords/roll.rs", "pub fn faces() {}\n");
+    let drive = |text: &str| game.temp.write("repo/src/lords/drive.rs", text);
+    for text in [
+        "use std::fmt::*;\n\nuse super::{roll, lean};\n\npub fn open() {\n    roll::faces();\n    lean::to(roll::BACK);\n}\n",
+        "use super::{\n    lean,\n    roll,\n};\npub fn open() {\n    roll::faces()\n}\n",
+        "use crate::lords::roll;\npub fn open() {\n    roll::faces()\n}\n",
+    ] {
+        drive(text);
+        assert_eq!(game.edit("pub fn roll()", "pub fn spin()"), None, "{text}");
+    }
+    for (text, why) in [
+        ("use crate::ball::roll;\n", "nothing shows it is a module"),
+        ("use crate::ball::roll;\npub fn open() {\n    roll::faces();\n    roll()\n}\n", "it is called too"),
+        ("use crate::ball::roll;\npub fn open() {\n    roll::<u8>()\n}\n", "a call with a type"),
+        ("mod roll;\nuse crate::ball::roll;\npub fn open() {\n    roll::faces()\n}\n", "the module is the file's own"),
+        ("use super::*;\nuse crate::ball::roll;\npub fn open() {\n    roll::faces()\n}\n", "the module may come with the rest"),
+        ("use super::roll;\nuse crate::ball::{RADIUS, roll};\npub fn open() {\n    roll::faces()\n}\n", "one of two imports"),
+        ("pub use crate::ball::roll;\npub fn open() {\n    roll::faces()\n}\n", "others take it from here"),
+        ("use crate::ball::roll as way;\npub fn open() {\n    super::roll::faces()\n}\n", "under another name"),
+    ] {
+        drive(text);
+        assert!(game.edit("pub fn roll()", "pub fn spin()").is_some_and(|said| said.contains("lords/drive.rs")), "{why}");
+    }
+}
+
 /// KIT-T2625.
 #[test]
 fn a_path_into_another_crate_is_no_use_and_one_into_this_crate_is() {

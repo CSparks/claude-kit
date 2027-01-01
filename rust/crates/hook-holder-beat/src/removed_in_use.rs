@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 
 use crate::foreign_paths::Foreign;
 use crate::local_names::without_local;
+use crate::module_imports::without_module;
 
 pub(crate) const MANIFEST: &str = "Cargo.toml";
 /// Where a crate's own sources are; a folder below the crate with a manifest of its own is another crate.
@@ -88,7 +89,8 @@ fn uses(text: &str, item: &Item, redefined: bool, foreign: &Foreign) -> Vec<usiz
     let (Ok(pattern), Ok(held), Ok(variant), Ok(declaring)) = (Regex::new(&pattern), Regex::new(&held), Regex::new(&variant), Regex::new(&declaring)) else { return Vec::new() };
     let mut body = false;
     let mut found = Vec::new();
-    let text = without_local(&foreign.written_over(text, name), name, item.function);
+    let text = if item.function { without_module(text, name, foreign) } else { text.to_string() };
+    let text = without_local(&foreign.written_over(&text, name), name, item.function);
     for (at, line) in text.lines().enumerate() {
         let code = NOT_CODE.replace_all(line, "");
         body = (body && !line.starts_with('}')) || ENUM_OPENS.is_match(&code);
