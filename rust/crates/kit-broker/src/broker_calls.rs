@@ -3,6 +3,7 @@
 
 use std::sync::LazyLock;
 
+use kit_shell::continued_lines::readings;
 use kit_shell::deeper_commands::Deeper;
 use kit_shell::js::SPACE_CLASS;
 use kit_shell::shell_segments::segments;
@@ -43,11 +44,11 @@ fn base(word: &str) -> String {
 }
 
 /// What a shell wrapper may be handed by one quoted word: its quoted pieces joined, and, for a single-quoted word with
-/// doubled quotes, PowerShell's reading of it.
+/// doubled quotes, PowerShell's reading of it. Each with its continued lines joined.
 fn wrapped_readings(word: &str) -> Vec<String> {
     let joined = QUOTED_PIECE.replace_all(word, "$1$2").into_owned();
     let doubled = DOUBLED_QUOTE_LITERAL.is_match(word).then(|| unquote(word).replace("''", "'"));
-    std::iter::once(joined).chain(doubled).collect()
+    std::iter::once(joined).chain(doubled).flat_map(|text| readings(&text, "bash")).collect()
 }
 
 /// The word without a matching pair of quotes around it.

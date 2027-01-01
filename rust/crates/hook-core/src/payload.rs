@@ -6,6 +6,8 @@ use std::sync::Arc;
 use kit_base::kit_command::second_reading;
 use kit_base::local_path::LocalPath;
 use kit_base::stdin;
+use kit_shell::continued_lines::readings;
+use kit_shell::shell_segments::shell_of_tool;
 use serde_json::{Map, Value};
 
 /// The tools whose `command` a shell runs.
@@ -106,15 +108,16 @@ impl std::error::Error for PayloadError {}
 ///
 /// It holds the call as it was sent. A shell command that calls the kit's program has a second reading beside it, which
 /// [`crate::readings::judged`] gives a check after the first; there a check that changes the call starts from
-/// [`Payload::written_input`].
+/// [`Payload::written_input`]. So has one with lines that go on, before it runs: the command with those lines joined.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Payload {
     event: Event,
     value: Arc<Value>,
     tool_input: Arc<Map<String, Value>>,
-    /// In a second reading: the input as it was sent.
+    /// In a further reading: the input as it was sent.
     written: Option<Arc<Map<String, Value>>>,
     second: Option<Arc<Second>>,
+    joined: Option<Arc<Payload>>,
 }
 
 /// The event without a transcript off the local drives, which every check then reads as none.
@@ -147,27 +150,44 @@ impl Payload {
         let event = Event::parse(name).ok_or_else(|| PayloadError::UnknownEvent(name.to_string()))?;
         let value = without_far_transcripts(value);
         let tool_input = value.get("tool_input").and_then(Value::as_object).cloned().unwrap_or_default();
-        let sent = Payload { event, value: Arc::new(value), tool_input: Arc::new(tool_input), written: None, second: None };
-        let second = sent.read_again().map(Arc::new);
-        Ok(Payload { second, ..sent })
+        let sent = Payload { event, value: Arc::new(value), tool_input: Arc::new(tool_input), written: None, second: None, joined: None };
+        if !COMMAND_TOOLS.contains(&sent.tool_name()) {
+            return Ok(sent);
+        }
+        let joined = if event == Event::PreToolUse { sent.with_lines_joined().map(Arc::new) } else { None };
+        Ok(Payload { second: sent.read_again(), joined, ..sent })
     }
 
-    fn read_again(&self) -> Option<Second> {
-        let reading = COMMAND_TOOLS.contains(&self.tool_name()).then(|| second_reading(self.command())).flatten()?;
+    fn read_again(&self) -> Option<Arc<Second>> {
+        let reading = second_reading(self.command())?;
+        Some(Arc::new(Second { payload: self.with_command(reading.text), programs: reading.programs }))
+    }
+
+    fn with_lines_joined(&self) -> Option<Payload> {
+        let command = readings(self.command(), shell_of_tool(self.tool_name())).pop().filter(|text| text != self.command())?;
+        let joined = self.with_command(command);
+        Some(Payload { second: joined.read_again(), ..joined })
+    }
+
+    fn with_command(&self, command: String) -> Payload {
         let mut tool_input = Map::clone(&self.tool_input);
-        tool_input.insert("command".to_string(), Value::from(reading.text));
+        tool_input.insert("command".to_string(), Value::from(command));
         let mut value = Value::clone(&self.value);
         value["tool_input"] = Value::Object(tool_input.clone());
-        let written = Some(Arc::clone(&self.tool_input));
-        let payload = Payload { event: self.event, value: Arc::new(value), tool_input: Arc::new(tool_input), written, second: None };
-        Some(Second { payload, programs: reading.programs })
+        let written = Some(self.written.as_ref().unwrap_or(&self.tool_input).clone());
+        Payload { event: self.event, value: Arc::new(value), tool_input: Arc::new(tool_input), written, second: None, joined: None }
     }
 
     pub(crate) fn second(&self) -> Option<&Second> {
         self.second.as_deref()
     }
 
-    /// True for the second reading of a command, which a check has judged as sent by then.
+    /// The same event with the lines of its command that go on joined, `None` where none does.
+    pub(crate) fn joined(&self) -> Option<&Payload> {
+        self.joined.as_deref()
+    }
+
+    /// True for a further reading of a command, which a check has judged as sent by then.
     pub fn is_second_reading(&self) -> bool {
         self.written.is_some()
     }

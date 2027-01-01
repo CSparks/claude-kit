@@ -14,7 +14,6 @@ mod judge;
 mod literal_loops;
 mod loop_search;
 mod messages;
-mod nested_quotes;
 mod one_file_messages;
 mod one_file_search;
 mod pipe_tree_search;

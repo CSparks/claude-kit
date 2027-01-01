@@ -1,6 +1,7 @@
 //! What the shared reading says of commands deeper than it reads. The command strings are data and are never run.
 
 use kit_base::Env;
+use kit_shell::continued_lines::readings;
 use kit_shell::deeper_commands::{inner_runs, may_act_elsewhere, runs_deeper, unsplit, Deeper, Named};
 use kit_shell::hits::git_calls::{commit_calls, first_git_call, git_calls};
 use kit_shell::lead_command_walk::MAX_NESTING;
@@ -47,9 +48,21 @@ fn a_call_is_found_by_any_spelling_of_its_name_and_over_split_lines() {
     assert_eq!(unsplit("git pu\\\nsh \"o\"\nls"), "git push o\nls");
 }
 
+/// No backslash carries a comment on, and none joins lines inside single quotes.
+#[test]
+fn a_line_below_a_comment_is_read_on_its_own() {
+    assert_eq!(readings("# x \\\ngit pu\\\nsh", "bash"), ["# x \\\ngit push"]);
+    assert_eq!(readings("sh -c '# x \\\ngit push'", "bash"), ["sh -c '# x \\\ngit push'"]);
+    assert_eq!(readings("echo \"a\\\nb\" 'c' d\\\ne", "bash"), ["echo \"ab\" 'c' de"]);
+    let doubted = "echo '# x \\\ngit -c a=\" #b\" \\\npush";
+    assert_eq!(readings(doubted, "bash"), [doubted, "echo '# x git -c a=\" #b\" push\ngit -c a=\" #b\" push\npush"]);
+    assert!(Deeper::from("# x\\\ngit pu\\\nsh").names(PUSH));
+    assert!(unsplit("# x\\\ngit pu\\\nsh").contains("\ngit push"));
+}
+
 #[test]
 fn a_line_that_names_another_folder_is_told() {
-    for away in ["cd /r && ls", "git -C /r add a", "env -C/r ls", "git --git-dir=/r/.git add", "GIT_WORK_TREE=/r git add", "$env:GIT_DIR='r'; git add", "echo $(pus\\\nhd /r)"] {
+    for away in ["cd /r && ls", "git -C /r add a", "env -C/r ls", "git --git-dir=/r/.git add", "GIT_WORK_TREE=/r git add", "$env:GIT_DIR='r'; git add", "echo $(pus\\\nhd /r)", "env -iC /r ls", "env --ch /r ls", "sudo -D /r ls", "git -c core.worktree=/r add"] {
         assert!(may_act_elsewhere(away), "{away}");
     }
     for here in ["git commit -m x", "echo $(git commit -c HEAD)", "ls abcd"] {

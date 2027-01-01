@@ -14,6 +14,7 @@ pub use crate::inert_heredoc::inert_text;
 pub use crate::shell_lexer_rules::{is_typographic_quote, reads_typographic_quote};
 
 use crate::js;
+use crate::nested_quotes::unnested_lines;
 use crate::shell_lexer::{lex, reason, Ambiguity, LexOptions, Mark, Token, TokenKind};
 
 pub const AMBIGUOUS_MESSAGE: &str =
@@ -87,9 +88,20 @@ fn first_doubt(text: &[u16], marks: &[Mark]) -> usize {
 }
 
 /// The segments a shell runs whatever it makes of the quoting: of an ambiguous command, those of the lines above the first
-/// one in doubt. Bash runs each whole line before it reads the next, so a quote that never closes stops none above it.
+/// one that cannot be read. Bash runs each whole line before it reads the next, so a quote that never closes stops none
+/// above it. A line whose only doubt is a quoted substitution with quotes of its own is read by [`unnested_lines`].
 pub fn surely_run(cmd: &str, shell: &str) -> Segments {
-    let mut read = segments(cmd, shell);
+    let read = segments(cmd, shell);
+    if !read.ambiguous() {
+        return read;
+    }
+    let (lines, length) = if shell == "bash" { unnested_lines(&read.text) } else { Default::default() };
+    let above = above_the_doubt(read, shell);
+    let unnested = (length > above.text.len()).then(|| segments(&lines, shell));
+    unnested.filter(|read| !read.ambiguous()).unwrap_or(above)
+}
+
+fn above_the_doubt(mut read: Segments, shell: &str) -> Segments {
     while read.ambiguous() {
         let units = js::units(&read.text);
         let doubt = first_doubt(&units, &lex(&read.text, LexOptions::shell(shell)).marks);

@@ -65,12 +65,24 @@ pub fn judge(check: &dyn Check, event: Event, tool: &str, agent: &str, command: 
     judge_in("repo", check, event, tool, agent, command)
 }
 
-pub fn judge_in(folder: &str, check: &dyn Check, event: Event, tool: &str, agent: &str, command: &str) -> Answer {
-    let payload = json!({
+fn payload_of(check: &dyn Check, event: Event, tool: &str, agent: &str, command: &str) -> Value {
+    json!({
         "hook_event_name": event.name(), "tool_name": tool, "tool_use_id": "u1", "agent_id": agent,
         "tool_input": { "command": command, "description": "d", "run_in_background": check.name() == "row-tag" },
         "tool_response": { "stdout": "" },
-    });
+    })
+}
+
+/// Whether the check refuses the command of a Bash call as it is written, its further readings left out.
+#[allow(dead_code)]
+pub fn refuses_as_written(check: &dyn Check, event: Event, agent: &str, command: &str) -> bool {
+    let project = Project::new();
+    let call = project.call("repo", payload_of(check, event, BASH, agent, command)).build();
+    check.run(&call).is_ok_and(|answer| answer.is_refusal())
+}
+
+pub fn judge_in(folder: &str, check: &dyn Check, event: Event, tool: &str, agent: &str, command: &str) -> Answer {
+    let payload = payload_of(check, event, tool, agent, command);
     let run = || Project::new().call(folder, payload.clone()).run(check);
     // A busy machine can keep git from a project just written: one more try, in a new one.
     run().or_else(|_| run()).unwrap_or_else(|error| panic!("{} on {command}: {error:?}", check.name()))

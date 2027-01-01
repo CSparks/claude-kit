@@ -225,10 +225,7 @@ impl Runner {
             let tell = |check: &'static dyn Check| {
                 let call = call.clone();
                 self.bounded.start(move || {
-                    check.call_refused(&call);
-                    if let Some(second) = crate::readings::second_call(&call) {
-                        check.call_refused(&second);
-                    }
+                    crate::readings::every_reading(&call).iter().for_each(|call| check.call_refused(call));
                 })
             };
             let settling: Vec<_> = lanes.iter().flat_map(|lane| &lane.checks).map(|check| tell(*check)).collect();

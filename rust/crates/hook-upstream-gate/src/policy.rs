@@ -9,7 +9,7 @@ use kit_base::Env;
 use kit_shell::command_lead::{command_name, command_word_index, WalkOptions};
 use kit_shell::folder_moves::{enters_directory, folders_per_segment, git_folders};
 use kit_shell::git_subcommand::git_command;
-use kit_shell::deeper_commands::{inner_runs, joined_lines, Deeper};
+use kit_shell::deeper_commands::{inner_runs, Deeper};
 use kit_shell::lead_command_walk::{cleaned, command_runs};
 use kit_shell::shell_segments::{blind_segments, segments, to_path};
 use regex::Regex;
@@ -128,16 +128,7 @@ fn resolve(from: &str, to: &str) -> String {
 }
 
 fn collect(command: &str, shell: &str, cwd: &str, env: &Env, out: &mut Submissions, depth: usize) {
-    let mut read = segments(command, "");
-    let whole;
-    let command = if read.ambiguous() {
-        whole = joined_lines(command, shell);
-        read = segments(&whole, "");
-        whole.as_str()
-    } else {
-        command
-    };
-    let parts = read.parts;
+    let parts = segments(command, "").parts;
     let folders = folders_per_segment(command, &parts, cwd, shell, env, &enters_directory);
     for (segment, folders) in parts.iter().zip(folders) {
         let text = segment.text.trim();

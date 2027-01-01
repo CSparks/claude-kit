@@ -100,6 +100,7 @@ fn of_a_line_in_doubt_the_lines_above_it_are_surely_run() {
         assert!(run(&format!("a; {doubt}")).concat().is_empty(), "{doubt}");
         assert!(run(&format!("{doubt}\na")).concat().is_empty(), "{doubt}");
     }
-    assert_eq!(run("a\nb \"c\n$(d \"e\")\" f"), ["a"], "the doubt stands in a quote that opens a line above");
+    assert_eq!(run("a\nb \"c\n$(d \"e\")\" f"), ["a", "b \"c\n\"$(d \"e\")\"\" f", "(d \"e\"", ")"], "only the quotes inside quotes are in doubt");
+    assert_eq!(run("a\nb \"c\n$(d \"e\" f"), ["a"], "the doubt stands in a quote that opens a line above");
     assert_eq!(run("a\nb \"$(cat <<'X'\nsay \"c\nd\nX\n)\"\ne"), ["a"], "text of a heredoc is no command");
 }

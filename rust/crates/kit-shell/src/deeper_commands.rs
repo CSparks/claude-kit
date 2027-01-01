@@ -3,6 +3,7 @@
 //! are read blind: each mark of the shell as a blank, and quotes and escapes once more as nothing (`g""it`).
 
 use crate::command_lead::command_name;
+use crate::continued_lines::{self, joined_in_doubt};
 use crate::folder_moves::is_move;
 use crate::lead_command_walk::{command_runs, MAX_NESTING};
 use crate::runner_texts::RunText;
@@ -15,8 +16,11 @@ const QUOTES: [char; 5] = ['"', '\'', '`', '\\', '^'];
 const MARKS: [char; 14] = ['$', '(', ')', '{', '}', '[', ']', '<', '>', ';', '|', '&', '=', ','];
 /// What ends a line that goes on: in bash, PowerShell and cmd.
 const CONTINUES: [char; 3] = ['\\', '`', '^'];
-const FOLDER_OPTIONS: [&str; 5] = ["--git-dir", "--work-tree", "--chdir", "-execdir", "-okdir"];
+const FOLDER_OPTIONS: [&str; 4] = ["--git-dir", "--work-tree", "-execdir", "-okdir"];
 const FOLDER_VARIABLES: [&str; 3] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"];
+const WORKTREE_SETTING: &str = "CORE.WORKTREE";
+/// Programs whose own options may start a command in another folder.
+const STARTS_ELSEWHERE: [&str; 11] = ["sudo", "doas", "su", "runuser", "chroot", "systemd-run", "nsenter", "unshare", "wsl", "start", "start-process"];
 
 /// The command texts past the last level read.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -31,11 +35,12 @@ pub struct Inner<'a> {
     pub deeper: Deeper,
 }
 
-/// The commands the segment `text` runs, which stands inside `depth` others.
+/// The commands the segment `text` runs, which stands inside `depth` others, each with its continued lines joined.
 pub fn inner_runs<'a>(text: &str, shell: &'a str, depth: usize) -> Inner<'a> {
     let runs = command_runs(text, shell);
     if depth < MAX_NESTING {
-        return Inner { runs, deeper: Deeper::default() };
+        let read = |run: RunText<'a>| continued_lines::readings(&run.text, run.shell).into_iter().map(move |text| RunText { text, shell: run.shell });
+        return Inner { runs: runs.into_iter().flat_map(read).collect(), deeper: Deeper::default() };
     }
     Inner { runs: Vec::new(), deeper: Deeper { texts: runs.into_iter().map(|run| run.text).collect() } }
 }
@@ -54,50 +59,34 @@ fn continues(text: &str, mark: char) -> bool {
     text.contains(&format!("{mark}\n")) || text.contains(&format!("{mark}\r\n"))
 }
 
-/// `text` with each line that an odd run of `mark` ends joined to the next. Bash joins at a bare newline only.
-fn joined(text: &str, mark: char) -> String {
-    let mut out = String::with_capacity(text.len());
-    for line in text.split_inclusive('\n') {
-        let body = line.strip_suffix('\n').map(|body| if mark == '\\' { body } else { body.strip_suffix('\r').unwrap_or(body) });
-        match body {
-            Some(body) if body.chars().rev().take_while(|c| *c == mark).count() % 2 == 1 => out.push_str(&body[..body.len() - mark.len_utf8()]),
-            _ => out.push_str(line),
-        }
-    }
-    out
-}
-
-/// `text` with the lines `shell` continues joined, whatever the quoting: for a reading that cuts a doubted line at its
-/// newlines.
-pub fn joined_lines(text: &str, shell: &str) -> String {
-    joined(text, if shell == "powershell" { '`' } else { '\\' })
-}
-
 /// The words of `text` in both blind readings, as it stands and with the continued lines of each shell joined.
 fn readings(text: &str) -> Vec<Vec<String>> {
     let mut texts = vec![text.to_string()];
-    texts.extend(CONTINUES.into_iter().filter(|mark| continues(text, *mark)).map(|mark| joined(text, mark)));
+    texts.extend(CONTINUES.into_iter().filter(|mark| continues(text, *mark)).map(|mark| joined_in_doubt(text, mark)));
     texts.iter().flat_map(|text| [words(&text.replace(['"', '\'', '`', '^'], " ")), words(&text.replace(QUOTES, ""))]).collect()
 }
 
 /// `command` without its quotes, escapes and line continuations: a word split by any of them is whole in it. For a gate's
 /// first look beside the text as typed.
 pub fn unsplit(command: &str) -> String {
-    let mut out = String::with_capacity(command.len());
-    for line in command.split_inclusive('\n') {
-        let body = line.trim_end_matches(['\n', '\r']);
-        let goes_on = body.len() < line.len() && body.ends_with(CONTINUES);
-        out.push_str(&if goes_on { body } else { line }.replace(QUOTES, ""));
-    }
-    out
+    CONTINUES.into_iter().fold(command.to_string(), |text, mark| if continues(&text, mark) { joined_in_doubt(&text, mark) } else { text }).replace(QUOTES, "")
 }
 
-/// Whether `command` names a folder change, or an option or variable that has git act in another folder. What stands
-/// deeper than is read may then act in any.
+/// A bundle of short options with `-C` among them (`env -iC <folder>`), or what is enough of `--chdir` to name it.
+fn is_folder_option(word: &str) -> bool {
+    match word.strip_prefix("--") {
+        Some(long) => FOLDER_OPTIONS.contains(&word) || (!long.is_empty() && "chdir".starts_with(long)),
+        None => FOLDER_OPTIONS.contains(&word) || (word.starts_with('-') && word.contains('C')),
+    }
+}
+
+/// Whether `command` names a folder change, an option, variable or setting that has git act in another folder, or a program
+/// with options of its own to start a command elsewhere. What is not read for certain may then act in any.
 pub fn may_act_elsewhere(command: &str) -> bool {
     let elsewhere = |word: &String| {
         let upper = word.to_ascii_uppercase();
-        is_move(&command_name(word)) || word.starts_with("-C") || FOLDER_OPTIONS.contains(&word.as_str()) || FOLDER_VARIABLES.iter().any(|name| upper.ends_with(name))
+        let name = program(word);
+        is_move(&name) || STARTS_ELSEWHERE.contains(&name.as_str()) || is_folder_option(word) || upper == WORKTREE_SETTING || FOLDER_VARIABLES.iter().any(|name| upper.ends_with(name))
     };
     readings(command).iter().flatten().any(elsewhere)
 }

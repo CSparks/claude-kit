@@ -8,12 +8,23 @@
 /// Each level repeats what it holds.
 const MOST_LEVELS: usize = 5;
 
+/// The lines written for judging, and how many bytes of the text they stand for.
+#[derive(Clone, Copy, Default)]
+struct Kept {
+    written: usize,
+    read: usize,
+}
+
 struct Reader<'a> {
     rest: &'a str,
     /// The character before `rest`; `None` at the start.
     before: Option<char>,
     out: String,
     level: usize,
+    /// A comment is left out, where it is plain that it ends no quote or substitution.
+    skips_comments: bool,
+    /// Up to the last newline that stands in no command.
+    kept: Kept,
 }
 
 fn starts_word(before: Option<char>) -> bool {
@@ -41,7 +52,11 @@ fn backtick_body(text: &str, quoted: bool) -> Option<(String, usize)> {
     None
 }
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
+    fn new(text: &'a str, level: usize, skips_comments: bool) -> Self {
+        Reader { rest: text, before: None, out: String::new(), level, skips_comments, kept: Kept::default() }
+    }
+
     /// Copies `bytes` of the text; the caller names a length that ends at a character.
     fn copy(&mut self, bytes: usize) {
         let (taken, rest) = self.rest.split_at(bytes);
@@ -89,12 +104,20 @@ impl Reader<'_> {
     /// Writes the backtick substitution that opens here as `$(...)` and gives its commands.
     fn copy_backticks(&mut self, quoted: bool) -> Option<String> {
         let (body, end) = backtick_body(self.rest, quoted)?;
-        let mut inner = Reader { rest: &body, before: None, out: String::new(), level: self.level + 1 };
+        let mut inner = Reader::new(&body, self.level + 1, self.skips_comments);
         (inner.level <= MOST_LEVELS).then(|| inner.commands(false)).flatten()?;
         self.out.push_str(&format!("$({})", inner.out));
         self.before = Some(')');
         self.rest = &self.rest[end..];
         Some(inner.out)
+    }
+
+    /// Passes the comment that starts here: its text runs nothing, and its line goes on into none. Inside another command
+    /// one that holds a quote or a bracket may end that command.
+    fn skip_comment(&mut self) -> Option<()> {
+        let (comment, rest) = self.rest.split_at(self.rest.find('\n').unwrap_or(self.rest.len()));
+        let plain = self.level == 0 || !comment.contains(['"', '\'', '`', '(', ')']);
+        (self.skips_comments && plain).then(|| self.rest = rest)
     }
 
     /// Whether an operator stands here, not a part of a redirection.
@@ -118,6 +141,7 @@ impl Reader<'_> {
 
     /// Reads commands: to the end of the line, or past the `)` that closes them when `nested`.
     fn commands(&mut self, nested: bool) -> Option<()> {
+        let source = self.rest.len();
         let mut held = Vec::new();
         loop {
             let Some(next) = self.rest.chars().next() else {
@@ -125,11 +149,18 @@ impl Reader<'_> {
                 return (!nested).then_some(());
             };
             let after_word = self.rest.strip_prefix("case").map(|rest| rest.chars().next().is_none_or(char::is_whitespace));
-            if starts_word(self.before) && (next == '#' || after_word == Some(true)) {
+            if starts_word(self.before) && after_word == Some(true) {
                 return None;
+            }
+            if starts_word(self.before) && next == '#' {
+                self.skip_comment()?;
+                continue;
             }
             if self.ends_command(next) {
                 self.write_held(&mut held);
+            }
+            if next == '\n' && self.level == 0 {
+                self.kept = Kept { written: self.out.len(), read: source - self.rest.len() };
             }
             match next {
                 '\\' => self.copy_escaped()?,
@@ -192,14 +223,25 @@ impl Reader<'_> {
 
 /// The line to judge in place of `line`, `None` when it cannot be read for certain.
 pub fn unnested(line: &str) -> Option<String> {
-    let mut reader = Reader { rest: line, before: None, out: String::new(), level: 0 };
+    let mut reader = Reader::new(line, 0, false);
     reader.commands(false)?;
     Some(reader.out)
 }
 
+/// The lines of `text` to judge in place of those read for certain, its comments left out, and how many bytes of it they
+/// stand for: all, or those above the first line that cannot be read.
+pub fn unnested_lines(text: &str) -> (String, usize) {
+    let mut reader = Reader::new(text, 0, true);
+    if reader.commands(false).is_some() {
+        return (reader.out, text.len());
+    }
+    reader.out.truncate(reader.kept.written);
+    (reader.out, reader.kept.read)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::unnested;
+    use super::{unnested, unnested_lines};
 
     #[test]
     fn a_substitution_is_lifted_out_of_its_quotes_and_its_commands_follow() {
@@ -238,6 +280,18 @@ mod tests {
             &deep,
         ] {
             assert_eq!(unnested(line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn lines_are_read_up_to_the_first_that_cannot_be() {
+        for (text, lines, read) in [
+            ("a # it's \\\nb", "a \nb", "a # it's \\\nb"),
+            ("a\nb \"$(c \"d\")\"\ne '", "a\nb \"\"$(c \"d\")\"\" ; (c \"d\"\n)", "a\nb \"$(c \"d\")\""),
+            ("a \"$(b # it's \")\"\n\")\"", "", ""),
+            ("a \"$(b # c\nd)\"", "a \"\"$(b \nd)\"\" ; (b \nd\n)", "a \"$(b # c\nd)\""),
+        ] {
+            assert_eq!(unnested_lines(text), (lines.to_string(), read.len()), "{text}");
         }
     }
 }

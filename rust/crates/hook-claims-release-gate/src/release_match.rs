@@ -6,6 +6,8 @@
 
 use std::sync::LazyLock;
 
+use kit_shell::continued_lines::readings;
+use kit_shell::deeper_commands::unsplit;
 use kit_shell::shell_segments::{blind_segments, is_wholly_quoted, segments, shell_of_tool, shell_tokens, unquote_spans};
 use regex::Regex;
 
@@ -116,7 +118,7 @@ impl Scan<'_> {
             let bodies: Vec<&str> = rest.iter().filter_map(|t| quoted_body(t)).collect();
             if !bodies.is_empty() {
                 for body in bodies {
-                    self.scan(body, depth);
+                    readings(body, self.shell).iter().for_each(|body| self.scan(body, depth));
                 }
             } else {
                 return operand().map(|next| i + 1 + next);
@@ -178,11 +180,11 @@ fn invocations(command: &str, shell: &str) -> Vec<Invocation> {
     scan.found
 }
 
-/// The words of a line wherever they stand: each quote mark read as a blank and as nothing (`cla""ims`).
+/// The words of a line wherever they stand: each quote mark read as a blank and as nothing (`cla""ims`), and a word split
+/// over two lines whole.
 fn words_of(command: &str) -> Vec<String> {
-    let mut words = pieces(command);
-    words.extend(pieces(&command.replace(QUOTE_MARKS, " ")));
-    words
+    let texts = [command.to_string(), command.replace(QUOTE_MARKS, " "), unsplit(command)];
+    texts.iter().flat_map(|text| pieces(text)).collect()
 }
 
 /// Whether the line names claims and a `wanted` flag anywhere, or (`hard`) one of the words no command of a subagent may.

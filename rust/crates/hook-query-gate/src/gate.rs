@@ -28,7 +28,7 @@ use crate::index_answerable::Place;
 use crate::judge::{is_store, Block, SEARCH};
 use crate::literal_loops::{follow, OpenLoop};
 use crate::loop_search::loop_file_variable;
-use crate::nested_quotes::unnested;
+use kit_shell::nested_quotes::unnested;
 use crate::one_file_search::fed_file;
 use crate::pipe_tree_search::{piped_tree_msg, piped_tree_search};
 use crate::scripted_edit::scripted_edit;

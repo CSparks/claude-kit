@@ -58,11 +58,13 @@ fn agent_call(home: &TempDir) -> TestCall {
         .env("CLAUDE_KIT_REGISTRY", &home.path("registry.json"))
 }
 
+/// The runs of `checks`, that of the notice which rides on the event left out.
 fn runs_of(checks: [&'static dyn Check; 2]) -> Vec<Run> {
+    static MAP: Fake = Fake { name: "framework-map-notice", budget: Budget::ORDINARY, run: |_| Ok(Answer::pass()) };
     let home = TempDir::new("cost");
-    let answered = Runner::new(checks.to_vec()).answer(&agent_call(&home).build()).expect("both are ported");
+    let answered = Runner::new([&checks[..], &[&MAP]].concat()).answer(&agent_call(&home).build()).expect("all are ported");
     assert!(answered.outcome.status == 0 && answered.failures.is_empty(), "a budget passed fails nothing");
-    answered.runs
+    answered.runs.into_iter().filter(|run| run.hook != MAP.name).collect()
 }
 
 #[test]

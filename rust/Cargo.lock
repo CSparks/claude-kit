@@ -560,6 +560,7 @@ dependencies = [
  "chrono",
  "kit-background-facts",
  "kit-base",
+ "kit-shell",
  "kit-store",
  "regex",
  "serde_json",

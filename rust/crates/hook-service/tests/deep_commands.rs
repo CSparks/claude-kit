@@ -7,7 +7,7 @@ use std::thread;
 
 use hook_core::Event;
 use kit_shell::lead_command_walk::MAX_NESTING;
-use shell_project::{judge, judge_in, shell_checks, AGENT, BASH};
+use shell_project::{judge, judge_in, refuses_as_written, shell_checks, AGENT, BASH};
 
 /// What some check refuses, one of each kind.
 const REFUSED: &[&str] = &[
@@ -121,6 +121,76 @@ fn what_is_refused_inside_one_command_is_refused_inside_any_number() {
     assert!(hidden.is_empty(), "passed: {hidden:#?}");
 }
 
+/// The longest plain word of `command` split by a line continuation, the command as it stands where it has none.
+fn split_over_lines(command: &str) -> String {
+    let plain = |word: &&str| word.len() > 2 && word.bytes().all(|b| b.is_ascii_alphabetic());
+    let Some(word) = command.split_whitespace().filter(plain).max_by_key(|word| word.len()) else { return command.to_string() };
+    let (head, tail) = word.split_at(word.len() / 2);
+    command.replacen(word, &format!("{head}\\\n{tail}"), 1)
+}
+
+/// A line whose quoting the lexer calls doubtful, though it runs.
+const DOUBTED: &str = "echo \"$(echo \"$(echo \"$(date)\")\")\"";
+
+/// What a check refuses on a line of its own it refuses split over two lines, and below a comment, which no backslash
+/// carries into the next line. Each again beside a line of doubtful quoting.
+#[test]
+fn a_command_is_refused_however_its_lines_are_cut() {
+    let passed: Vec<String> = thread::scope(|scope| {
+        let runs: Vec<_> = shell_checks(Event::PreToolUse)
+            .into_iter()
+            .map(|check| {
+                scope.spawn(move || {
+                    let refuses = |line: &str| judge(check, Event::PreToolUse, BASH, AGENT, line).is_refusal();
+                    let mut passed = Vec::new();
+                    for command in REFUSED.iter().filter(|command| refuses(command)) {
+                        let split = split_over_lines(command);
+                        let cut = [command.to_string(), split.clone(), format!("# x \\\n{command}"), format!("# x\\\n{command}"), format!("# x \\\n{split}"), format!("# x\\\n{split}")];
+                        let inside = |line: &String| format!("bash -c '{line}'");
+                        let inner = cut.iter().filter(|line| !line.contains('\'') && refuses(&inside(&command.to_string()))).map(inside);
+                        let lines = cut.iter().cloned().chain(inner).flat_map(|line| [line.clone(), format!("{line}\n{DOUBTED}"), format!("{DOUBTED}\n{line}")]);
+                        passed.extend(lines.filter(|line| !refuses(line)).map(|line| format!("{}: {line}", check.name())));
+                    }
+                    if refuses("git push") {
+                        let in_quotes = format!("{DOUBTED}\n# x \\\ngit -c a=\" #b\" \\\npush");
+                        passed.extend((!refuses(&in_quotes)).then(|| format!("{}: {in_quotes}", check.name())));
+                    }
+                    passed
+                })
+            })
+            .collect();
+        runs.into_iter().flat_map(|run| run.join().expect("every command is judged")).collect()
+    });
+    assert!(passed.is_empty(), "passed: {passed:#?}");
+}
+
+/// What passes on one line is not refused over several for the lines being joined, in each word and between the words. A
+/// check may still take a command in one plain form only.
+#[test]
+fn a_command_that_passes_passes_however_its_lines_are_cut() {
+    const PASSING: &[&str] = &[
+        "git status", "git add src/a.rs", "git log -1 --format=%h", "ls src", "node scripts/broker/wait.mjs j-1 --timeout 100",
+        "node scripts/broker/submit.mjs --kind test", "builds --run 'ls src' --out target/a.txt", "q code main --path src", "cat src/a.rs",
+        "cp a.txt target/a.txt", "sleep 1", "cargo check -p a", "claims --list", "echo '# x' && date",
+    ];
+    let refused: Vec<String> = thread::scope(|scope| {
+        let runs: Vec<_> = shell_checks(Event::PreToolUse)
+            .into_iter()
+            .map(|check| {
+                scope.spawn(move || {
+                    let refuses = |line: &str| judge(check, Event::PreToolUse, BASH, AGENT, line).is_refusal();
+                    let passing = REFUSED.iter().chain(PASSING).filter(|command| !refuses(command));
+                    let cut = passing.flat_map(|command| [split_over_lines(command), command.replace(' ', " \\\n  "), format!("# x \\\n{command}")]);
+                    let only_joined = |line: &String| refuses(line) && !refuses_as_written(check, Event::PreToolUse, AGENT, line);
+                    cut.filter(only_joined).map(|line| format!("{}: {line}", check.name())).collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        runs.into_iter().flat_map(|run| run.join().expect("every command is judged")).collect()
+    });
+    assert!(refused.is_empty(), "refused: {refused:#?}");
+}
+
 /// From a repo without the kit a deep commit, stash or checkout is refused where the line names another folder, which may
 /// be a project's, and passes where it names none.
 #[test]
@@ -134,12 +204,29 @@ fn a_deep_git_call_is_refused_from_outside_when_the_line_names_another_folder() 
             deep(&format!("git --git-dir=../repo/.git {call}")),
             deep(&format!("GIT_DIR=../repo/.git git {call}")),
             deep(&format!("env -C ../repo git {call}")),
+            deep(&format!("env -iC ../repo git {call}")),
+            deep(&format!("env --chd ../repo git {call}")),
+            deep(&format!("sudo -D ../repo git {call}")),
+            deep(&format!("git -c core.worktree=../repo {call}")),
             format!("cd ../repo && {}", deep(&format!("git {call}"))),
         ] {
             assert!(refuses(&away), "{name}: {away}");
         }
         assert!(!refuses(&deep(&format!("git {call}"))), "{name}");
     }
+}
+
+/// A line of doubtful quoting is as little known as a deep one: from a repo without the kit it is refused where it names
+/// another folder.
+#[test]
+fn a_doubted_branch_is_refused_from_outside_when_the_line_names_another_folder() {
+    let check = shell_checks(Event::PreToolUse).into_iter().find(|check| check.name() == "branch-guard").expect("the check runs before a shell call");
+    let refuses = |line: &str| judge_in("plain", check, Event::PreToolUse, BASH, AGENT, line).is_refusal();
+    for away in ["cd ../repo && git checkout -b other", "git -C ../repo checkout -b other", "env --chdir=../repo git checkout -b other"] {
+        assert!(refuses(&format!("{DOUBTED}; {away}")), "{away}");
+        assert!(refuses(&format!("{away}; echo 'open")), "{away}");
+    }
+    assert!(!refuses(&format!("{DOUBTED}; git checkout -b other")));
 }
 
 /// Depth alone refuses nothing.

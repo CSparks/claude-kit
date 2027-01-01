@@ -241,7 +241,7 @@ impl Check for BranchGuard {
         };
         if let Some(why) = doubt {
             let here = call.root();
-            return Ok(if here.is_empty() || adopted(&here) || (why == TOO_DEEP_MESSAGE && may_act_elsewhere(command)) {
+            return Ok(if here.is_empty() || adopted(&here) || may_act_elsewhere(command) {
                 Answer::refuse(format!(
                     "\nBLOCKED: a git command that may switch, branch or clone cannot be judged (KIT-D039). {why}\n{}",
                     triage_footer(&call.transcript())

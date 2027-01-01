@@ -17,7 +17,8 @@ use hook_file_rules::push_pins::{unpushed_pin_message, unpushed_pins_in};
 use kit_base::jspath::{join, slashed, Style};
 use kit_base::local_files::exists;
 use kit_base::paths::git_root;
-use kit_shell::deeper_commands::{joined_lines, unsplit, TOO_DEEP_MESSAGE};
+use kit_shell::continued_lines::readings;
+use kit_shell::deeper_commands::{unsplit, TOO_DEEP_MESSAGE};
 use kit_shell::shell_segments::{segments, shell_of_tool, AMBIGUOUS_MESSAGE};
 use kit_store::exclusions::{exclude_footer, marker_excluded_lines, path_excluded};
 use regex::Regex;
@@ -265,7 +266,7 @@ impl Gate<'_> {
             ))
         };
         let shell = shell_of_tool(self.call.payload.tool_name());
-        if !marked && segments(command, "").ambiguous() && leads_submission(&joined_lines(command, shell)) {
+        if !marked && segments(command, "").ambiguous() && leads_submission(command) {
             return unmatched(AMBIGUOUS_MESSAGE);
         }
         let read = submissions(command, shell, &self.call.cwd, &self.call.env);
@@ -317,7 +318,8 @@ impl Check for UpstreamGate {
     /// Past the limit or after a crash a submission is refused; any other command passes.
     fn at_limit(&self, call: &Call) -> Answer {
         let command = call.payload.command();
-        if !may_submit(command) || !runs_submission(&joined_lines(command, shell_of_tool(call.payload.tool_name()))) {
+        let submits = || runs_submission(command) || readings(command, shell_of_tool(call.payload.tool_name())).iter().any(|text| runs_submission(text));
+        if !may_submit(command) || !submits() {
             return Answer::pass();
         }
         Answer::refuse(format!(

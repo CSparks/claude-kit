@@ -12,6 +12,7 @@ use kit_broker::slots::broker_dir::broker_dir;
 use kit_broker::slots::broker_wait_state::{digest, job_id, wait_slot};
 use kit_broker::slots::wait_limits::{HARNESS_FOREGROUND_S, MAX_FOREGROUND_WAIT_S};
 use kit_shell::command_leads::{without_data_segment_arguments, without_inline_code};
+use kit_shell::continued_lines::joined_in_doubt;
 use kit_store::exclusions::{exclude_footer, marker_excluded_lines};
 use regex::Regex;
 use serde_json::{json, Value};
@@ -27,6 +28,7 @@ pub const CHECK: &dyn Check = &BrokerWaitGate;
 const CHECK_ID: &str = "broker-wait";
 const MAX_TOOL_TIMEOUT_MS: f64 = 300_000.0;
 const MAX_WAIT_S: f64 = 300.0;
+const SPLIT: &str = "\\\n";
 const AT_COMMAND: &str = r"(?:^|[;&|(\n]|(?-u:\b)do|(?-u:\b)then)\s*";
 
 static BROKER_STATE: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)target[\\/]broker"));
@@ -62,6 +64,30 @@ fn flag_value<'a>(words: &[&'a str], name: &str) -> Option<&'a str> {
 
 fn polls_in_loop(shell: &str) -> bool {
     POLL_LOOP.captures_iter(shell).any(|c| c.get(1).is_none())
+}
+
+/// What is kept of a command that passes: the jobs it waits on and its own digest where it submits one.
+fn kept_calls(command: &str, calls: &[BrokerCall]) -> [(&'static str, Vec<String>); 2] {
+    let waits = calls.iter().filter(|c| c.script == "wait").map(|c| job_id(&words_of(c)).to_string()).filter(|job| !job.is_empty());
+    let submits = calls.iter().filter(|c| c.script == "submit").map(|_| digest(command));
+    [("waited", waits.collect()), ("submits", submits.collect())]
+}
+
+fn add_kept(state: &mut Value, added: [(&'static str, Vec<String>); 2]) {
+    for (key, added) in added {
+        let mut list = list_of(state, key);
+        list.extend(added);
+        state[key] = list.into();
+    }
+}
+
+/// Takes out of `state` what an earlier reading of this same call kept: `written`, the command as it was sent, passed, so
+/// none of it stood there before.
+fn forget_own(state: &mut Value, written: &str) {
+    for (key, own) in kept_calls(written, &broker_calls(written)) {
+        let list: Vec<String> = list_of(state, key).into_iter().filter(|held| !own.contains(held)).collect();
+        state[key] = list.into();
+    }
 }
 
 /// What is wrong with a call. `state` gives what this agent already waited on and submitted, asked only when needed.
@@ -102,7 +128,11 @@ fn problems(command: &str, input: &serde_json::Map<String, Value>, calls: &[Brok
     }
     let text = without_data_segment_arguments(command);
     let on_broker = !calls.is_empty() || BROKER_STATE.is_match(&text);
-    let shell = without_inline_code(&text);
+    let mut shell = without_inline_code(&text);
+    if shell.contains(SPLIT) {
+        // A word split inside the quotes of a shell's `-c` text is whole to that shell.
+        shell = format!("{shell}\n{}", joined_in_doubt(&shell, '\\'));
+    }
     let polls = (WAITING.is_match(&shell) || polls_in_loop(&shell)) && on_broker;
     if polls || (COUNT_LOOP.is_match(&shell) && !calls.is_empty()) {
         found.push("a sleep, poll or tail loop around the broker".to_string());
@@ -173,6 +203,9 @@ impl Check for BrokerWaitGate {
                 if let Some(Value::Object(read)) = tree_changes::turns_of(call).read(&root, &slot) {
                     read.into_iter().for_each(|(key, value)| state[key] = value);
                 }
+                if call.payload.is_second_reading() {
+                    forget_own(&mut state, jstext::trim(call.payload.written_command()));
+                }
                 state
             })
             .clone()
@@ -182,16 +215,14 @@ impl Check for BrokerWaitGate {
         if !found.is_empty() {
             return Ok(Answer::refuse(message(call, &found) + &exclude_footer(CHECK_ID, &call.transcript())));
         }
-        let waits = calls.iter().filter(|c| c.script == "wait").map(|c| job_id(&words_of(c)).to_string()).filter(|job| !job.is_empty());
-        let submits = calls.iter().filter(|c| c.script == "submit").map(|_| digest(command));
-        let (waits, submits): (Vec<String>, Vec<String>) = (waits.collect(), submits.collect());
-        if !waits.is_empty() || !submits.is_empty() {
+        let kept_of = kept_calls(command, &calls);
+        if kept_of.iter().any(|(_, added)| !added.is_empty()) {
             let mut kept = state();
-            for (key, added) in [("waited", waits), ("submits", submits)] {
-                let mut list = list_of(&kept, key);
-                list.extend(added);
-                kept[key] = list.into();
+            if call.payload.is_second_reading() {
+                let written = jstext::trim(call.payload.written_command());
+                add_kept(&mut kept, kept_calls(written, &broker_calls(written)));
             }
+            add_kept(&mut kept, kept_of);
             tree_changes::turns_of(call).write(&root, &kept, &slot);
         }
         Ok(Answer::pass())

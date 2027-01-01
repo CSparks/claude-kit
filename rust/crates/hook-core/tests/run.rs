@@ -43,6 +43,9 @@ const fn fake(name: &'static str, run: fn(&Call) -> Verdict) -> Fake {
     Fake { name, run, refused: || {} }
 }
 
+/// Rides on nearly every event.
+static MAP: Fake = fake("framework-map-notice", |_| Ok(Answer::pass()));
+
 fn runner(checks: &[&'static dyn Check]) -> Runner {
     Runner::new(checks.to_vec())
 }
@@ -234,7 +237,7 @@ fn a_panic_costs_only_the_check_that_panicked() {
     static KEPT: Fake = fake("dispatch-label", |_| Ok(Answer::refuse("the label is missing")));
     let home = Home::new();
     let agent = json!({ "hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Agent" });
-    let outcome = home.answer(&runner(&[&LOST, &KEPT]), home.call(agent)).unwrap();
+    let outcome = home.answer(&runner(&[&LOST, &KEPT, &MAP]), home.call(agent)).unwrap();
     assert_eq!((outcome.status, outcome.stderr.as_str()), (2, "the label is missing"));
     assert_eq!(home.failed(), [("dispatch-guard", FailureCause::Crash, "lost Agent".to_string())]);
 }
@@ -265,7 +268,7 @@ fn a_check_that_panicked_settles_its_call_as_one_past_its_limit_does() {
     static KEPT: Fake = fake("dispatch-label", |_| Ok(Answer::pass()));
     let home = Home::new();
     let agent = json!({ "hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Agent" });
-    let outcome = home.answer(&runner(&[&Settles, &KEPT]), home.call(agent)).unwrap();
+    let outcome = home.answer(&runner(&[&Settles, &KEPT, &MAP]), home.call(agent)).unwrap();
     assert_eq!((outcome.status, outcome.stderr.as_str()), (2, "Agent was not judged"));
 }
 
@@ -311,7 +314,7 @@ fn a_stuck_check_is_left_behind_and_the_others_still_answer() {
     static KEPT: Fake = fake("dispatch-label", |_| Ok(Answer::pass().context("row label added")));
     let home = Home::new();
     let agent = json!({ "hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Agent" });
-    let runner = runner(&[&STUCK, &KEPT]);
+    let runner = runner(&[&STUCK, &KEPT, &MAP]);
     let started = Instant::now();
     let outcome = home.answer(&runner, home.call(agent).env("CLAUDE_KIT_HOOK_LIMIT_MS", "200")).unwrap();
     assert_eq!(outcome.status, 0);
@@ -396,7 +399,7 @@ fn a_rider_runs_after_its_carrier() {
     static KEPT: Fake = fake("kept-message", |_| Ok(Answer::pass()));
     let home = Home::new();
     let read = json!({ "hook_event_name": "PostToolUse", "session_id": "s1", "tool_name": "Read" });
-    let all = runner(&[&CARRIER, &ASKED, &BESIDE, &LAST, &QUIET, &KEPT]);
+    let all = runner(&[&CARRIER, &ASKED, &BESIDE, &LAST, &MAP, &QUIET, &KEPT]);
     assert!(home.answer(&all, home.call(read)).unwrap().stdout.contains("a question was recorded"));
     assert_eq!(*ORDER.lock().unwrap(), ["carrier", "asked"]);
 }

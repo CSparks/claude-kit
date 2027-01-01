@@ -1,6 +1,9 @@
 //! A check judges a shell command as it was sent, whole, and once more where the command calls the kit's program: `kit t
 //! status` as `t status` ([`kit_base::kit_command`]). The call is refused when either reading is. What the first reading
 //! refuses stays refused whatever the second says, so a command misread in the second is refused too often at worst.
+//!
+//! A command with lines that go on is judged both ways once more with those lines joined
+//! ([`kit_shell::continued_lines::readings`]): no check has to know how a shell joins them. Only a refusal counts there.
 
 use kit_base::jspath::{self, Style};
 use kit_base::runtime_path::{is_sealed_runtime, runtime_root};
@@ -10,13 +13,25 @@ use serde_json::{Map, Value};
 use crate::answer::Answer;
 use crate::call::Call;
 use crate::check::{Check, Verdict};
+use crate::payload::Payload;
 
 const KIT: [&str; 6] = ["kit", "kit.exe", "kit-q", "kit-q.exe", "kit-build", "kit-build.exe"];
 /// The folder of programs in the kit's checkout and in a published copy.
 const PROGRAMS: &str = "bin";
 
-/// The check's verdict on both readings of the call.
+/// The check's verdict on every reading of the call.
 pub fn judged(check: &dyn Check, call: &Call) -> Verdict {
+    let sent = judged_by_name(check, call)?;
+    let Some(joined) = call.payload.joined().filter(|_| !sent.is_refusal()) else { return Ok(sent) };
+    Ok(match judged_by_name(check, &with_payload(call, joined)) {
+        Ok(joined) if joined.is_refusal() => joined,
+        Ok(_) => sent,
+        Err(fault) => sent.fault(check.check_id(), fault),
+    })
+}
+
+/// The check's verdict on the call as it stands and by the names of the kit's commands.
+fn judged_by_name(check: &dyn Check, call: &Call) -> Verdict {
     let sent = check.run(call);
     let Some(second) = second_call(call) else { return sent };
     if sent.as_ref().is_ok_and(Answer::is_refusal) {
@@ -30,10 +45,19 @@ pub fn judged(check: &dyn Check, call: &Call) -> Verdict {
     }
 }
 
+fn with_payload(call: &Call, payload: &Payload) -> Call {
+    Call { payload: payload.clone(), ..call.clone() }
+}
+
 /// The call by the names of the kit's commands, `None` where that is the call itself.
-pub fn second_call(call: &Call) -> Option<Call> {
-    let payload = call.payload.second()?.payload.clone();
-    Some(Call { payload, ..call.clone() })
+fn second_call(call: &Call) -> Option<Call> {
+    Some(with_payload(call, &call.payload.second()?.payload))
+}
+
+/// The call in each reading a check judges, as it was sent first.
+pub fn every_reading(call: &Call) -> Vec<Call> {
+    let joined = call.payload.joined().map(|joined| with_payload(call, joined));
+    std::iter::once(call.clone()).chain(joined).flat_map(|call| [second_call(&call), Some(call)].into_iter().rev().flatten()).collect()
 }
 
 /// What the second reading adds to an answer that lets the call pass.
@@ -135,6 +159,22 @@ mod tests {
             assert_eq!(told(command).refusal.as_deref(), Some(command));
         }
         assert_eq!(told("kit q x"), Answer::pass());
+    }
+
+    #[test]
+    fn a_call_is_refused_when_its_joined_lines_are_and_gains_nothing_by_them() {
+        assert_eq!(told("ls; b\\\nad").refusal.as_deref(), Some("ls; bad"));
+        assert_eq!(told("k\\\nit t x").refusal.as_deref(), Some("kit \nt x"));
+        assert_eq!(told("# x \\\nbad").refusal.as_deref(), Some("# x \\\nbad"));
+        assert_eq!(told("# x \\\nb\\\nad").refusal.as_deref(), Some("# x \\\nbad"));
+        assert_eq!(told("cla\\\nims --done a"), Answer::pass());
+    }
+
+    #[test]
+    fn a_refused_call_is_told_in_every_reading() {
+        let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "kit t \\\nx" } });
+        let commands: Vec<String> = every_reading(&TestCall::new(payload).build()).iter().map(|call| call.payload.command().to_string()).collect();
+        assert_eq!(commands, ["kit t \\\nx", "kit \nt \\\nx", "kit t x", "kit \nt x"]);
     }
 
     #[cfg(windows)]

@@ -1,7 +1,6 @@
 //! The git calls a shell command line makes, found by parsing the line, never by matching its text: every call in order,
 //! past wrappers and env assignments, global options, and inside the commands a call runs.
 
-use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
@@ -12,7 +11,7 @@ use crate::command_lead::{lead_index, WalkOptions};
 use crate::git_subcommand::{git_command, GitOption};
 use crate::folder_moves::{enters_directory, folders_per_segment, git_folders, is_move};
 use crate::js;
-use crate::deeper_commands::{inner_runs, joined_lines, Deeper};
+use crate::deeper_commands::{inner_runs, Deeper};
 use crate::lead_command_walk::{cleaned, command_tokens};
 use crate::shell_segments::{blind_segments, dequoted, segments, to_path};
 
@@ -101,8 +100,6 @@ fn resolve(dir: &str, path: &str, env: &Env) -> String {
 /// `again`: this text was read once already, in another folder it may run in.
 fn collect(text: &str, shell: &str, cwd: &str, again: bool, depth: usize, env: &Env, found: &mut GitCalls) {
     let read = segments(text, shell);
-    let whole = if read.ambiguous() { Cow::Owned(joined_lines(text, shell)) } else { Cow::Borrowed(text) };
-    let text = whole.as_ref();
     let parts = if read.ambiguous() { blind_segments(text) } else { read.parts };
     let folders = folders_per_segment(text, &parts, cwd, shell, env, &enters_directory);
     let mut moved = false;
@@ -158,7 +155,7 @@ pub fn first_git_call(command: &str, subs: &[&str], shell: &str, cwd: &str, env:
 pub fn commit_calls(command: &str, shell: &str, cwd: &str, env: &Env) -> Vec<GitCall> {
     let GitCalls { calls: mut found, deeper } = git_calls(command, shell, cwd, env);
     found.retain(|call| call.sub == COMMIT && !call.same_call);
-    let is_doubted = || found.is_empty() && segments(command, shell).ambiguous() && LEGACY_COMMIT.is_match(&joined_lines(command, shell));
+    let is_doubted = || found.is_empty() && segments(command, shell).ambiguous() && LEGACY_COMMIT.is_match(command);
     if deeper.names(&[(GIT, &[COMMIT])]) || is_doubted() {
         found.push(GitCall::unread(COMMIT, cwd));
     }
