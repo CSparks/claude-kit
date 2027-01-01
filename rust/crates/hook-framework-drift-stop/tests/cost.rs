@@ -35,6 +35,20 @@ fn world(name: &str) -> World {
     World { temp, framework }
 }
 
+/// The framework as a submodule of the project: its `.git` is a file, and its refs are under the project's.
+fn submodule_world(name: &str) -> World {
+    let World { temp, framework: upstream } = world(name);
+    let game = temp.path("repo").replace('\\', "/");
+    git(&game, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", &upstream, "rapid-game"]);
+    git(&game, &["add", "."]);
+    git(&game, &["commit", "-q", "-m", "pin"]);
+    temp.write("registry.json", &json!({ "projects": { "game": game }, "excluded": [] }).to_string());
+    let framework = format!("{game}/rapid-game");
+    assert!(std::path::Path::new(&format!("{framework}/.git")).is_file());
+    assert!(std::path::Path::new(&format!("{game}/.git/modules/rapid-game/refs")).is_dir());
+    World { temp, framework }
+}
+
 impl World {
     fn file(&self, at: usize) -> String {
         format!("{}/src/f{at}.rs", self.framework)
@@ -42,7 +56,9 @@ impl World {
 
     fn write_all(&self, text: &str) {
         for at in 0..FILES {
-            self.temp.write(&format!("rapid-game/src/f{at}.rs"), text);
+            let file = std::path::PathBuf::from(self.file(at));
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
         }
     }
 
@@ -102,6 +118,34 @@ fn a_ref_that_moves_between_two_stops_is_seen_at_the_second() {
     git(at, &["commit", "-q", "-am", "more"]);
     let (held, starts) = world.stop();
     assert!(held, "a new local commit waits: {starts} programs");
+}
+
+#[test]
+fn a_submodule_s_kept_answers_fall_with_its_head_its_branches_its_remote_refs_and_its_config() {
+    let world = submodule_world("drift-cost-submodule");
+    let at = &world.framework;
+    world.write_all("fn a() { 2 }\n");
+    world.transcript("fn a() { 2 }\n");
+    assert_eq!(world.stop(), (true, STARTS), "the first stop");
+    assert_eq!(world.stop().1, STARTS_AGAIN, "nothing moved");
+    let changes: [(&str, &[&str]); 4] = [
+        ("a branch", &["branch", "side"]),
+        ("HEAD", &["checkout", "-q", "--detach"]),
+        ("the config", &["config", "branch.side.description", "x"]),
+        ("a remote ref", &["update-ref", "refs/remotes/origin/other", "HEAD"]),
+    ];
+    for (what, change) in changes {
+        git(at, change);
+        assert_eq!(world.stop().1, STARTS, "{what} changed");
+        assert_eq!(world.stop().1, STARTS_AGAIN, "{what} stayed");
+    }
+
+    git(at, &["add", "."]);
+    git(at, &["commit", "-q", "-m", "work"]);
+    assert!(world.stop().0, "the new commit is not on the framework's main");
+    git(at, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    world.write_all("fn a() { 9 }\n");
+    assert!(!world.stop().0, "the commit reached the framework's main");
 }
 
 #[test]
