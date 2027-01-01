@@ -23,7 +23,7 @@ use crate::replaced;
 use crate::round::{is_on_turn, needs_tidying, round_of, tidy, Round};
 use crate::share;
 use crate::slot::Slot;
-use crate::window_gate::{parked_on, StartGate, QUIET_UNTIL};
+use crate::window_gate::{parked_on, StartGate, MOST_ON_MARKS_MS, QUIET_UNTIL};
 
 const POLL: Duration = Duration::from_millis(500);
 const MS_PER_SECOND: i64 = 1000;
@@ -48,6 +48,10 @@ pub trait Waiting {
     fn gives_up(&mut self, seen: &Seen, parked_ms: i64) -> bool;
     /// Another writer's edit holds the start for the first time.
     fn parked(&mut self, window: &Value);
+    /// How long edits let through may still hold it.
+    fn marks_left_ms(&self) -> i64 {
+        MOST_ON_MARKS_MS
+    }
 }
 
 /// Where a wait went, in milliseconds.
@@ -81,6 +85,8 @@ pub struct Outcome {
     pub ticket: String,
     pub asked_ms: i64,
     pub waited: Waited,
+    /// How long it stood aside for edits let through.
+    pub on_marks_ms: i64,
     /// The edits it waited for, each `{ writer, file }`.
     pub edits: Vec<Value>,
 }
@@ -204,8 +210,8 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
     let own = Value::Object(held.clone());
     let scope = crate::window_gate::scope_of(&own).unwrap_or_default();
     let first = edits_first::is_on(machine);
-    let mut gate = StartGate::new(&scope, text(&own, "writer"), asked_ms, request.park_cap_ms, request.quiet_ms).edits_first(first);
-    let mut out = Outcome { slot: None, round: None, was_left: false, ticket: name.clone(), asked_ms, waited: Waited::default(), edits: Vec::new() };
+    let mut gate = StartGate::new(&scope, text(&own, "writer"), asked_ms, request.park_cap_ms, request.quiet_ms).edits_first(first).most_on_marks(waiting.marks_left_ms());
+    let mut out = Outcome { slot: None, round: None, was_left: false, ticket: name.clone(), asked_ms, waited: Waited::default(), on_marks_ms: 0, edits: Vec::new() };
     let mut read_at = asked_ms;
     let mut last: Option<Cause> = None;
     let mut is_member = false;
@@ -272,6 +278,7 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
             ticket.stands_alone()?;
         }
         let window = patiently(|| gate.window(seen.now_ms, machine.place()))?;
+        out.on_marks_ms = gate.on_marks_ms();
         ticket.note_yield(gate.yields())?;
         if let Some(window) = &window {
             if out.edits.is_empty() {

@@ -26,9 +26,9 @@ const LANDING_POLL: Duration = Duration::from_millis(25);
 /// comes within it: 88 of 100 in MarbleQuest's write ledger, and 54 of 100 of those sent in a later message, where twice
 /// the length adds only 6 more.
 pub const QUIET_MS: i64 = 15_000;
-/// How long a queued build stands aside for edits let through. Every message sets marks of its own, so without an end
-/// one writer's steady edits would keep the build from ever starting.
-const MOST_ON_MARKS_MS: i64 = 30_000;
+/// How long a build stands aside for edits let through, however often it asks for cores. Every message sets marks of its
+/// own, so without an end one writer's steady edits would keep the build from ever starting.
+pub const MOST_ON_MARKS_MS: i64 = 30_000;
 /// The ticket field that tells the other runners when a build's quiet time ends.
 pub const QUIET_UNTIL: &str = "quietUntil";
 
@@ -55,16 +55,20 @@ pub fn parked_on(ticket: &Value, now_ms: i64, at: Place) -> io::Result<bool> {
 
 /// Waits with the hold written, and its round's record, for the edits the write guard let through before it, whoever makes
 /// them: `kit_broker::slots::admitted_edit` says why none is missed. An edit that waits has no mark and holds nothing here.
-pub fn wait_for_admitted(scope: &[String], at: Place, out: &mut Outcome) {
+/// The mark of a message whose next edit may wait for this hold is waited for while `left_ms` lasts.
+pub fn wait_for_admitted(scope: &[String], at: Place, out: &mut Outcome, left_ms: &mut i64) {
     let scope: Vec<&str> = scope.iter().map(String::as_str).collect();
-    let begun = now_ms();
+    let (begun, waited_before, may_wait_ms) = (now_ms(), out.waited.admitted, *left_ms);
     loop {
         let now = now_ms();
-        let marks = marks_in(&scope, now, at).unwrap_or_else(|error| {
+        let waited = now - begun;
+        let mut marks = marks_in(&scope, now, at).unwrap_or_else(|error| {
             eprintln!("[build-budget] the edits on their way cannot be read, so the build starts without waiting for them: {error}");
             Vec::new()
         });
-        if marks.is_empty() || now - begun >= MARK_S * MS_PER_SECOND {
+        marks.retain(|mark| !is_message_mark(mark) || waited < may_wait_ms);
+        if marks.is_empty() || waited >= MARK_S * MS_PER_SECOND {
+            *left_ms = (may_wait_ms - waited).max(0);
             return;
         }
         for mark in &marks {
@@ -73,7 +77,7 @@ pub fn wait_for_admitted(scope: &[String], at: Place, out: &mut Outcome) {
             }
         }
         thread::sleep(LANDING_POLL);
-        out.waited.admitted = now_ms() - begun;
+        out.waited.admitted = waited_before + now_ms() - begun;
     }
 }
 
@@ -83,17 +87,17 @@ pub fn edits_on_their_way(scope: &[String], at: Place) -> bool {
     marks_in(&scope, now_ms(), at).is_ok_and(|marks| marks.iter().any(is_message_mark))
 }
 
-/// Waits, holding nothing, until those edits have landed; false when some still stand after `MARK_S`. The next edit of a
-/// message is then not held by the build that waits for it (KIT-T2592).
-pub fn await_edits(scope: &[String], at: Place) -> bool {
+/// Waits, holding nothing, until those edits have landed or `left_ms` is used up, and takes what it waited from that; how
+/// long it waited. The next edit of a message is then not held by the build that waits for it (KIT-T2592).
+pub fn await_edits(scope: &[String], at: Place, left_ms: &mut i64) -> i64 {
     let begun = now_ms();
-    while edits_on_their_way(scope, at) {
-        if now_ms() - begun >= MARK_S * MS_PER_SECOND {
-            return false;
-        }
+    let mut waited = 0;
+    while waited < *left_ms && edits_on_their_way(scope, at) {
         thread::sleep(LANDING_POLL);
+        waited = now_ms() - begun;
     }
-    true
+    *left_ms = (*left_ms - waited).max(0);
+    waited
 }
 
 /// The gate of one build, which counts its wait from when it was first parked. Once the last edit that was under way when
@@ -114,8 +118,11 @@ pub struct StartGate<'a> {
     /// It has had the quiet time of such an edit, or waited its most for them; a later mark is waited out with the hold
     /// written.
     admitted_done: bool,
-    /// When it first found such an edit.
-    marked_since: Option<i64>,
+    /// When it last found such an edit under way.
+    marked_at: Option<i64>,
+    /// How long it has stood aside for them, and the most it may.
+    on_marks_ms: i64,
+    most_on_marks_ms: i64,
     quiet_until: Option<i64>,
     first: EditsFirst,
     yields: bool,
@@ -125,7 +132,18 @@ impl<'a> StartGate<'a> {
     pub fn new(scope: &'a [&'a str], writer: &'a str, asked_ms: i64, cap_ms: i64, quiet_ms: i64) -> StartGate<'a> {
         let (first, yields) = (EditsFirst::default(), false);
         let (awaited, admitted_landed, admitted_done) = (Vec::new(), false, false);
-        StartGate { scope, writer, asked_ms, cap_ms, quiet_ms, since: None, awaited, landed_ms: None, admitted_landed, admitted_done, marked_since: None, quiet_until: None, first, yields }
+        let (marked_at, on_marks_ms, most_on_marks_ms) = (None, 0, MOST_ON_MARKS_MS);
+        StartGate { scope, writer, asked_ms, cap_ms, quiet_ms, since: None, awaited, landed_ms: None, admitted_landed, admitted_done, marked_at, on_marks_ms, most_on_marks_ms, quiet_until: None, first, yields }
+    }
+
+    /// The most it stands aside for edits let through, where some of that time is used up already.
+    pub fn most_on_marks(mut self, ms: i64) -> StartGate<'a> {
+        self.most_on_marks_ms = ms;
+        self
+    }
+
+    pub fn on_marks_ms(&self) -> i64 {
+        self.on_marks_ms
     }
 
     /// Lets waiting edits and the fix of a broken crate go first (`edits_first`).
@@ -146,11 +164,13 @@ impl<'a> StartGate<'a> {
         let waiting = blocking.len();
         if !self.admitted_done {
             let marks = marks_in(self.scope, now_ms, at)?;
-            if !marks.is_empty() && now_ms - *self.marked_since.get_or_insert(now_ms) >= MOST_ON_MARKS_MS {
+            self.on_marks_ms += self.marked_at.take().map_or(0, |found| now_ms - found);
+            if !marks.is_empty() && self.on_marks_ms >= self.most_on_marks_ms {
                 self.admitted_done = true;
                 // None of them landed: no quiet time follows.
                 self.awaited.retain(|(_, _, admitted)| !admitted);
-            } else {
+            } else if !marks.is_empty() {
+                self.marked_at = Some(now_ms);
                 blocking.extend(marks);
             }
         }

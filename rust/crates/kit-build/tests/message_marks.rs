@@ -12,8 +12,24 @@ use kit_broker::slots::admitted_edit::{mark, mark_tree, message_mark, unmark, un
 use kit_broker::slots::tree_hold::Tree;
 use kit_broker::slots::write_window::Place;
 use kit_build::machine::now_ms;
-use kit_build::window_gate::QUIET_MS;
+use kit_build::window_gate::{MOST_ON_MARKS_MS, QUIET_MS};
 use support::Fixture;
+
+/// KIT-T2716: a mark that stays is waited for once, not again at the grant and with the cores held.
+#[test]
+fn a_message_that_never_ends_holds_a_build_for_one_allowance_over_all_its_turns() {
+    /// What the queue, the compile and a busy machine may add.
+    const LATE_MS: i64 = 20_000;
+    let at = Fixture::new("message-stays", 4);
+    let game = kit_base::jspath::realpath(&at.game()).expect("a real path");
+    let place = Place { cwd: &game, env: &at.env };
+    mark_tree(&Tree { root: game.clone(), recursive: true }, "s|one", &message_mark("m1"), now_ms(), place).unwrap();
+    let asked = now_ms();
+    let ran = at.rust(&game, &["build"]).env("CLAUDE_KIT_BUILD_WRITER", "s|a").env("CLAUDE_KIT_BUILD_MAX_WAIT_S", "5").output().unwrap();
+    let took = now_ms() - asked;
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    assert!((MOST_ON_MARKS_MS..MOST_ON_MARKS_MS + LATE_MS).contains(&took), "{took} ms: {}", String::from_utf8_lossy(&ran.stderr));
+}
 
 #[test]
 fn a_build_granted_over_a_mark_holds_nothing_until_the_edit_is_in() {

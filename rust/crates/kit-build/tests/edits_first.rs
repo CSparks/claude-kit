@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use kit_broker::slots::iso_time::iso_string;
-use kit_broker::slots::admitted_edit::{mark_tree, message_mark};
+use kit_broker::slots::admitted_edit::{mark_tree, message_mark, unmark_call};
 use kit_broker::slots::slot_write::ticket_name;
 use kit_broker::slots::tree_hold::Tree;
 use kit_broker::slots::write_window::{kind, open_window, settle_windows, Place};
@@ -106,6 +106,25 @@ fn edits_that_keep_coming_hold_a_build_for_a_short_time_only() {
     assert!(game.starts(&mut gate, now + 31 * SECOND));
     marked("m3", now + 32 * SECOND);
     assert!(game.starts(&mut gate, now + 33 * SECOND), "the time is not given twice");
+}
+
+/// Only time with an edit under way counts, so one that comes long after another landed is waited for too.
+#[test]
+fn the_time_between_two_edits_is_not_taken_from_the_allowance() {
+    let game = Game::new("marks-gap");
+    let scope = [game.crate_dir.as_str()];
+    let mut gate = game.gate(&scope, false);
+    let now = now_ms();
+    let call = message_mark("m");
+    let marked = |at: i64| mark_tree(&Tree { root: game.crate_dir.clone(), recursive: true }, "s|b", &call, at, game.place()).unwrap();
+    marked(now);
+    assert!(!game.starts(&mut gate, now));
+    unmark_call(&call, game.place());
+    assert!(game.starts(&mut gate, now + 2 * SECOND));
+    marked(now + 40 * SECOND);
+    assert!(!game.starts(&mut gate, now + 40 * SECOND));
+    assert!(!game.starts(&mut gate, now + 67 * SECOND));
+    assert!(game.starts(&mut gate, now + 69 * SECOND), "28 s and the 2 s before");
 }
 
 #[test]

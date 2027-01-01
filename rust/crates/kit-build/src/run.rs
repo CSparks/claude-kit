@@ -31,7 +31,7 @@ use crate::round::Round;
 use crate::share::Share;
 use crate::storage::Storage;
 use crate::waiting::{clear_waiting, gave_up, mark_waiting, not_built, note_give_up};
-use crate::window_gate::{await_edits, edits_on_their_way, wait_for_admitted, QUIET_MS, START_WAIT_MS};
+use crate::window_gate::{await_edits, edits_on_their_way, wait_for_admitted, MOST_ON_MARKS_MS, QUIET_MS, START_WAIT_MS};
 
 const DEFAULT_MAX_WAIT_S: i64 = 280;
 /// The most a build waits for another writer to mend a broken source, however long it may queue for cores.
@@ -67,6 +67,19 @@ struct Told<'a> {
     max_wait_s: i64,
     since_ms: i64,
     told: bool,
+    /// How long edits let through may still hold the build, over all its turns in the queue.
+    marks_left_ms: i64,
+}
+
+impl Told<'_> {
+    /// Takes time that went to edits out of the limit.
+    fn credit(&mut self, on_edits_ms: i64) {
+        self.since_ms += on_edits_ms;
+    }
+
+    fn is_over(&self, now_ms: i64, parked_ms: i64) -> bool {
+        now_ms - parked_ms > self.since_ms + self.max_wait_s * 1000
+    }
 }
 
 impl Waiting for Told<'_> {
@@ -83,7 +96,11 @@ impl Waiting for Told<'_> {
                 seen.readout()
             );
         }
-        now_ms() - parked_ms > self.since_ms + self.max_wait_s * 1000
+        self.is_over(now_ms(), parked_ms)
+    }
+
+    fn marks_left_ms(&self) -> i64 {
+        self.marks_left_ms
     }
 
     fn parked(&mut self, window: &Value) {
@@ -233,11 +250,11 @@ pub fn run_gated(build: &Build) -> i32 {
     let ticket = ticket_name(now_ms());
     let log = BuildLog::begin(build, &ticket, &meta, share.as_ref());
     let starts = env.starts();
-    let mut told = Told { env, wanted, max_wait_s, since_ms: now_ms(), told: false };
+    let mut told = Told { env, wanted, max_wait_s, since_ms: now_ms(), told: false, marks_left_ms: MOST_ON_MARKS_MS };
     let writer = meta.get("writer").and_then(Value::as_str).unwrap_or("").to_string();
     let flags = known_break::flags_of(args, machine.place());
     let mut on_broken_ms = 0;
-    let (mut compiles_past_edits, mut on_edits_ms) = (false, 0);
+    let mut on_edits_ms = 0;
     let (mut outcome, slot, waiting_starts) = loop {
         let request = Request { ticket: ticket.clone(), label: &label, jobs: wanted, meta: meta.clone(), park_cap_ms: START_WAIT_MS, quiet_ms: quiet_ms(&machine) };
         let mut outcome = match acquire(&machine, request, &mut told) {
@@ -250,6 +267,8 @@ pub fn run_gated(build: &Build) -> i32 {
             }
         };
         clear_waiting(env);
+        told.credit(outcome.waited.edit);
+        told.marks_left_ms = (told.marks_left_ms - outcome.on_marks_ms).max(0);
         let waiting_starts = env.starts() - starts;
         let Some(mut slot) = outcome.slot.take() else {
             if let Ok(seen) = machine.look() {
@@ -263,15 +282,15 @@ pub fn run_gated(build: &Build) -> i32 {
         // A round's member compiled with it; any other may only be able to repeat a failure.
         let known = (outcome.round.is_none() && judged.speaks_for_others()).then(|| known_break::standing(&scope.scope, &flags, &writer, now_ms(), machine.place())).flatten();
         let Some(known) = known else {
-            if outcome.round.is_some() || compiles_past_edits || !edits_on_their_way(&scope.scope, machine.place()) {
+            if outcome.round.is_some() || told.marks_left_ms == 0 || !edits_on_their_way(&scope.scope, machine.place()) {
                 break (outcome, slot, waiting_starts);
             }
             // A build holding its cores would hold the message's next edit, and each would wait for the other.
             slot.release();
             eprintln!("[build-budget] edits to its sources are landing: it gives its cores back and asks again once they are in");
-            let began = now_ms();
-            compiles_past_edits = !await_edits(&scope.scope, machine.place());
-            on_edits_ms += now_ms() - began;
+            let waited = await_edits(&scope.scope, machine.place(), &mut told.marks_left_ms);
+            told.credit(waited);
+            on_edits_ms += waited;
             continue;
         };
         let mut more = BuildLog::of_grant(&outcome, waiting_starts, slot.granted, slot.taken_ms);
@@ -313,7 +332,7 @@ pub fn run_gated(build: &Build) -> i32 {
         let mut opened = open();
         // The round's builds that follow find its sources closed since.
         let closed = opened.as_ref().map_or(&scope.scope, |(round, _)| &round.scope);
-        wait_for_admitted(closed, machine.place(), &mut outcome);
+        wait_for_admitted(closed, machine.place(), &mut outcome, &mut told.marks_left_ms);
         let folder = if target_dir.is_empty() { jspath::join(Style::native(), &[cwd, "target"]) } else { target_dir.clone() };
         // A tree that cannot be aligned builds as cargo sees it. A member's was aligned for its round.
         let _ = align_sources(cwd, &folder, env);
@@ -321,7 +340,7 @@ pub fn run_gated(build: &Build) -> i32 {
         if opened.is_none() {
             opened = open();
             if let Some((round, _)) = &opened {
-                wait_for_admitted(&round.scope, machine.place(), &mut outcome);
+                wait_for_admitted(&round.scope, machine.place(), &mut outcome, &mut told.marks_left_ms);
             }
         }
         let (round, call) = opened.unzip();
@@ -353,6 +372,16 @@ pub fn run_gated(build: &Build) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A build that gave its cores back for an edit asks anew, and its limit must not have run meanwhile.
+    #[test]
+    fn time_on_edits_of_every_turn_is_out_of_the_limit() {
+        let env = Env::from_process();
+        let mut told = Told { env: &env, wanted: 1, max_wait_s: 10, since_ms: 0, told: false, marks_left_ms: 0 };
+        assert!(told.is_over(10_001, 0) && !told.is_over(10_001, 2));
+        told.credit(30_000);
+        assert!(!told.is_over(40_000, 0) && told.is_over(40_001, 0));
+    }
 
     #[cfg(windows)]
     #[test]
