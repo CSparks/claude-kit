@@ -83,8 +83,6 @@ pub struct Outcome {
     pub waited: Waited,
     /// The edits it waited for, each `{ writer, file }`.
     pub edits: Vec<Value>,
-    /// The command of its writer's later build that took its place; this one ends.
-    pub replaced_by: Option<String>,
 }
 
 impl Outcome {
@@ -207,7 +205,7 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
     let scope = crate::window_gate::scope_of(&own).unwrap_or_default();
     let first = edits_first::is_on(machine);
     let mut gate = StartGate::new(&scope, text(&own, "writer"), asked_ms, request.park_cap_ms, request.quiet_ms).edits_first(first);
-    let mut out = Outcome { slot: None, round: None, was_left: false, ticket: name.clone(), asked_ms, waited: Waited::default(), edits: Vec::new(), replaced_by: None };
+    let mut out = Outcome { slot: None, round: None, was_left: false, ticket: name.clone(), asked_ms, waited: Waited::default(), edits: Vec::new() };
     let mut read_at = asked_ms;
     let mut last: Option<Cause> = None;
     let mut is_member = false;
@@ -215,7 +213,7 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
     // turn it waits like any build.
     let mut turn: Option<GrantTurn> = None;
     loop {
-        // A runner that read the ticket while it was replaced may have deleted it.
+        // A runner that read the ticket while it was written anew may have deleted it.
         if !Path::new(&ticket.path).exists() {
             ticket.write()?;
         }
@@ -272,10 +270,6 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
         if std::mem::take(&mut is_member) {
             out.was_left = true;
             ticket.stands_alone()?;
-        }
-        if let Some(later) = replaced::replaced_by(&seen.tickets, &ticket.named()) {
-            out.replaced_by = Some(later.to_string());
-            return Ok(out);
         }
         let window = patiently(|| gate.window(seen.now_ms, machine.place()))?;
         ticket.note_yield(gate.yields())?;

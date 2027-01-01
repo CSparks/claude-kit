@@ -252,11 +252,6 @@ pub fn run_gated(build: &Build) -> i32 {
         clear_waiting(env);
         let waiting_starts = env.starts() - starts;
         let Some(mut slot) = outcome.slot.take() else {
-            if let Some(later) = &outcome.replaced_by {
-                eprintln!("[build-budget] replaced by your later build, which compiles all this one asked: {later}\n  Read that build's result; send neither again.");
-                log.gave_up(&outcome, waiting_starts, EXIT_QUEUED);
-                return EXIT_QUEUED;
-            }
             if let Ok(seen) = machine.look() {
                 eprintln!("{}{}", seen.holder_line(), seen.readout());
             }

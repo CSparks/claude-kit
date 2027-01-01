@@ -309,24 +309,23 @@ fn a_build_in_its_quiet_time_joins_the_round_of_one_that_waits_for_nothing() {
     assert!(ends.len() == 2 && ends.iter().all(|line| line["round"]["members"] == 2), "{ends:?}");
 }
 
-/// KIT-T2585: the same command sent again by the same writer takes the waiting one's place.
+/// KIT-T2714: the same command sent again by the same writer compiles once with the waiting one. Each ends with the result,
+/// so what stands behind the earlier one in a longer command still runs.
 #[test]
-fn a_writers_later_check_replaces_its_earlier_waiting_one() {
+fn a_writers_later_check_compiles_once_with_its_earlier_waiting_one() {
     let game = Game::new("quiet-replaced", "{}");
     open_window(&game.lib, EDITOR, 60, kind::REFUSED, now_ms(), game.place()).unwrap();
-    let asks = || {
+    let asks = |queued: usize| {
         let child = game.at.rust(&game.dir, &["check"]).env("CLAUDE_KIT_BUILD_WRITER", "s|a").stderr(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-        until("the build queues", || !game.at.tickets().is_empty());
+        until("the build queues", || game.at.tickets().len() == queued);
         child
     };
-    let earlier = asks();
-    let later = asks();
-    let ended = earlier.wait_with_output().unwrap();
-    assert!(said(&ended).contains("replaced by your later build"), "{}", said(&ended));
-    assert_eq!(ended.status.code(), Some(75));
+    let builds = [asks(1), asks(2)];
     game.edits("\npub fn two() -> u32 {\n    2\n}\n");
-    let ran = later.wait_with_output().unwrap();
-    assert!(ran.status.success(), "{}", said(&ran));
+    let ran = builds.map(|build| build.wait_with_output().unwrap());
+    assert!(ran.iter().all(|output| output.status.success()), "{}{}", said(&ran[0]), said(&ran[1]));
+    let ends = ends(&game.at);
+    assert!(ends.len() == 2 && ends.iter().all(|line| line["round"]["members"] == 2), "{ends:?}");
 }
 
 #[test]

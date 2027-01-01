@@ -1,5 +1,6 @@
-//! A writer's later build that compiles all an earlier waiting one asked takes that one's place in line, and the earlier
-//! one ends. Only a build that compiles and runs nothing can be replaced: its caller reads the same compile's result.
+//! A writer's later build that compiles all an earlier waiting one asked comes right behind it in line, so that one round
+//! compiles for both. The earlier one keeps its place and ends with its own result: it may be one part of a longer command.
+//! Only a build that runs nothing lets another in behind it.
 
 use kit_broker::slots::queue_order::text;
 use serde_json::Value;
@@ -24,14 +25,9 @@ fn covers(later: &Value, earlier: &Value) -> bool {
         && targets(earlier).all(|one| targets(later).any(|other| other == one))
 }
 
-/// The name of the first ticket in line that `own`, not queued yet, replaces.
+/// The name of the first ticket in line that `own`, not queued yet, comes behind.
 pub fn place_of<'a>(tickets: &'a [Value], own: &Value) -> Option<&'a str> {
     tickets.iter().find(|one| covers(own, one)).map(|one| text(one, "name"))
-}
-
-/// The command of the later build that replaces the queued `own`.
-pub fn replaced_by<'a>(tickets: &'a [Value], own: &Value) -> Option<&'a str> {
-    tickets.iter().find(|one| covers(one, own)).map(|one| text(one, "label"))
 }
 
 #[cfg(test)]
@@ -54,7 +50,6 @@ mod tests {
             (ticket("2", "s|b", "02", true, &["--lib", "--test=aim"]), false),
         ] {
             assert_eq!(place_of(&line, &later), replaces.then_some("1"), "{later}");
-            assert_eq!(replaced_by(&[later.clone()], &earlier), replaces.then_some("2"), "{later}");
         }
         let ran = ticket("1", "s|a", "01", false, &["--lib"]);
         assert_eq!(place_of(&[ran], &ticket("2", "s|a", "02", true, &["--lib"])), None, "a test run is asked for its results");
