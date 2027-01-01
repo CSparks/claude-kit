@@ -17,7 +17,7 @@ error: could not compile `other` (lib) due to 1 previous error
 "#;
 
 fn read(log: &str) -> Option<(Option<String>, Vec<(String, bool)>)> {
-    Stale::of(log).map(|stale| (stale.folder, stale.crates.into_iter().map(|one| (one.name, one.library.is_some())).collect()))
+    Stale::of(log).map(|stale| (stale.folder, stale.crates.into_iter().map(|one| (one.name, !one.libraries.is_empty())).collect()))
 }
 
 /// Only the crate that asks for the symbol is named: no library of a warning or of another fault, and no crate that failed to
@@ -96,9 +96,106 @@ fn a_library_without_units_stays() {
     let (deps, _) = (folder.made("debug/deps"), folder.made("debug/incremental/game-1a"));
     let library = "libzip-0123456789abcdef.rlib".to_string();
     std::fs::write(deps.join(&library), "x").unwrap();
-    let (gone, was_library, left) = clear_one(&folder.0.join("debug"), &Asking { name: "zip".into(), library: Some(library.clone()) });
-    assert!(gone == 0 && !was_library && left[0].contains("no units kept"), "{left:?}");
+    let (gone, libraries, left) = clear_one(&folder.0.join("debug"), &Asking { name: "zip".into(), libraries: vec![library.clone()] });
+    assert!(gone == 0 && libraries == 0 && left[0].contains("no units kept"), "{left:?}");
     assert!(deps.join(library).exists());
+}
+
+/// The profile folder may be a link; what a link below it leads to is not touched.
+#[cfg(windows)]
+#[test]
+fn a_link_below_the_profile_folder_is_not_followed() {
+    for linked in ["incremental", "deps", "incremental/game-1a"] {
+        let folder = Folder::new(&format!("below-{}", linked.replace('/', "-")));
+        let (profile, far) = (folder.made("debug"), folder.made("far"));
+        // The far side has the shape a followed link would be cleared by.
+        for kept in ["game-1a/x", "libgame-0123456789abcdef.rlib", "x"] {
+            let file = far.join(kept);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "x").unwrap();
+        }
+        if linked != "incremental" {
+            folder.made("debug/incremental");
+        }
+        if linked == "deps" {
+            folder.made("debug/incremental/game-1a");
+        }
+        let at = profile.join(linked.replace('/', "\\"));
+        assert!(std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).args([&at, &far]).output().unwrap().status.success());
+        let (gone, libraries, left) = clear_one(&profile, &Asking { name: "game".into(), libraries: vec!["libgame-0123456789abcdef.rlib".into()] });
+        assert!(gone == 0 && libraries == 0 && left[0].contains("link"), "{linked}: {left:?}");
+        assert!(far.join("game-1a/x").exists() && far.join("libgame-0123456789abcdef.rlib").exists() && far.join("x").exists(), "{linked}");
+    }
+}
+
+/// A target folder with a unit and a library of the crate `game`, and what a linker says of it.
+struct Game {
+    folder: Folder,
+    env: kit_base::Env,
+}
+
+impl Game {
+    fn new(name: &str) -> Game {
+        let folder = Folder::new(name);
+        let env = kit_base::Env::from_pairs([("CLAUDE_KIT_BUILD_SLOT_DIR", folder.made("slots").to_str().unwrap())]);
+        let game = Game { folder, env };
+        game.builds();
+        game
+    }
+
+    fn library(&self) -> PathBuf {
+        self.folder.made("target/debug/deps").join("libgame-0123456789abcdef.rlib")
+    }
+
+    fn builds(&self) {
+        std::fs::write(self.library(), "x").unwrap();
+        std::fs::write(self.folder.made("target/debug/incremental/game-1a").join("unit"), "x").unwrap();
+    }
+
+    /// One failed link for each of `asking`.
+    fn clears(&self, asking: &[&str]) -> Result<String, String> {
+        let target = self.folder.0.join("target");
+        let out = target.join("debug\\deps\\game-9.exe".replace('\\', std::path::MAIN_SEPARATOR_STR));
+        let link = |by: &&str| format!("error: linking with `lld` failed\n  = note: \"lld\" \"/OUT:{}\"\nlld: error: undefined symbol: anon.0a.7.llvm.9\n>>>   {by}\n", out.display());
+        let log: String = asking.iter().map(link).collect();
+        let held = Held { objects: target.to_str().unwrap(), scope: &[], began_ms: 1, at: Place { cwd: "", env: &self.env } };
+        Stale::of(&log).expect("a stale link").clear(&held)
+    }
+}
+
+const BY_ITS_PROGRAM: &str = "game-aaaaaaaaaaaaaaaa.x.rcgu.o:(f)";
+const BY_ITS_LIBRARY: &str = "libgame-0123456789abcdef.rlib(game-0123456789abcdef.y.rcgu.o):(f)";
+
+/// Its unit tests and a test that links its library can fail in one call.
+#[test]
+fn a_crate_named_by_its_program_and_by_its_library_is_cleared_of_both_at_once() {
+    let game = Game::new("both-ways");
+    let said = game.clears(&[BY_ITS_PROGRAM, BY_ITS_LIBRARY]).expect("a clearing");
+    assert!(said.contains("1 incremental unit(s) and 1 library of game in") && !game.library().exists(), "{said}");
+    game.builds();
+    assert!(game.clears(&[BY_ITS_LIBRARY, BY_ITS_PROGRAM]).unwrap_err().contains("was cleared for this before"));
+}
+
+#[test]
+fn a_library_named_after_the_crate_was_cleared_without_it_still_goes() {
+    let game = Game::new("library-later");
+    game.clears(&[BY_ITS_PROGRAM]).expect("a clearing");
+    assert!(game.library().exists());
+    game.builds();
+    assert!(game.clears(&[BY_ITS_LIBRARY]).is_ok() && !game.library().exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_clearing_that_left_something_behind_is_done_again() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let game = Game::new("left-behind");
+    let unit = game.folder.0.join("target/debug/incremental/game-1a/unit");
+    let in_use = File::options().read(true).share_mode(0).open(&unit).unwrap();
+    let said = game.clears(&[BY_ITS_LIBRARY]).expect("the library goes");
+    assert!(said.contains(" Left: ") && unit.exists(), "{said}");
+    drop(in_use);
+    assert!(game.clears(&[BY_ITS_LIBRARY]).is_ok() && !unit.exists());
 }
 
 #[test]

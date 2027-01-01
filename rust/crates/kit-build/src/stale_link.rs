@@ -61,8 +61,8 @@ pub fn said_by_linker(line: &str) -> Option<String> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Asking {
     name: String,
-    /// The library file that holds the objects, `None` for those of the program that was linked.
-    library: Option<String>,
+    /// The library files that hold the objects; none for those of the program that was linked.
+    libraries: Vec<String>,
 }
 
 /// What a failed link leaves in doubt.
@@ -85,9 +85,9 @@ pub struct Held<'a> {
 
 fn asking(line: &str) -> Option<Asking> {
     if let Some(found) = LIBRARY.captures(line) {
-        return Some(Asking { name: found[2].to_string(), library: Some(found[1].to_string()) });
+        return Some(Asking { name: found[2].to_string(), libraries: vec![found[1].to_string()] });
     }
-    OBJECT.captures(line).map(|found| Asking { name: found[1].to_string(), library: None })
+    OBJECT.captures(line).map(|found| Asking { name: found[1].to_string(), libraries: Vec::new() })
 }
 
 impl Stale {
@@ -120,9 +120,18 @@ impl Stale {
             if found.crates.is_empty() {
                 found.folder = folder.clone();
             }
-            if found.folder == folder && !found.crates.contains(&one) {
-                found.crates.push(one);
+            if found.folder != folder {
+                continue;
             }
+            // A crate asks by its library and by its own test program: one clearing is for all of them.
+            match found.crates.iter_mut().find(|known| known.name == one.name) {
+                Some(known) => known.libraries.extend(one.libraries),
+                None => found.crates.push(one),
+            }
+        }
+        for one in &mut found.crates {
+            one.libraries.sort();
+            one.libraries.dedup();
         }
         shown.then_some(found)
     }
@@ -137,19 +146,22 @@ impl Stale {
         let _locks = locks_of(&profile)?;
         let (mut units, mut libraries, mut names, mut left) = (0, 0, Vec::new(), Vec::new());
         for one in &self.crates {
-            let memory = memory_of(held.at, &profile, &one.name);
+            let memory = memory_of(held.at, &profile, one);
             if was_cleared(&memory, held.scope) {
                 left.push(format!("{} was cleared for this before and no source has been written since, so its kept units are not the cause", one.name));
                 continue;
             }
-            let (gone, was_library, why) = clear_one(&profile, one);
+            let (gone, gone_libraries, why) = clear_one(&profile, one);
             units += gone;
-            libraries += usize::from(was_library);
-            left.extend(why);
-            if gone > 0 || was_library {
+            libraries += gone_libraries;
+            if gone > 0 || gone_libraries > 0 {
                 names.push(one.name.clone());
-                remember(held.at, &memory, held.began_ms);
+                // What stayed may be the cause, so only a whole clearing is not repeated.
+                if why.is_empty() {
+                    remember(held.at, &memory, held.began_ms);
+                }
             }
+            left.extend(why);
         }
         if names.is_empty() {
             return Err(left.join("; "));
@@ -196,11 +208,11 @@ fn locks_of(profile: &Path) -> Result<Vec<File>, String> {
     entries(profile).into_iter().filter(is_lock).map(lock).collect()
 }
 
-/// Clears one crate: how many units went, whether its library did, and what stayed. A library with no units there was not
-/// made from any, so it stays; one that cannot be deleted keeps its units, since cargo would link it again all the same.
-fn clear_one(profile: &Path, one: &Asking) -> (usize, bool, Vec<String>) {
+/// Clears one crate: how many units and libraries went, and what stayed. A library with no units there was not made from any,
+/// so it stays; one that cannot be deleted keeps its units, since cargo would link it again all the same.
+fn clear_one(profile: &Path, one: &Asking) -> (usize, usize, Vec<String>) {
     let (incremental, built) = (profile.join("incremental"), profile.join("deps"));
-    let stays = |why: String| (0, false, vec![why]);
+    let stays = |why: String| (0, 0, vec![why]);
     if let Some(linked) = [&incremental, &built].into_iter().find(|dir| dir.exists() && !is_plain_folder(dir)) {
         return stays(format!("{} is a link", linked.display()));
     }
@@ -209,9 +221,12 @@ fn clear_one(profile: &Path, one: &Asking) -> (usize, bool, Vec<String>) {
     if units.is_empty() {
         return stays(format!("{} has no units kept there", one.name));
     }
-    let library = one.library.as_ref().map(|name| built.join(name)).filter(|file| file.exists());
-    if let Some(Err(why)) = library.as_ref().map(std::fs::remove_file) {
-        return stays(format!("the library of {} cannot be deleted: {why}", one.name));
+    let mut gone_libraries = 0;
+    for file in one.libraries.iter().map(|name| built.join(name)).filter(|file| file.exists()) {
+        if let Err(why) = std::fs::remove_file(&file) {
+            return (0, gone_libraries, vec![format!("{} cannot be deleted: {why}", file.display())]);
+        }
+        gone_libraries += 1;
     }
     let (mut gone, mut left) = (0, Vec::new());
     for unit in &units {
@@ -220,12 +235,12 @@ fn clear_one(profile: &Path, one: &Asking) -> (usize, bool, Vec<String>) {
             Err(why) => left.push(why.to_string()),
         }
     }
-    (gone, library.is_some(), left)
+    (gone, gone_libraries, left)
 }
 
-/// Where it is kept that a crate was cleared from a profile folder.
-fn memory_of(at: Place, profile: &Path, name: &str) -> PathBuf {
-    let key = hash_of(format!("{}|{name}", profile.display()).as_bytes());
+/// Where it is kept that these libraries of a crate were cleared from a profile folder.
+fn memory_of(at: Place, profile: &Path, one: &Asking) -> PathBuf {
+    let key = hash_of(format!("{}|{}|{}", profile.display(), one.name, one.libraries.join("|")).as_bytes());
     PathBuf::from(jspath::join(Style::native(), &[&slot_dir(at.env), MEMORY_DIR, &format!("{key}.json")]))
 }
 
