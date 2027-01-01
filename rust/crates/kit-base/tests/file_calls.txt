@@ -200,6 +200,7 @@ hook-sync-data/src/power_cut.rs 3
 hook-sync-data/src/replay.rs 1
 hook-sync-data/src/signature.rs 2
 hook-sync-data/src/unfinished.rs 1
+hook-sync-data/src/worker.rs 3
 hook-workspace-crate-guard/src/lib.rs 1
 kit-broker/src/build_output.rs 1
 kit-broker/src/cargo_lock.rs 2
