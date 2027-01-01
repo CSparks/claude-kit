@@ -268,13 +268,9 @@ impl Worker<'_> {
             return exit;
         }
         let log = fs::read(self.text("out")).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
-        let (cwd, root, env) = (self.text("cwd").to_string(), self.text("root").to_string(), self.env.clone());
-        let Some(found) = stale_link::recover(&log, &cwd, &root, &env, |pause| self.pause(pause)) else { return exit };
-        self.say(&format!("\n[broker] {}\n", found.note));
-        self.record.set("recovered", found.note);
-        if !found.retries || self.stopped.is_some() {
-            return exit;
-        }
+        let Some(note) = stale_link::retry_note(&log) else { return exit };
+        self.say(&format!("\n[broker] {note}\n"));
+        self.record.set("recovered", note);
         let exit = self.command_exit();
         self.say(&format!("[broker] retry exit {exit}\n"));
         exit

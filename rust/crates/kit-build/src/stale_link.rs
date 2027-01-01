@@ -1,14 +1,25 @@
 //! A link that fails on an undefined `anon.<hash>.llvm` symbol comes from stale incremental units: the sources compile. The
-//! units of the crates concerned are cleared, and the libraries made from them: cargo takes a library that is there for
-//! fresh, and would link it again.
+//! units of the crate whose objects ask for the symbol are cleared from the one profile folder the linker wrote to, and the
+//! library made from them: cargo takes a library that is there for fresh, and would link it again.
 
+use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use kit_base::guarded_delete::{is_plain_folder, remove_folder_beneath};
+use kit_base::jspath::{self, Style};
+use kit_broker::slots::build_slot_dir::slot_dir;
+use kit_broker::slots::write_window::Place;
+use kit_store::tool_writes::hash_of;
 use regex::Regex;
+use serde_json::{json, Value};
+
+use crate::known_break::changed;
 
 pub const FAILED: &str = "link failure (undefined anon.*.llvm symbol)";
+/// Ends the message of a clearing that is worth another run of the command.
+pub const SEND_AGAIN: &str = "Send the same command again.";
+const MEMORY_DIR: &str = "stale-links";
 
 fn fixed(source: &str) -> Regex {
     Regex::new(source).expect("fixed pattern")
@@ -16,95 +27,217 @@ fn fixed(source: &str) -> Regex {
 
 static LINK_FAILED: LazyLock<Regex> = LazyLock::new(|| fixed(r"linking with `[^`]+` failed"));
 /// As lld and as Microsoft's linker say it.
-static UNDEFINED: LazyLock<Regex> = LazyLock::new(|| fixed(r"(?:undefined symbol:|unresolved external symbol) anon\.[0-9a-f]+\.\d+\.llvm\."));
-static NOT_COMPILED: LazyLock<Regex> = LazyLock::new(|| fixed(r#"could not compile `([^`]+)`(?: \([a-z]+ "([^"]+)"\))?"#));
-static LINKED_CRATE: LazyLock<Regex> = LazyLock::new(|| fixed(r"\blib(\w+)-[0-9a-f]{16}\.rlib\("));
-static LIBRARY: LazyLock<Regex> = LazyLock::new(|| fixed(r"^lib(\w+)-[0-9a-f]{16}\.rlib$"));
+static UNDEFINED: LazyLock<Regex> = LazyLock::new(|| fixed(r"(?:undefined symbol:|unresolved external symbol) \S+"));
+static STALE_SYMBOL: LazyLock<Regex> = LazyLock::new(|| fixed(r" anon\.[0-9a-f]+\.\d+\.llvm\."));
+static LIBRARY: LazyLock<Regex> = LazyLock::new(|| fixed(r"\b(lib(\w+)-[0-9a-f]{16}\.rlib)\("));
+static OBJECT: LazyLock<Regex> = LazyLock::new(|| fixed(r#"\b(\w+)-[0-9a-f]{16}\.[^\\/:()"]*rcgu\.o\b"#));
+/// The linker's output, or the file of symbols the compiler writes beside it.
+static WRITES_TO: LazyLock<Regex> = LazyLock::new(|| {
+    fixed(r#""(?:/OUT:|-o" ")([^"]+?)[\\/]+(?:deps|examples)[\\/]+[^"\\/]+"|"([^"]+?)[\\/]+(?:deps|examples)[\\/]+rustc\w+[\\/]+symbols\.o""#)
+});
 
-fn is_crate_name(name: &str) -> bool {
-    !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
-
-fn plain(name: &str) -> String {
-    name.replace('-', "_")
+pub fn is_link_failure(line: &str) -> bool {
+    LINK_FAILED.is_match(line)
 }
 
 /// What a line of a linker says that [`Stale::of`] reads.
 pub fn said_by_linker(line: &str) -> Option<String> {
-    let found: Vec<&str> = UNDEFINED.find_iter(line).chain(LINKED_CRATE.find_iter(line)).map(|found| found.as_str()).collect();
-    (!found.is_empty()).then(|| found.join("\n"))
+    if let Some(folder) = WRITES_TO.find(line) {
+        return Some(folder.as_str().to_string());
+    }
+    let undefined = UNDEFINED.find(line);
+    if undefined.is_none() && !line.contains(">>>") {
+        return None;
+    }
+    let asks = LIBRARY.find(line).or_else(|| OBJECT.find(line));
+    if undefined.is_none() && asks.is_none() {
+        return None;
+    }
+    let shown = [undefined.is_none().then_some(">>>"), asks.map(|found| found.as_str()), undefined.map(|found| found.as_str())];
+    Some(shown.into_iter().flatten().collect::<Vec<_>>().join(" "))
 }
 
-/// The crates a failed link leaves in doubt.
+/// A crate whose objects ask for a symbol nothing defines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Asking {
+    name: String,
+    /// The library file that holds the objects, `None` for those of the program that was linked.
+    library: Option<String>,
+}
+
+/// What a failed link leaves in doubt.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Stale {
-    /// The libraries the linker names.
-    libraries: Vec<String>,
-    /// Those, then the package and the target that did not link.
-    units: Vec<String>,
+    /// The profile folder the linker wrote below, as it named it.
+    folder: Option<String>,
+    crates: Vec<Asking>,
+}
+
+/// The build that holds the folder it compiles into.
+pub struct Held<'a> {
+    /// The target folder, or the build folder where that is another.
+    pub objects: &'a str,
+    /// What the build compiles.
+    pub scope: &'a [String],
+    pub began_ms: i64,
+    pub at: Place<'a>,
+}
+
+fn asking(line: &str) -> Option<Asking> {
+    if let Some(found) = LIBRARY.captures(line) {
+        return Some(Asking { name: found[2].to_string(), library: Some(found[1].to_string()) });
+    }
+    OBJECT.captures(line).map(|found| Asking { name: found[1].to_string(), library: None })
 }
 
 impl Stale {
-    /// `None` when the output shows no such failure, or a name no crate has.
+    /// `None` when the output shows no such failure.
     pub fn of(log: &str) -> Option<Stale> {
-        if !LINK_FAILED.is_match(log) || !UNDEFINED.is_match(log) {
-            return None;
-        }
-        let mut libraries: Vec<String> = Vec::new();
-        for found in LINKED_CRATE.captures_iter(log) {
-            if !libraries.iter().any(|name| *name == found[1]) {
-                libraries.push(found[1].to_string());
+        let (mut in_link, mut is_stale, mut shown) = (false, false, false);
+        let mut folder: Option<String> = None;
+        let mut found = Stale { folder: None, crates: Vec::new() };
+        for line in log.lines() {
+            if is_link_failure(line) {
+                (in_link, is_stale, folder) = (true, false, None);
+            }
+            if !in_link {
+                continue;
+            }
+            if let Some(named) = WRITES_TO.captures(line).and_then(|named| named.get(1).or(named.get(2))) {
+                folder = Some(named.as_str().replace("\\\\", "\\"));
+                continue;
+            }
+            let undefined = UNDEFINED.is_match(line);
+            if undefined {
+                is_stale = STALE_SYMBOL.is_match(line);
+                shown |= is_stale;
+            }
+            if !is_stale || !(undefined || line.contains(">>>")) {
+                continue;
+            }
+            let Some(one) = asking(line) else { continue };
+            // One build writes to one folder; what another names is not its own.
+            if found.crates.is_empty() {
+                found.folder = folder.clone();
+            }
+            if found.folder == folder && !found.crates.contains(&one) {
+                found.crates.push(one);
             }
         }
-        let mut units = libraries.clone();
-        for name in NOT_COMPILED.captures_iter(log).flat_map(|found| [found.get(1), found.get(2)]).flatten() {
-            if !is_crate_name(name.as_str()) {
-                return None;
-            }
-            if !units.iter().any(|unit| unit == name.as_str()) {
-                units.push(name.as_str().to_string());
-            }
-        }
-        Some(Stale { libraries, units })
+        shown.then_some(found)
     }
 
-    pub fn names_none(&self) -> bool {
-        self.units.is_empty()
-    }
-
-    pub fn names(&self) -> String {
-        self.units.join(", ")
-    }
-
-    /// Removes the incremental units and the libraries from the checked folder `target`, which no other build may use: how
-    /// many units went, and why others stayed. What a link stands for is neither listed nor removed.
-    pub fn clear(&self, target: &str) -> (usize, Vec<String>) {
-        let units: Vec<String> = self.units.iter().map(|name| plain(name)).collect();
-        let is_stale = |unit: &PathBuf| {
-            let name = name_of(unit);
-            units.contains(&plain(name.rsplit_once('-').map_or(&name, |(owner, _)| owner)))
-        };
-        let is_library = |file: &PathBuf| LIBRARY.captures(&name_of(file)).is_some_and(|found| self.libraries.iter().any(|name| *name == found[1]));
-        let (mut removed, mut kept) = (0, Vec::new());
-        for profile in entries(Path::new(target)).into_iter().filter(|profile| is_plain_folder(profile)) {
-            let (incremental, built) = (profile.join("incremental"), profile.join("deps"));
-            if is_plain_folder(&incremental) {
-                for unit in entries(&incremental).iter().filter(|unit| is_stale(unit)) {
-                    match remove_folder_beneath(Path::new(target), unit) {
-                        Ok(()) => removed += 1,
-                        Err(why) => kept.push(why.to_string()),
-                    }
-                }
-            } else if incremental.exists() {
-                kept.push(format!("{} is a link", incremental.display()));
+    /// Clears the crates from the folder they were linked in: what went, or why nothing did.
+    fn clear(&self, held: &Held) -> Result<String, String> {
+        if self.crates.is_empty() {
+            return Err("the output names no crate that asks for the symbol".into());
+        }
+        let named = self.folder.as_deref().ok_or("the output does not say where the linker wrote")?;
+        let profile = profile_of(held.objects, named)?;
+        let _locks = locks_of(&profile)?;
+        let (mut units, mut libraries, mut names, mut left) = (0, 0, Vec::new(), Vec::new());
+        for one in &self.crates {
+            let memory = memory_of(held.at, &profile, &one.name);
+            if was_cleared(&memory, held.scope) {
+                left.push(format!("{} was cleared for this before and no source has been written since, so its kept units are not the cause", one.name));
+                continue;
             }
-            if is_plain_folder(&built) {
-                let failed = entries(&built).into_iter().filter(is_library).filter_map(|file| std::fs::remove_file(&file).err().map(|why| format!("{}: {why}", file.display())));
-                kept.extend(failed);
+            let (gone, was_library, why) = clear_one(&profile, one);
+            units += gone;
+            libraries += usize::from(was_library);
+            left.extend(why);
+            if gone > 0 || was_library {
+                names.push(one.name.clone());
+                remember(held.at, &memory, held.began_ms);
             }
         }
-        (removed, kept)
+        if names.is_empty() {
+            return Err(left.join("; "));
+        }
+        let left = if left.is_empty() { String::new() } else { format!(" Left: {}.", left.join("; ")) };
+        Ok(format!(
+            "the sources compile, the units kept from earlier builds are stale. Cleared {units} incremental unit(s) and {libraries} librar{} of {} in {}.{left}",
+            if libraries == 1 { "y" } else { "ies" },
+            names.join(", "),
+            profile.display()
+        ))
     }
+}
+
+/// The real folder of the profile the linker named as `named`, when it is one of the target folder `objects` itself or of a
+/// platform's folder in it. The profile folder may be a link, which is followed here and nowhere below.
+fn profile_of(objects: &str, named: &str) -> Result<PathBuf, String> {
+    let real = |path: &Path| path.to_str().and_then(jspath::realpath);
+    let folder = Path::new(named);
+    let ours = real(Path::new(objects)).ok_or_else(|| format!("the target folder {objects} cannot be read"))?;
+    let is_ours = |dir: Option<&Path>| dir.and_then(real).is_some_and(|dir| dir == ours);
+    let above = folder.parent();
+    let is_of_a_platform = || above.is_some_and(|dir| is_plain_folder(dir) && is_ours(dir.parent()));
+    if folder.file_name().is_none() || !(is_ours(above) || is_of_a_platform()) {
+        return Err(format!("the linker wrote below {named}, which is no profile folder of {objects}"));
+    }
+    real(folder).map(PathBuf::from).filter(|dir| dir.is_dir()).ok_or_else(|| format!("{named} cannot be read"))
+}
+
+/// Cargo's own locks of the profile folder, held while it is cleared.
+fn locks_of(profile: &Path) -> Result<Vec<File>, String> {
+    let is_lock = |path: &PathBuf| {
+        let name = name_of(path);
+        name.starts_with(".cargo") && name.ends_with("lock")
+    };
+    let lock = |path: PathBuf| {
+        let file = File::options().read(true).write(true).open(&path).map_err(|why| format!("{}: {why}", path.display()))?;
+        match file.try_lock() {
+            Ok(()) => Ok(file),
+            Err(TryLockError::WouldBlock) => Err(format!("another cargo uses {}", profile.display())),
+            Err(TryLockError::Error(why)) => Err(format!("{}: {why}", path.display())),
+        }
+    };
+    entries(profile).into_iter().filter(is_lock).map(lock).collect()
+}
+
+/// Clears one crate: how many units went, whether its library did, and what stayed. A library with no units there was not
+/// made from any, so it stays; one that cannot be deleted keeps its units, since cargo would link it again all the same.
+fn clear_one(profile: &Path, one: &Asking) -> (usize, bool, Vec<String>) {
+    let (incremental, built) = (profile.join("incremental"), profile.join("deps"));
+    let stays = |why: String| (0, false, vec![why]);
+    if let Some(linked) = [&incremental, &built].into_iter().find(|dir| dir.exists() && !is_plain_folder(dir)) {
+        return stays(format!("{} is a link", linked.display()));
+    }
+    let is_of_it = |unit: &PathBuf| name_of(unit).rsplit_once('-').is_some_and(|(owner, _)| owner == one.name);
+    let units: Vec<PathBuf> = entries(&incremental).into_iter().filter(is_of_it).collect();
+    if units.is_empty() {
+        return stays(format!("{} has no units kept there", one.name));
+    }
+    let library = one.library.as_ref().map(|name| built.join(name)).filter(|file| file.exists());
+    if let Some(Err(why)) = library.as_ref().map(std::fs::remove_file) {
+        return stays(format!("the library of {} cannot be deleted: {why}", one.name));
+    }
+    let (mut gone, mut left) = (0, Vec::new());
+    for unit in &units {
+        match remove_folder_beneath(profile, unit) {
+            Ok(()) => gone += 1,
+            Err(why) => left.push(why.to_string()),
+        }
+    }
+    (gone, library.is_some(), left)
+}
+
+/// Where it is kept that a crate was cleared from a profile folder.
+fn memory_of(at: Place, profile: &Path, name: &str) -> PathBuf {
+    let key = hash_of(format!("{}|{name}", profile.display()).as_bytes());
+    PathBuf::from(jspath::join(Style::native(), &[&slot_dir(at.env), MEMORY_DIR, &format!("{key}.json")]))
+}
+
+fn was_cleared(memory: &Path, scope: &[String]) -> bool {
+    let record: Option<Value> = std::fs::read(memory).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    record.and_then(|record| record["at"].as_i64()).is_some_and(|at| !changed(scope, &[], at))
+}
+
+fn remember(at: Place, memory: &Path, began_ms: i64) {
+    let dir = jspath::join(Style::native(), &[&slot_dir(at.env), MEMORY_DIR]);
+    // Without the record the same crate is cleared once more.
+    let _ = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(memory, json!({ "at": began_ms }).to_string()));
 }
 
 fn name_of(path: &Path) -> String {
@@ -115,29 +248,21 @@ fn entries(dir: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()).collect()
 }
 
-/// Clears what the failed link in `log` leaves in doubt from `target`, held by this build, and says so.
-pub fn heal(log: &str, target: &str) {
-    let Some(stale) = Stale::of(log).filter(|stale| !stale.names_none()) else { return };
-    let (removed, kept) = stale.clear(target);
-    let left = kept.first().map_or(String::new(), |first| format!("; left {} ({first})", kept.len()));
-    eprintln!("[build-budget] {FAILED}: the sources compile, the units kept from earlier builds are stale. Cleared {removed} of {}, and the libraries made from them{left}. Send the same command again.", stale.names());
+/// Clears what the failed link in `log` leaves in doubt and says so, with `then` behind it where something went.
+pub fn heal(log: &str, held: &Held, then: &str) {
+    let Some(stale) = Stale::of(log) else { return };
+    match stale.clear(held) {
+        Ok(cleared) => eprintln!("[build-budget] {FAILED}: {cleared} {then}"),
+        Err(why) => eprintln!("[build-budget] {FAILED}: nothing was cleared: {why}."),
+    }
+}
+
+/// Whether a build runner that cleared stale units says in `log` that the command is worth another run.
+pub fn asks_again(log: &str) -> bool {
+    let start = format!("[build-budget] {FAILED}: ");
+    log.lines().any(|line| line.starts_with(&start) && line.trim_end().ends_with(SEND_AGAIN))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const LLD: &str = "error: linking with `rust-lld.exe` failed: exit code: 1\n  = note: rust-lld: error: undefined symbol: anon.abb7.38.llvm.1001\n          >>> referenced by mod.rs:825\n          >>>               librg_worldgen-87ad9e6a956a3017.rlib(rg_worldgen-87ad9e6a956a3017.a0p4.rcgu.o):(x)\nerror: could not compile `rg-worldgen` (test \"segments_floors\") due to 1 previous error\n";
-
-    #[test]
-    fn the_linkers_lines_name_the_crates() {
-        let names = |log: &str| Stale::of(log).map(|stale| (stale.libraries.join(" "), stale.names()));
-        assert_eq!(names(LLD), Some(("rg_worldgen".into(), "rg_worldgen, rg-worldgen, segments_floors".into())));
-        let microsofts = "error: linking with `link.exe` failed: exit code: 1120\n  = note: libone-0123456789abcdef.rlib(one.rcgu.o) : error LNK2019: unresolved external symbol anon.0a.7.llvm.9 referenced in function x\n";
-        assert_eq!(names(microsofts), Some(("one".into(), "one".into())));
-        assert_eq!(names(&LLD.replace("anon.abb7.38.llvm.1001", "sqlite3_open")), None, "a symbol the sources ask for");
-        assert_eq!(names("error[E0308]: mismatched types\nerror: could not compile `a`"), None);
-        let pieces: Vec<String> = LLD.lines().filter_map(said_by_linker).collect();
-        assert_eq!(pieces, ["undefined symbol: anon.abb7.38.llvm.", "librg_worldgen-87ad9e6a956a3017.rlib("]);
-    }
-}
+#[path = "stale_link_tests.rs"]
+mod tests;

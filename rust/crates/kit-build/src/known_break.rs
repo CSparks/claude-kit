@@ -97,7 +97,7 @@ fn newer(path: &Path, since_ms: i64) -> bool {
 
 /// Whether a source some module reaches, a manifest or a lock file has been written since. A write that keeps the file's
 /// old time is not seen.
-fn changed(scope: &[String], crates: &[String], since_ms: i64) -> bool {
+pub(crate) fn changed(scope: &[String], crates: &[String], since_ms: i64) -> bool {
     let sources = scope.iter().filter(|entry| !entry.starts_with('!')).map(Path::new);
     let manifests = crates.iter().flat_map(|dir| Path::new(dir).ancestors()).flat_map(|dir| [dir.join("Cargo.toml"), dir.join("Cargo.lock")]);
     let read = |file: &Path| !is_unreachable_source(&file.to_string_lossy());

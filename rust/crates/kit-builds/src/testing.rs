@@ -13,18 +13,6 @@ impl Folder {
     }
 }
 
-/// Makes `at` lead to the folder `to`: a junction on Windows, which needs no right that a symbolic link does.
-pub fn link(at: &std::path::Path, to: &std::path::Path) {
-    #[cfg(windows)]
-    {
-        let native = |path: &std::path::Path| path.to_string_lossy().replace('/', "\\");
-        let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J", &native(at), &native(to)]).output().expect("cmd");
-        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
-    }
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(to, at).expect("a link");
-}
-
 impl Drop for Folder {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);

@@ -31,7 +31,7 @@ use crate::round::{needs_tidying, tidy, Round};
 use crate::run::{number_in, Build};
 use crate::run_copy::PROGRAM_PRIORITY_ENV;
 use crate::slot::Slot;
-use crate::stale_link::heal;
+use crate::stale_link::{heal, Held, SEND_AGAIN};
 use crate::storage::Storage;
 use crate::waiting::not_built;
 
@@ -77,6 +77,11 @@ pub struct Granted<'a> {
 }
 
 impl Granted<'_> {
+    /// The folder this build holds, as the clearing of a failed link needs it.
+    fn held<'s>(&'s self, scope: &'s [String]) -> Held<'s> {
+        Held { objects: self.objects, scope, began_ms: self.seen.compile_start.unwrap_or_else(now_ms), at: self.machine.place() }
+    }
+
     /// `env` with the pool named, so cargo takes its width from it.
     fn pooled(&self, mut env: Env) -> Env {
         if let Some(pool) = &self.pool {
@@ -213,9 +218,11 @@ impl Granted<'_> {
         self.seen.compile_start = Some(now_ms());
         let others = self.round.as_ref().map_or(0, |round| round.size - 1);
         eprintln!("[build-round] this build first compiles for {others} queued build(s) too, its output in {}; then it runs as written", log.display());
+        // A file that could not be made anew may hold the output of an earlier compile.
+        let is_new = file.is_ok();
         let child = file.ok().and_then(|file| start(self.build.real, call, &env, Some(self.level), Output::File(file)));
         let end = child.map_or(End::Lost, |mut child| self.wait_for(&mut child, false, None));
-        let printed = std::fs::read(&log).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
+        let printed = is_new.then(|| std::fs::read(&log).ok()).flatten().map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
         for said in printed.lines().filter_map(read_line) {
             // Another member's error is not this build's.
             if matches!(said, Said::Crate(_)) {
@@ -230,7 +237,8 @@ impl Granted<'_> {
         if matches!(&end, End::Exited(status) if status.success()) {
             return true;
         }
-        heal(&printed, self.objects);
+        let scope = self.round.as_ref().map_or_else(Vec::new, |round| round.scope.clone());
+        heal(&printed, &self.held(&scope), "The builds that wait for this compile now compile it anew.");
         self.round = None;
         if matches!(end, End::Stopped) {
             return false;
@@ -283,7 +291,9 @@ impl Granted<'_> {
             known_break::note(self.scope, &flags, self.writer, &self.seen.errors, self.seen.compile_start.unwrap_or(now), now, at);
         }
         // While the folder is still this build's alone.
-        heal(&format!("{}{}", self.seen.errors, self.seen.linker), self.objects);
+        if matches!(&end, End::Exited(status) if !status.success()) {
+            heal(&self.seen.linker, &self.held(self.scope), SEND_AGAIN);
+        }
         if let Some(round) = &mut self.round {
             round.end();
         }
