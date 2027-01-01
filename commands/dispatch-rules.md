@@ -46,4 +46,10 @@ The exact forms every gate prints: `q gates agent`.
   ordered whole suite needs `[tests-signoff: <his quoted words or the questionnaire answer>]` instead (RDG-D065, KIT-T1353). A brief that
   sends a procedural asset for critique or review names at least 12 seeds or the spread it covers, or adds
   `[not-procedural: <why>]` (KIT-T1784; check `seeds-for-critique`).
+- **A joint landing (one agent commits the files of several writers) is ordered with its tag (KIT-T2702).** The brief,
+  or the message that orders the landing, lists the files with their writers and says that the commit message carries
+  `[commit-foreign: <whose files, and why this commit takes them>]`. Without the tag the commit gate (check
+  `commit-foreign`) refuses a commit that holds another writer's files. The tag goes into the commit message, not into
+  the prompt alone, and lifts the check for the whole commit: the commit names its paths, each of them in the order,
+  and a file whose writer is still at work on it stays out.
 - Don't burn main-thread context on basic work — delegate it DOWN the table.
