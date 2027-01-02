@@ -29,6 +29,8 @@ pub struct Written {
     pub path: String,
     pub lines: usize,
     pub backup: Option<String>,
+    /// The old entries this write moved to `.ai/SESSION-ARCHIVE.md`.
+    pub moved: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -92,8 +94,23 @@ fn backup(dir: &str, path: &str, now_ms: i64) -> Result<Option<String>, String> 
     Ok(Some(file))
 }
 
+fn stamp(now_ms: i64) -> String {
+    iso_string(now_ms).chars().take(16).map(|c| if c == 'T' { ' ' } else { c }).collect()
+}
+
+/// The first `Updated:` line with this time in place of its own; what follows its first `|` stays.
+fn renew_updated(text: &str, now_ms: i64) -> String {
+    let mut rows: Vec<String> = text.split('\n').map(str::to_string).collect();
+    if let Some(row) = rows.iter_mut().find(|row| row.starts_with("Updated:")) {
+        let tail = row.find('|').map_or_else(String::new, |at| format!(" {}", &row[at..]));
+        let end = if row.ends_with('\r') && tail.is_empty() { "\r" } else { "" };
+        *row = format!("Updated: {}{tail}{end}", stamp(now_ms));
+    }
+    rows.join("\n")
+}
+
 fn dated_line(body: &str, now_ms: i64) -> String {
-    let stamp: String = iso_string(now_ms).chars().take(16).map(|c| if c == 'T' { ' ' } else { c }).collect();
+    let stamp = stamp(now_ms);
     body.split('\n')
         .enumerate()
         .map(|(i, line)| if i == 0 { format!("- [{stamp}] {line}") } else { format!("  {line}") })
@@ -140,6 +157,7 @@ pub fn write_session(root: &str, text: &str, options: &WriteOptions, env: &Env) 
     let saved = if options.backup { backup(&dir, &path, options.now_ms)? } else { None };
     let now_ms = options.now_ms;
     let write = |text: &str| write_as_verb(env, &path, text, now_ms).map_err(said);
+    let mut moved = 0;
     if options.replace {
         write(&format!("{body}\n"))?;
     } else if !Path::new(&path).exists() {
@@ -147,10 +165,10 @@ pub fn write_session(root: &str, text: &str, options: &WriteOptions, env: &Env) 
     } else if options.append {
         append_as_verb(env, &path, &format!("\n{body}\n"), now_ms).map_err(said)?;
     } else {
-        write(&insert_under_top(&text_of(&path)?, &dated_line(body, now_ms)))?;
-        archive::roll(env, &dir, &path, now_ms).map_err(said)?;
+        write(&renew_updated(&insert_under_top(&text_of(&path)?, &dated_line(body, now_ms)), now_ms))?;
+        moved = archive::roll(env, &dir, &path, now_ms).map_err(said)?;
     }
-    Ok(Written { path, lines: body.split('\n').count(), backup: saved })
+    Ok(Written { path, lines: body.split('\n').count(), backup: saved, moved })
 }
 
 /// Every entry whose first line holds `needle` goes, with its indented continuation lines.

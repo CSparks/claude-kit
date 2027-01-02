@@ -53,13 +53,13 @@ fn session(task: &mut Task) -> Done {
         (None, Some(drop)) => Some(Edit::Drop(drop)),
         (None, None) => None,
     };
-    let (path, said, backup) = if let Some(edit) = edit {
+    let (path, said, backup, moved) = if let Some(edit) = edit {
         let done = edit_session(&task.root, &edit, task.flags.is_given("all"), now, &task.call.env).map_err(thrown)?;
         let said = match edit {
             Edit::Fix { .. } => "fixed".to_string(),
             Edit::Drop(_) => format!("dropped {} {}", done.changed, if done.changed == 1 { "entry" } else { "entries" }),
         };
-        (done.path, said, done.backup)
+        (done.path, said, done.backup, 0)
     } else {
         let (append, replace) = (task.flags.is_given("append"), task.flags.is_given("replace"));
         if replace && !has_file {
@@ -69,12 +69,16 @@ fn session(task: &mut Task) -> Done {
         let options = WriteOptions { append, replace, from_file: has_file, now_ms: now, backup: true };
         let done = write_session(&task.root, &text, &options, &task.call.env).map_err(thrown)?;
         let how = if replace { "replaced" } else if append { "appended" } else { "noted" };
-        (done.path, format!("{how} ({} lines)", done.lines), done.backup)
+        (done.path, format!("{how} ({} lines)", done.lines), done.backup, done.moved)
     };
     task.refresh();
     let kept = backup.map_or_else(String::new, |file| format!("; previous kept at {}", task.relative(&file)));
+    let rolled = match moved {
+        0 => String::new(),
+        n => format!("; {n} older {} moved to .ai/SESSION-ARCHIVE.md", if n == 1 { "entry" } else { "entries" }),
+    };
     let path = task.relative(&path);
-    task.say(format!("session: {path} {said}{kept}"));
+    task.say(format!("session: {path} {said}{kept}{rolled}"));
     Ok(())
 }
 

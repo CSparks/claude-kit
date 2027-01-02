@@ -16,16 +16,18 @@ struct Demote {
     head: &'static str,
     any_case: bool,
     keep: usize,
+    /// Lines that stay when every block is cut as far as it goes.
+    floor: usize,
     command: &'static str,
     last_resort: bool,
 }
 
 const fn rule(head: &'static str, keep: usize) -> Demote {
-    Demote { head, any_case: false, keep, command: "", last_resort: false }
+    Demote { head, any_case: false, keep, floor: 0, command: "", last_resort: false }
 }
 
 const fn listed(head: &'static str, keep: usize, command: &'static str) -> Demote {
-    Demote { head, any_case: false, keep, command, last_resort: false }
+    Demote { head, any_case: false, keep, floor: 0, command, last_resort: false }
 }
 
 /// Lowest priority first.
@@ -39,7 +41,7 @@ const DEMOTE: [Demote; 22] = [
     listed("--- SIGNED, NOT BUILT", 2, "`q code \"signed_by:\" --kind ticket`"),
     listed("--- RED BY DESIGN", 3, "`t red-by-design list`"),
     listed("--- UNPROMOTED KIT/FRAMEWORK DECISIONS", 2, "`q recent 30d`"),
-    Demote { head: "--- decisions (recent)", any_case: true, keep: 1, command: "`q recent 30d`", last_resort: false },
+    Demote { head: "--- decisions (recent)", any_case: true, keep: 1, floor: 0, command: "`q recent 30d`", last_resort: false },
     rule("--- Lineage", 0),
     rule("--- Plan-of-record", 1),
     rule("--- DOC TREE", 2),
@@ -48,10 +50,11 @@ const DEMOTE: [Demote; 22] = [
     rule("--- Recent commits", 2),
     rule("--- Working tree", 3),
     rule("--- Open work", 5),
-    rule("--- .ai/SESSION.md", 4),
+    // The newest session entry is never cut away.
+    Demote { head: "--- .ai/SESSION.md", any_case: false, keep: 4, floor: 1, command: "", last_resort: false },
     rule("!! SESSION.md is STALE", 3),
     rule("!! FRESH COMMITS", 3),
-    Demote { head: "--- In-flight agents", any_case: false, keep: 3, command: "", last_resort: true },
+    Demote { head: "--- In-flight agents", any_case: false, keep: 3, floor: 0, command: "", last_resort: true },
 ];
 
 impl Demote {
@@ -117,7 +120,7 @@ pub fn fit(text: &str, budget: usize, pointer: &str) -> (String, bool) {
     let mut demoted = false;
     for headers_only in [false, true] {
         for rule in &DEMOTE {
-            let keep = if headers_only { 0 } else { rule.keep };
+            let keep = if headers_only { rule.floor } else { rule.keep };
             for at in 0..blocks.len() {
                 if size(&blocks) <= budget || !rule.matches(&blocks[at].lines[0]) {
                     continue;

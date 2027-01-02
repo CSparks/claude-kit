@@ -43,6 +43,18 @@ fn a_dated_line_goes_under_the_top_section_and_keeps_every_line() {
 }
 
 #[test]
+fn an_added_entry_renews_the_updated_line_and_says_how_many_old_ones_moved() {
+    let (root, env) = store("renew");
+    let old: String = (0..20).map(|n| format!("- [2026-10-01 00:00] entry {n} {}\n", "x".repeat(1_000))).collect();
+    fs::write(anchor(&root), format!("# SESSION\n\nUpdated: 2026-08-04 (shipped) | Branch: master |\n\n## CURRENT STATE\n\n{old}")).unwrap();
+    let done = write_session(&root, "state now", &options(NOON), &env).unwrap();
+    assert!(read(&root).contains("\nUpdated: 2026-10-15 12:00 | Branch: master |\n"), "{}", read(&root));
+    assert_eq!(done.moved, 12);
+    let archived = fs::read_to_string(join(&[&root, ".ai", "SESSION-ARCHIVE.md"])).unwrap();
+    assert_eq!(archived.matches("] entry ").count() + read(&root).matches("] entry ").count(), 20);
+}
+
+#[test]
 fn a_missing_anchor_is_titled_and_one_without_headings_gets_the_line_on_top() {
     let (root, env) = store("missing");
     write_session(&root, "first", &options(NOON), &env).unwrap();
