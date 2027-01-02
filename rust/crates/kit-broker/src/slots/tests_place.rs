@@ -84,6 +84,16 @@ fn a_resend_counts_as_queued_ahead_only_the_builds_of_before_the_first_ask() {
 }
 
 #[test]
+fn a_writer_that_keeps_resending_keeps_its_first_place() {
+    let game = Game::new("place-chain");
+    game.refused(FIRST);
+    for after in [240, 515, 790, 1065] {
+        assert_eq!(note_refused_edit(&game.file, "s|a", game.at(FIRST + after * SECOND)), FIRST, "{after}");
+    }
+    assert!(game.parks(FIRST + 300 * SECOND, FIRST + 1066 * SECOND));
+}
+
+#[test]
 fn a_writer_that_does_not_resend_holds_no_build() {
     let game = Game::new("place-gone");
     game.refused(FIRST);

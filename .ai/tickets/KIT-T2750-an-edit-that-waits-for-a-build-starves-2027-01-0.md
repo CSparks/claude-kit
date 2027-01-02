@@ -53,8 +53,11 @@ Evidence: failing test first, slots::tests_place::a_resend_keeps_the_place_of_th
 
 Not done: one line per batch refusal (hook-holder-beat/src/lib.rs holds another writer's edit); a parked build's 630 s cap still counts while it is parked, and round members skip the start gate (neither checked); shell calls that rewrite trees keep their old place rule.
 
+Fixed by 80d02812, published as runtime 80d02812. A following commit adds the test of a resend chain past 900 s (tests_place, 5 passed).
+
 ## History
 - [2027-01-02 06:47] (created) bug — An edit that waits for a build starves: 2027-01-02 05:56-07:00Z in marblequest one edit of blocks/mod.rs was refused 9 times after 234-239…
 - [2027-01-02 07:02] (comment) criterion added: A resend of a refused edit is judged by its first ask, by queued builds and by the edit wait; a writer that does not resend holds no build
 - [2027-01-02 07:02] (status) todo → review
 - [2027-01-02 07:02] (comment) ticked: A resend of a refused edit is judged by its first ask, by queued builds and by the edit wait; a writer that does not resend holds no build
+- [2027-01-02 07:03] (landed) 80d02812 A refused edit keeps its place by its first ask, so a resend is not put behind builds that asked meanwhile (implements K
