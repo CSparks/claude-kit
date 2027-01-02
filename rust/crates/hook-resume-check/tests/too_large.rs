@@ -2,10 +2,10 @@
 
 use std::fs;
 use std::io::{Seek, SeekFrom, Write};
-use std::time::{Duration, Instant};
 
 use hook_core::testing::{TempDir, TestCall};
 use hook_resume_check::CHECK;
+use kit_store::tickets::dispatch_ladder::parse_ladder;
 use serde_json::{json, Value};
 
 fn repo(name: &str) -> TempDir {
@@ -35,15 +35,17 @@ fn ended(context: u64) -> String {
     step(context, json!({ "type": "tool_use", "id": "t1", "name": "SubagentHandback", "input": {} }))
 }
 
-fn send(dir: &TempDir, message: &str) -> String {
+fn call_of(dir: &TempDir, message: &str) -> TestCall {
     let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "SendMessage", "session_id": "S1",
         "transcript_path": dir.path("session.jsonl"), "tool_input": { "to": "a1", "message": message } });
-    let call = TestCall::new(payload)
+    TestCall::new(payload)
         .cwd(&dir.path("repo"))
         .env("CLAUDE_KIT_TURN_STATE", &dir.path("state"))
         .env("CLAUDE_KIT_LADDER_ROOT", &dir.path("ladder"))
-        .build();
-    CHECK.run(&call).unwrap().refusal.unwrap_or_default()
+}
+
+fn send(dir: &TempDir, message: &str) -> String {
+    call_of(dir, message).run(CHECK).unwrap().refusal.unwrap_or_default()
 }
 
 #[test]
@@ -56,9 +58,16 @@ fn a_new_job_is_refused_from_the_limit_and_not_below_it() {
     assert_eq!(said(ended(199_999), "now build the next thing"), "");
     let refused = said(ended(200_000), "now build the next thing");
     assert!(refused.contains("NOT SENT") && refused.contains("200k tokens") && refused.contains("fresh agent") && refused.contains("Handoff"), "{refused}");
-    for job in ["Next: KIT-T2, the same way.", "[job: fix] also the other one"] {
+    for job in ["Next: KIT-T2, the same way.", "[job: fix] also the other one", "[job: fix] the next one [stop: when its test passes]"] {
         assert!(said(working(250_000), job).contains("NOT SENT"), "{job}");
     }
+}
+
+#[test]
+fn the_kit_own_table_sets_both_sizes() {
+    let table = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../.ai/config.yml")).unwrap();
+    let sizes = parse_ladder(&table).agent_size;
+    assert_eq!((sizes.no_new_work, sizes.wind_down), (Some(200_000), Some(300_000)));
 }
 
 #[test]
@@ -83,9 +92,6 @@ fn a_transcript_of_300_mb_is_judged_by_its_end_within_the_time_budget() {
     file.seek(SeekFrom::Start(300 * 1024 * 1024)).unwrap();
     write!(file, "\n{}", ended(250_000)).unwrap();
     drop(file);
-    let started = Instant::now();
-    let refused = send(&dir, "one more thing");
-    let took = started.elapsed();
-    assert!(refused.contains("NOT SENT"), "{refused}");
-    assert!(took < Duration::from_secs(2), "{took:?}");
+    let answer = call_of(&dir, "one more thing").assert_within(CHECK, CHECK.budget()).unwrap();
+    assert!(answer.refusal.unwrap_or_default().contains("NOT SENT"));
 }

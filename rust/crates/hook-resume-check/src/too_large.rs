@@ -11,8 +11,8 @@ use kit_store::tickets::agent_roster::Row;
 
 use crate::open_batch::{agent_file, has_ended};
 
-/// The marks a message carries to say it is no new job.
-const PASSES: [&str; 4] = ["[stop", "[correction", "[answer", "[write-handoff"];
+/// The marks a message starts with to say it is no new job. A brief's `[stop: <condition>]` is none of them.
+const PASSES: [&str; 4] = ["[stop]", "[correction]", "[answer]", "[write-handoff]"];
 const JOB_MARK: &str = "[job:";
 const HANDBACK: &str = "SubagentHandback";
 
@@ -33,8 +33,8 @@ fn names_new_work(message: &str, row: Option<&Row>) -> bool {
 
 /// Why `message` to `agent` is not sent, when the agent is at or over `limit` tokens and the message gives it a new job.
 pub(crate) fn refusal(call: &Call, agent: &str, message: &str, row: Option<&Row>, limit: u64) -> Option<String> {
-    let said = message.to_lowercase();
-    if !is_id(agent) || PASSES.iter().any(|mark| said.contains(mark)) {
+    let said = message.trim_start().to_lowercase();
+    if !is_id(agent) || PASSES.iter().any(|mark| said.starts_with(mark)) {
         return None;
     }
     let file = agent_file(call, agent)?;

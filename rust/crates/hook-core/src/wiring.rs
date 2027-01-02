@@ -125,10 +125,10 @@ const RUST_ONLY: &[(Event, &str, &str)] = &[
     (Event::PostToolUse, ANY, "kept-message"),
     (Event::SubagentStop, ANY, "kept-message"),
     (Event::UserPromptSubmit, ANY, "quiet-agent-notice"),
-    // After quiet-agent-notice: the order to resume is the last thing the prompt carries.
-    (Event::UserPromptSubmit, ANY, "accidental-stop"),
     (Event::PostToolUse, ANY, "agent-size-notice"),
     (Event::UserPromptSubmit, ANY, "agent-size-notice"),
+    // After quiet-agent-notice: the order to resume is the last thing the prompt carries.
+    (Event::UserPromptSubmit, ANY, "accidental-stop"),
 ];
 
 /// A JavaScript hook that gets no port for these tools, and the hooks that do its work there (KIT-D219).

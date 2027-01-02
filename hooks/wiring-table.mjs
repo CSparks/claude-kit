@@ -40,7 +40,7 @@ const LINES = [
   ['PostToolUse', '', 'gates-off-notice, design-rulings-notice, framework-map-notice, quiet-agent-notice, kept-message, agent-size-notice'],
   ['PostToolUseFailure', 'Write|Edit', 'tool-write-record'],
   ['PostToolUseFailure', 'Bash|PowerShell', 'broker-wait-release, hand-write-detect, crate-check, shell-hold'],
-  ['UserPromptSubmit', '', 'capture-prompt, big-ask-nudge, handback-directive, landed-notice, gates-off-notice, design-rulings-notice, framework-map-notice, quiet-agent-notice, accidental-stop, agent-size-notice'],
+  ['UserPromptSubmit', '', 'capture-prompt, big-ask-nudge, handback-directive, landed-notice, gates-off-notice, design-rulings-notice, framework-map-notice, quiet-agent-notice, agent-size-notice, accidental-stop'],
   ['SessionStart', '', 'rules-start, orient --rules-apart, housekeeping, review-lapse, orphan-reaper, framework-pin'],
   ['SessionStart', 'compact', 'gate-digest --rules-apart'],
   ['SessionStart', '', 'gates-off-notice'],

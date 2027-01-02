@@ -260,11 +260,10 @@ impl Roster<'_> {
         let call = self.call;
         let payload = call.payload.value();
         let (root, clock, env, kit_root) = (self.root, call.clock, &call.env, &call.kit_root);
-        let (outcome, cost, rows) = std::thread::scope(|running| {
+        let (outcome, rows) = std::thread::scope(|running| {
             let rows = running.spawn(|| env.timed("stop.agents", || read_reconciled(root, clock, env, kit_root)));
-            let cost = running.spawn(|| env.timed("stop.cost", || RunCost::of(transcript)));
             let outcome = env.timed("stop.transcript", || outcome::from_transcript(transcript, env));
-            (outcome, joined(cost), joined(rows))
+            (outcome, joined(rows))
         });
         let roster = rows.into_iter().find(|r| r.get("id").and_then(Value::as_str) == Some(id)).unwrap_or_default();
         let mut answer = Answer::pass();
@@ -294,6 +293,8 @@ impl Roster<'_> {
         if !flag.is_empty() {
             answer = answer.note(&format!("RETIRE {}:{flag}\n", agent_ref(&seen, self.ladder)));
         }
+        // The whole transcript is streamed, whatever its size, once the agent's row says it ended.
+        let cost = env.timed("stop.cost", || RunCost::of(transcript));
         env.timed("stop.outcome", || outcome::append(self.root, id, &roster, payload, &outcome, cost, clock.now_ms));
         self.tell_cost(id, &seen, transcript, cost);
         answer

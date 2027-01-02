@@ -1,5 +1,5 @@
 // agent-context.mjs — the waste measure of an agent's context and the handoff that retires a wasteful agent (KIT-D149, KIT-D158).
-// An agent is never retired, blocked or replaced for the SIZE of its context: real work is fine at any size. The only limit is
+// This measure judges no SIZE: how large an agent may grow is `dispatch.agent_size` (KIT-D254). It judges
 // waste, the avoidable share of context (bulk tool output, repeated lines, polled waits; context-breakdown.mjs) that the
 // session coordinator tracks and acts on.
 //

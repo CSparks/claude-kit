@@ -2,6 +2,7 @@
 //! that were wasteful.
 
 use std::fs;
+use std::io::{Seek, SeekFrom, Write};
 
 use hook_core::testing::{TempDir, TestCall};
 use hook_core::Check;
@@ -53,6 +54,22 @@ fn an_agent_is_told_once_when_it_reaches_the_size() {
     let told = said(&dir, "PostToolUse", Some("a1"));
     assert!(told.contains("AGENT SIZE") && told.contains("300k") && told.contains("Handoff") && told.contains("compiling"), "{told}");
     assert!(!said(&dir, "PostToolUse", Some("a1")).contains("AGENT SIZE"), "told once");
+}
+
+#[test]
+fn a_transcript_of_300_mb_is_judged_within_the_time_budget() {
+    let dir = repo("agent-size-big");
+    let mut file = fs::File::create(dir.path("session/subagents/agent-a1.jsonl")).unwrap();
+    file.seek(SeekFrom::Start(300 * 1024 * 1024)).unwrap();
+    write!(file, "\n{}", step("m1", 1_000, 299_000)).unwrap();
+    drop(file);
+    let payload = json!({ "hook_event_name": "PostToolUse", "tool_name": "Bash", "session_id": "S1", "agent_id": "a1", "transcript_path": dir.path("session.jsonl") });
+    let call = TestCall::new(payload)
+        .cwd(&dir.path("repo"))
+        .env("CLAUDE_KIT_TURN_STATE", &dir.path("state"))
+        .env("CLAUDE_KIT_LADDER_ROOT", &dir.path("ladder"));
+    let answer = call.assert_within(check(), check().budget()).unwrap();
+    assert!(answer.refusal.is_none());
 }
 
 #[test]
