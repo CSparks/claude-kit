@@ -30,7 +30,7 @@ const MOST_LISTED: usize = 4096;
 /// Passes over a job that keeps a spared process, against one that starts others as it is ended.
 const MOST_PASSES: usize = 20;
 /// Compiler servers that builds of other writers share, whichever build started them.
-const SHARED_SERVERS: [&str; 2] = ["mspdbsrv.exe", "sccache.exe"];
+const SHARED_SERVERS: &[&str] = &["mspdbsrv.exe", "sccache.exe"];
 
 /// Closing its handle ends nothing, unless [`Job::ends_when_closed`] says so.
 pub(super) struct Job {
