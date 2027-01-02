@@ -5,7 +5,7 @@ use std::sync::{Mutex, PoisonError};
 use hook_core::{Answer, CheckError, Verdict};
 use kit_broker::builds::batch_refusal::{edit_key, note_batch_refusal};
 use kit_broker::slots::build_write_hold::{is_queued_ahead, note_refused_edit};
-use kit_broker::slots::write_window::{kind, open_window, Place};
+use kit_broker::slots::write_window::{withdraw_window, Place};
 use kit_store::tool_writes::same_writer_id;
 use serde_json::Value;
 
@@ -49,6 +49,8 @@ impl Drop for Waiting {
 struct EditWaiter<'e, 'a> {
     edit: &'e mut Edit<'a>,
     writer: &'e str,
+    /// When the edit was first asked, by an earlier refused try if there was one.
+    asked: i64,
 }
 
 impl Waiter for EditWaiter<'_, '_> {
@@ -59,13 +61,12 @@ impl Waiter for EditWaiter<'_, '_> {
     }
 
     fn keep_open(&mut self) {
-        note_refused_edit(&self.edit.file, self.writer, self.edit.at());
+        self.asked = note_refused_edit(&self.edit.file, self.writer, self.edit.at());
         self.edit.keep_the_message(self.writer);
     }
 
     fn queued_ahead(&mut self) -> Result<bool, CheckError> {
-        let asked = self.edit.call.clock.now_ms;
-        Ok(is_queued_ahead(&self.edit.file, NO_WRITER, asked, self.edit.at())?)
+        Ok(is_queued_ahead(&self.edit.file, NO_WRITER, self.asked, self.edit.at())?)
     }
 
     // The first judgement found the file reachable, so that is not asked at every look.
@@ -94,7 +95,7 @@ impl Edit<'_> {
         };
         let mut log = EditLog::new(call, &self.tree, &self.rel, &self.agent);
         log.begin(&hold);
-        let waited = call.env.timed("beat.wait", || wait(call, &mut EditWaiter { edit: self, writer }, hold));
+        let waited = call.env.timed("beat.wait", || wait(call, &mut EditWaiter { edit: self, writer, asked: call.clock.now_ms }, hold));
         let hold = waited.hold;
         let failure = match waited.end {
             End::Free => {
@@ -127,11 +128,11 @@ impl Edit<'_> {
         Ok(answer)
     }
 
-    /// Ends the wait of a stopped turn: the window it kept open is over, so no build waits for an edit that never comes. The
+    /// Ends the wait of a stopped turn: the edit is withdrawn, so no build waits for one that never comes. The
     /// refusal reaches nobody but the event's other checks, which then take back what they noted of the edit.
     fn stop(&self, writer: &str, log: EditLog, hold: &Value) -> Answer {
         let call = self.call;
-        let _ = open_window(&self.file, writer, 0, kind::REFUSED, self.now, Place { cwd: &call.cwd, env: &call.env });
+        let _ = withdraw_window(&self.file, writer, self.now, Place { cwd: &call.cwd, env: &call.env });
         let text = format!("BLOCKED: the turn was stopped while the edit of {} waited for a build, so it was not made (check-id {HOLDER_CHECK}).", self.rel);
         with_log_fault(Answer::refuse(text), log.end(outcome::STOPPED, self.now, Some(hold), &[]))
     }

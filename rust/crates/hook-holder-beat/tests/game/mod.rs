@@ -67,6 +67,11 @@ impl Crate {
         self.temp.write(TICKET, &self.record(&[("writer", writer)]));
     }
 
+    /// A build of `writer` that asked at `ts` waits for its turn.
+    pub fn queue_build_asked(&self, writer: &str, ts: &str) {
+        self.temp.write(TICKET, &self.record(&[("writer", writer), ("ts", ts)]));
+    }
+
     /// A queued build that stands aside for an edit (kit-build's `edits_first`).
     pub fn queue_yielding_build(&self, writer: &str) {
         self.temp.write(TICKET, &self.record(&[("writer", writer), ("yieldsToEdits", "true")]));

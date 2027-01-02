@@ -18,6 +18,7 @@ pub mod cargo_scope_dirs;
 pub mod cargo_targets;
 pub mod collapse_repeats;
 pub mod command_text;
+pub mod edit_place;
 pub mod finished_ack;
 pub mod git;
 pub mod grant_turn;
@@ -38,6 +39,8 @@ pub mod write_window;
 mod tests_files;
 #[cfg(test)]
 mod tests_holes;
+#[cfg(test)]
+mod tests_place;
 #[cfg(test)]
 mod tests_pure;
 #[cfg(test)]

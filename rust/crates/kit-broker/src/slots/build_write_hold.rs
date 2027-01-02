@@ -15,6 +15,7 @@ use super::build_slot_dir::{queue_dir, slot_dir};
 use super::build_slot_store::{alive, live_holds, names_in, read_rec, UNREADABLE};
 use super::cargo_scope_dirs::{held_crates, in_scope, is_of_dependency, scope_via};
 use super::cargo_targets::{package_dir, test_file_unread};
+use super::edit_place;
 use super::iso_time::date_parse;
 use super::test_module::is_only_in_tests;
 use super::wait_limits::{HARNESS_FOREGROUND_S, MAX_FOREGROUND_WAIT_S};
@@ -244,9 +245,13 @@ pub fn still_held_message(file: &str, hold: &Value, waited_s: u64, half_edited: 
     )
 }
 
-/// Records the refused edit as a pending-edit window; the refusal stands without it.
-pub fn note_refused_edit(file: &str, writer: &str, at: HoldContext) {
-    let _ = window::open_window(file, writer, window::REFUSED_WINDOW_S, kind::REFUSED, at.now_ms, at.place());
+/// Records the refused or waiting edit as a pending-edit window and keeps its place for a resend; the refusal stands
+/// without either. When the edit was first asked, which is `at.now_ms` when no window can be written.
+pub fn note_refused_edit(file: &str, writer: &str, at: HoldContext) -> i64 {
+    let Ok(opened) = window::open_window(file, writer, window::REFUSED_WINDOW_S, kind::REFUSED, at.now_ms, at.place()) else { return at.now_ms };
+    let Some(begun) = opened.get("begun").and_then(Value::as_f64) else { return at.now_ms };
+    let _ = edit_place::keep(file, writer, begun, at.now_ms, at.place());
+    begun as i64
 }
 
 /// Marks the edit as let through, for a build whose hold comes after the guard's look at the holds: the caller looks once

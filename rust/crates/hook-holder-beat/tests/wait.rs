@@ -15,6 +15,11 @@ use kit_base::paths::git_root_of_file;
 use kit_store::checkout_holder::{holders_dir, Claim, Holders};
 use serde_json::json;
 
+/// How long after the first try the refused edit is sent again.
+const RESEND_MS: i64 = 35_000;
+/// Shorter than the time an edit leaves a build queued ahead of it to take the file.
+const HANDED_OVER: Duration = Duration::from_secs(3);
+
 #[test]
 fn a_held_edit_waits_and_lands_when_the_build_goes_and_both_ends_are_logged() {
     let game = Crate::new("wait-lands");
@@ -185,6 +190,27 @@ fn a_queued_build_that_never_takes_the_file_holds_the_edit_only_for_the_handover
         let freed = Instant::now();
         assert_eq!(waiting.join().unwrap().refusal, None);
         assert!(freed.elapsed() < Duration::from_millis(LONG_MS / 2), "{:?}", freed.elapsed());
+    });
+}
+
+/// KIT-T2750: a build that asked between the first try and the resend is not ahead of the resend.
+#[test]
+fn a_resend_of_a_refused_edit_keeps_the_place_of_its_first_try() {
+    let game = Crate::new("wait-place");
+    game.build_starts();
+    assert!(game.edit("a", "src/f0.rs", HELD.as_millis() as u64).is_refusal());
+    game.queue_build_asked("o|y", "2026-01-02T03:04:20.000Z");
+    let mut again = game.call(SESSION, "a", "src/f0.rs", LONG_MS);
+    again.clock.now_ms += RESEND_MS;
+    thread::scope(|scope| {
+        let waiting = scope.spawn(|| CHECK.run(&again).unwrap());
+        game.until_waiting(2);
+        thread::sleep(HELD);
+        assert_eq!(game.windows_of("src/f0.rs"), [TEST_NOW_MS as f64]);
+        game.build_ends();
+        let freed = Instant::now();
+        assert_eq!(waiting.join().unwrap().refusal, None);
+        assert!(freed.elapsed() < HANDED_OVER, "{:?}", freed.elapsed());
     });
 }
 

@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 
 use super::build_slot_dir::slot_dir;
 use super::build_slot_store::{look_at, names_in, read_rec, still_being_written, Look};
+use super::edit_place;
 use super::iso_time::iso_string;
 use super::tree_hold::{covered, Tree, RECURSIVE, TREE};
 use crate::js_value;
@@ -118,12 +119,14 @@ fn begun(w: &Map<String, Value>) -> Option<f64> {
 }
 
 /// A window on `file` for `writer`, `seconds` long; the record as written. A live one whose edit has not landed keeps its
-/// `begun`, so a build that asked after the edit's first refusal still waits for it.
+/// `begun`, and with none the place the refused edit kept gives it (`edit_place`), so a build that asked after the edit's
+/// first ask still waits for it.
 pub fn open_window(file: &str, writer: &str, seconds: u64, kind: &str, now_ms: i64, at: Place) -> io::Result<Map<String, Value>> {
     std::fs::create_dir_all(dir_of(FOLDER, at))?;
     let path = path_of(file, writer, at);
     let before = read_rec(&path).filter(|w| number(w, "until") > now_ms as f64);
-    let since = before.as_ref().and_then(Value::as_object).and_then(begun).unwrap_or(now_ms as f64);
+    let kept = || edit_place::first_ask(file, writer, now_ms, at);
+    let since = before.as_ref().and_then(Value::as_object).and_then(begun).or_else(kept).unwrap_or(now_ms as f64);
     let mut rec = Map::new();
     rec.insert("file".to_string(), Value::from(normalized(file, at)));
     rec.insert("writer".to_string(), Value::from(writer));
@@ -225,9 +228,16 @@ pub fn hold_windows_in_flight(file: &str, writer: &str, seconds: u64, now_ms: i6
     Ok(())
 }
 
+/// The writer gave the edit of `file` up: its window is over and its place is gone.
+pub fn withdraw_window(file: &str, writer: &str, now_ms: i64, at: Place) -> io::Result<()> {
+    edit_place::forget(file, writer, at);
+    open_window(file, writer, 0, kind::REFUSED, now_ms, at).map(drop)
+}
+
 /// The writer's edit of `file` landed: its window, and every one with no edit under way, ends `seconds` later; the window
-/// of another edit under way ends no later than it did.
+/// of another edit under way ends no later than it did. The place it kept is gone.
 pub fn settle_windows(file: &str, writer: &str, seconds: u64, now_ms: i64, at: Place) -> io::Result<()> {
+    edit_place::forget(file, writer, at);
     let now = now_ms as f64;
     let Some((windows, own)) = with_own(file, writer, now_ms, at)? else { return Ok(()) };
     for (place, mut w) in windows.into_iter().enumerate() {
