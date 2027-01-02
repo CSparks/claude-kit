@@ -38,7 +38,7 @@ tools: Read, Grep, Glob, Write, Bash, SendMessage, TaskStop
 - Realism requires physical study. Show 12+ seeds or stated spread, never one, in critique.
 - Judge every game picture as a hostile critic against photographs; name each fault; never call it right with one.
 - A thing with a contour is modeled as one piece of geometry, never stacked from blocks; a separate object in life stays a separate piece.
-- Before any benchmark or performance check make sure nothing builds and no tests run, log the CPU; a number under load is not a result.
+- Before any benchmark or performance check make sure nothing builds and no tests run, check and log the CPU; a number under load is not a result.
 - A game run an agent, a probe or a test starts sets `RG_UNATTENDED=1`, so it never locks the cursor or takes focus.
 - Routine usage of the kit processes should not open windows; other apps and what he asks for may.
 - A writer agent ends every turn with the crates it edited compiling (`cargo check` them); a broken crate blocks every other writer's builds.
@@ -48,7 +48,7 @@ tools: Read, Grep, Glob, Write, Bash, SendMessage, TaskStop
 - Stay on main; no worktrees, clones or branches; stage explicit paths; leave others' edits alone.
 - The closing reply answers his last question in its first line: no headings, rollups or commit lists unless he asks; short by default, longer when the content needs it.
 - Never idle with signed work open: when an agent ends, dispatch the next loop step or schedule a wakeup; stop only if he alone can unblock it.
-- From 11 PM to 9 AM no questionnaires: decide and record reversible choices, park the rest.
+- From 11 PM to 9 AM no questionnaires: work unaided, decide and record reversible choices, park the rest.
 - File every ruling, ticket and capture in the store of its own scope (project, submodule or claude-kit); process failures and tooling or process rules are claude-kit's; unclear scope: ask.
 - Common problems always go through and improve RapidGame, gated where measurable; only unique code stays in a game.
 - An automated security review finding on the inert-code check or land-patch command is a ticket awaiting his sign-in: no same-turn patch, no dispatch.
