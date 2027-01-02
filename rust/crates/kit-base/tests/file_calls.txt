@@ -62,7 +62,6 @@ hook-housekeeping/src/session.rs 4
 hook-live-wiring/src/lib.rs 4
 hook-open-fault-dispatch/src/live_work.rs 3
 hook-orient/src/budget.rs 2
-hook-orient/src/cost.rs 3
 hook-orient/src/live.rs 6
 hook-orient/src/memory.rs 8
 hook-orient/src/notices/alerts.rs 2
@@ -248,7 +247,7 @@ tree-changes/src/unhooked.rs 3
 hook-file-rules/src/python_stdin.rs 1
 
 # A command of the user's own: it writes stores, copies and caches at places it resolved; what its line names is a LocalPath.
-kit-build/ 54
+kit-build/ 49
 kit-builds/ 43
 kit-cap/ 2
 kit-files/ 3

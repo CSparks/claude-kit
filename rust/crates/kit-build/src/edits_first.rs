@@ -9,6 +9,7 @@ use std::time::UNIX_EPOCH;
 
 use hook_file_rules::broken_crates::{Marker, Markers};
 use kit_base::jspath::{self, Style};
+use kit_base::local_files;
 use kit_broker::build_budget::project_switch;
 use kit_broker::slots::build_slot_dir::slot_dir;
 use kit_broker::slots::cargo_scope_dirs::in_scope;
@@ -66,8 +67,8 @@ pub fn note_failed_build(scope: &[String], took_ms: i64, at: Place) {
 /// When the failed compile behind `mark` closed the sources: the latest noted one over its crate, else the mark's time.
 fn failed_at(mark: &Marker, checked_ms: i64, at: Place) -> i64 {
     let lib = jspath::join(Style::native(), &[&mark.crate_dir, "src", "lib.rs"]);
-    let noted = std::fs::read_dir(failed_dir(at)).into_iter().flatten().flatten().filter_map(|entry| {
-        let record: Value = serde_json::from_slice(&std::fs::read(entry.path()).ok()?).ok()?;
+    let noted = local_files::entries(&failed_dir(at)).into_iter().flatten().filter_map(|entry| {
+        let record: Value = serde_json::from_slice(&local_files::read(&entry.path().to_string_lossy()).ok()?).ok()?;
         let scope: Vec<&str> = record.get("scope")?.as_array()?.iter().filter_map(Value::as_str).collect();
         record.get("took")?.as_i64().filter(|took| *took <= checked_ms && in_scope(&lib, &scope))
     });
@@ -93,7 +94,7 @@ pub(crate) fn written_since(dir: &Path, since_ms: i64, counts: &dyn Fn(&Path) ->
 }
 
 fn is_fixed(mark: &Marker, failed_ms: i64) -> bool {
-    let changed = !mark.hash.is_empty() && std::fs::read(&mark.file).map_or(true, |bytes| hash_of(&bytes) != mark.hash);
+    let changed = !mark.hash.is_empty() && local_files::read(&mark.file).map_or(true, |bytes| hash_of(&bytes) != mark.hash);
     changed || written_since(Path::new(&mark.crate_dir), failed_ms, &|_| true)
 }
 

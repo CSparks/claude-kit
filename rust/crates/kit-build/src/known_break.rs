@@ -10,7 +10,7 @@ use hook_file_rules::broken_crates::{errors, judged, mark_broken, package_crates
 use hook_file_rules::crate_checks::error_files;
 use hook_file_rules::unreachable_source::is_unreachable_source;
 use kit_base::jspath::{self, Style};
-use kit_base::paths;
+use kit_base::{local_files, paths};
 use kit_broker::slots::admitted_edit::marks_in;
 use kit_broker::slots::build_slot_dir::slot_dir;
 use kit_broker::slots::cargo_scope_dirs::in_scope;
@@ -126,7 +126,7 @@ pub fn await_write(scope: &[String], flags: &[String], writer: &str, until_ms: i
 
 /// The failure that stands for a build of `scope`, `None` when it may give another answer.
 pub fn standing(scope: &[String], flags: &[String], writer: &str, now_ms: i64, at: Place) -> Option<Known> {
-    let entries = std::fs::read_dir(breaks_dir(at)).ok()?;
+    let mut entries = local_files::entries(&breaks_dir(at)).ok()?;
     let in_new: Vec<&str> = scope.iter().map(String::as_str).collect();
     // An edit on its way has not been written yet.
     if marks_in(&in_new, now_ms, at).map_or(true, |marks| !marks.is_empty()) {
@@ -134,8 +134,8 @@ pub fn standing(scope: &[String], flags: &[String], writer: &str, now_ms: i64, a
     }
     let marks = Markers::of(at.env).broken_in(scope, now_ms);
     let marked: Vec<&String> = marks.iter().map(|mark| &mark.crate_dir).collect();
-    entries.flatten().find_map(|entry| {
-        let record: Value = serde_json::from_slice(&std::fs::read(entry.path()).ok()?).ok()?;
+    entries.find_map(|entry| {
+        let record: Value = serde_json::from_slice(&local_files::read(&entry.path().to_string_lossy()).ok()?).ok()?;
         let (crates, took) = (texts(&record, "crates"), record["at"].as_i64()?);
         let compiles = |dir: &String| in_scope(&jspath::join(Style::native(), &[dir, "src", "lib.rs"]), &in_new);
         let same = now_ms - took < STANDS_MS && texts(&record, "flags") == flags && crates.iter().all(|dir| marked.contains(&dir) && compiles(dir));

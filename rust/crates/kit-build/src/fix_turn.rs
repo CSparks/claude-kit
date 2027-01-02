@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime};
 
 use hook_file_rules::broken_crates::{Marker, Markers};
 use kit_base::jspath::{self, Style};
+use kit_base::local_files;
 use kit_broker::slots::build_slot_dir::slot_dir;
 use kit_broker::slots::build_write_hold::{build_hold_conflict, HoldContext};
 use kit_broker::slots::queue_order::text;
@@ -29,7 +30,7 @@ fn turn_path(mark: &Marker, at: Place) -> String {
 }
 
 fn drop_old_turns(at: Place) {
-    for entry in std::fs::read_dir(turns_dir(at)).into_iter().flatten().flatten() {
+    for entry in local_files::entries(&turns_dir(at)).into_iter().flatten() {
         let changed = entry.metadata().and_then(|meta| meta.modified()).ok();
         if changed.and_then(|at| SystemTime::now().duration_since(at).ok()).is_some_and(|age| age > KEPT) {
             discard(&entry.path().to_string_lossy());
@@ -38,7 +39,7 @@ fn drop_old_turns(at: Place) {
 }
 
 fn read_turn(path: &str) -> Option<i64> {
-    std::fs::read_to_string(path).ok()?.trim().parse().ok()
+    local_files::read_text(path).ok()?.trim().parse().ok()
 }
 
 /// When the turn of this break began: written once, by whichever build sees the file free first.
@@ -79,7 +80,7 @@ pub fn fix_turn_window(scope: &[&str], writer: &str, now_ms: i64, at: Place) -> 
     for window in waiting {
         let on_file = marks.iter().filter(|m| !m.hash.is_empty() && m.file.eq_ignore_ascii_case(text(&window, "file")));
         for mark in on_file {
-            let same_bytes = std::fs::read(&mark.file).is_ok_and(|bytes| hash_of(&bytes) == mark.hash);
+            let same_bytes = local_files::read(&mark.file).is_ok_and(|bytes| hash_of(&bytes) == mark.hash);
             if same_bytes && has_turn(mark, text(&window, "writer"), now_ms, at)? {
                 return Ok(Some(window));
             }

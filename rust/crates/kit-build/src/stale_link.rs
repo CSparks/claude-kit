@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 
 use kit_base::guarded_delete::{is_plain_folder, remove_folder_beneath};
 use kit_base::jspath::{self, Style};
+use kit_base::local_files;
 use kit_broker::slots::build_slot_dir::slot_dir;
 use kit_broker::slots::write_window::Place;
 use kit_store::tool_writes::hash_of;
@@ -198,7 +199,7 @@ fn locks_of(profile: &Path) -> Result<Vec<File>, String> {
         name.starts_with(".cargo") && name.ends_with("lock")
     };
     let lock = |path: PathBuf| {
-        let file = File::options().read(true).write(true).open(&path).map_err(|why| format!("{}: {why}", path.display()))?;
+        let file = local_files::open(&path.to_string_lossy()).map_err(|why| format!("{}: {why}", path.display()))?;
         match file.try_lock() {
             Ok(()) => Ok(file),
             Err(TryLockError::WouldBlock) => Err(format!("another cargo uses {}", profile.display())),
@@ -213,7 +214,7 @@ fn locks_of(profile: &Path) -> Result<Vec<File>, String> {
 fn clear_one(profile: &Path, one: &Asking) -> (usize, usize, Vec<String>) {
     let (incremental, built) = (profile.join("incremental"), profile.join("deps"));
     let stays = |why: String| (0, 0, vec![why]);
-    if let Some(linked) = [&incremental, &built].into_iter().find(|dir| dir.exists() && !is_plain_folder(dir)) {
+    if let Some(linked) = [&incremental, &built].into_iter().find(|dir| local_files::exists(&dir.to_string_lossy()) && !is_plain_folder(dir)) {
         return stays(format!("{} is a link", linked.display()));
     }
     let is_of_it = |unit: &PathBuf| name_of(unit).rsplit_once('-').is_some_and(|(owner, _)| owner == one.name);
@@ -222,7 +223,7 @@ fn clear_one(profile: &Path, one: &Asking) -> (usize, usize, Vec<String>) {
         return stays(format!("{} has no units kept there", one.name));
     }
     let mut gone_libraries = 0;
-    for file in one.libraries.iter().map(|name| built.join(name)).filter(|file| file.exists()) {
+    for file in one.libraries.iter().map(|name| built.join(name)).filter(|file| local_files::exists(&file.to_string_lossy())) {
         if let Err(why) = std::fs::remove_file(&file) {
             return (0, gone_libraries, vec![format!("{} cannot be deleted: {why}", file.display())]);
         }
@@ -245,7 +246,7 @@ fn memory_of(at: Place, profile: &Path, one: &Asking) -> PathBuf {
 }
 
 fn was_cleared(memory: &Path, scope: &[String]) -> bool {
-    let record: Option<Value> = std::fs::read(memory).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    let record: Option<Value> = local_files::read(&memory.to_string_lossy()).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
     record.and_then(|record| record["at"].as_i64()).is_some_and(|at| !changed(scope, &[], at))
 }
 
@@ -260,7 +261,7 @@ fn name_of(path: &Path) -> String {
 }
 
 fn entries(dir: &Path) -> Vec<PathBuf> {
-    std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()).collect()
+    local_files::entries(&dir.to_string_lossy()).into_iter().flatten().map(|entry| entry.path()).collect()
 }
 
 /// Clears what the failed link in `log` leaves in doubt and says so, with `then` behind it where something went.

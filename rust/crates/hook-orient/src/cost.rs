@@ -4,7 +4,7 @@
 use kit_background_facts::{Kind, Run};
 use kit_base::jspath::{self, Style};
 use kit_base::stat_cache::{cache_dir, mtime_ms, path_key, stat_cached, FileStat};
-use kit_base::Env;
+use kit_base::{local_files, Env};
 use serde_json::Value;
 
 use crate::Ctx;
@@ -23,7 +23,7 @@ pub fn tokens(text: &str) -> usize {
 }
 
 fn read(file: &str) -> String {
-    std::fs::read(file).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default()
+    local_files::read(file).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default()
 }
 
 fn description(text: &str) -> &str {
@@ -35,15 +35,15 @@ fn description(text: &str) -> &str {
 fn listings(env: &Env, kit: &str) -> String {
     let mut sources = Vec::new();
     for folder in ["skills", "agents"] {
-        let Ok(entries) = std::fs::read_dir(join(&[kit, folder])) else { continue };
-        let mut names: Vec<String> = entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let Ok(entries) = local_files::entries(&join(&[kit, folder])) else { continue };
+        let mut names: Vec<String> = entries.map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         names.sort();
         for name in names {
             let file = if folder == "skills" { join(&[kit, folder, &name, "SKILL.md"]) } else { join(&[kit, folder, &name]) };
             if !file.ends_with(".md") {
                 continue;
             }
-            if let Ok(meta) = std::fs::metadata(&file) {
+            if let Ok(meta) = local_files::metadata(&file) {
                 sources.push(FileStat { path: file, name, mtime_ms: mtime_ms(&meta), size: meta.len() });
             }
         }
@@ -76,8 +76,8 @@ fn files(ctx: &Ctx) -> usize {
 const FIRST_ANSWER_WITHIN: usize = 400;
 
 /// The input tokens of the first request a transcript records.
-fn first_request(file: &std::path::Path) -> Option<u64> {
-    let lines = std::io::BufReader::new(std::fs::File::open(file).ok()?);
+fn first_request(file: &str) -> Option<u64> {
+    let lines = std::io::BufReader::new(local_files::open(file).ok()?);
     let usage = std::io::BufRead::lines(lines).take(FIRST_ANSWER_WITHIN).map_while(Result::ok).find_map(|line| {
         let entry: Value = serde_json::from_str(&line).ok()?;
         (entry.get("type")? == "assistant").then(|| entry.get("message")?.get("usage").cloned())?
@@ -91,12 +91,14 @@ fn whole(ctx: &Ctx) -> Option<u64> {
     let encoded = jspath::resolve(Style::native(), &ctx.call.cwd, &[&ctx.root]).replace([':', '\\', '/', ' '], "-");
     let folder = join(&[&ctx.call.env.home_dir(), ".claude", "projects", &encoded]);
     let own = ctx.call.payload.get("session_id").and_then(Value::as_str).unwrap_or("");
-    let mut files: Vec<_> = std::fs::read_dir(folder)
+    let mut files: Vec<_> = local_files::entries(&folder)
         .ok()?
-        .flatten()
         .map(|entry| entry.path())
         .filter(|path| path.extension().is_some_and(|e| e == "jsonl") && path.file_stem().is_some_and(|stem| stem != own))
-        .filter_map(|path| Some((std::fs::metadata(&path).ok()?.modified().ok()?, path)))
+        .filter_map(|path| {
+            let path = path.to_string_lossy().into_owned();
+            Some((local_files::metadata(&path).ok()?.modified().ok()?, path))
+        })
         .collect();
     files.sort_by(|a, b| b.0.cmp(&a.0));
     files.iter().take(3).find_map(|(_, path)| first_request(path))
