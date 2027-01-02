@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { familyOf, mainThreadNotice } from './coordination-model.mjs';
 import { readLadder, resolveJob, KIT_ROOT } from './dispatch-ladder.mjs';
 import { adopted, cleanup, hook, reporter } from '../hooks/test-harness.mjs';
+import { rulesInFull } from '../hooks/lib/rule-block.mjs';
 
 const { ok, done } = reporter('coordination-model');
 
@@ -31,7 +32,7 @@ try {
   ok('orient is silent for a sonnet main thread', !/main thread runs/.test(hook('orient.mjs', { model: 'claude-sonnet-5-5' }, repo).out));
   ok('orient is silent when the harness reports no model', !/main thread runs/.test(hook('orient.mjs', {}, repo).out));
 
-  const base = readFileSync(join(KIT_ROOT, 'docs', 'rules', 'contract.md'), 'utf8');
+  const base = rulesInFull();
   const dispatchRules = readFileSync(join(KIT_ROOT, 'commands', 'dispatch-rules.md'), 'utf8');
   ok('the dispatch rules state the planning-versus-coordination rule and no longer name opus and fable orchestrators; the base coordinates on sonnet and points there', /Planning is separate from\s+coordination/.test(dispatchRules) && /KIT-D098/.test(dispatchRules) && !/Opus and fable are the\s+orchestrator models/.test(base + dispatchRules) && /coordinates on sonnet/.test(base) && base.includes('`/dispatch-rules`'));
 } finally { cleanup(); }

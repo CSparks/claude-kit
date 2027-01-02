@@ -21,8 +21,8 @@ check('the wait rule opens a saved output file with Read, never grep, tail or ca
 check('the wait rule names head, the last lines by Read offset and the q search of a saved log (KIT-T1551)', /nor head/.test(rule) && /last lines are Read with offset/.test(rule) && rule.includes('`q code <text> --dir <file>`') && /own summary flag/.test(rule));
 check('KIT-T1616: the wait rule searches a saved log with the Grep tool on that one file, filters own output inline, and never chains a filter of the saved file',
   /the Grep tool with that one file as its path/.test(rule) && /filter a command's own output inline with no file/.test(rule) && /read it in a separate Read or Grep call/.test(rule) && /never a filter of the saved file chained in the call that wrote it/.test(rule));
-const agents = readdirSync(join(ROOT, 'agents')).filter((f) => f.endsWith('.md') && f !== 'README.md');
-check('every agent definition carries the new wait rule verbatim', agents.length >= 10 && agents.every((a) => readFileSync(join(ROOT, 'agents', a), 'utf8').includes(rule.trim())));
+const agents = readdirSync(join(ROOT, 'agents')).filter((f) => f.endsWith('.md') && f !== 'README.md').map((a) => readFileSync(join(ROOT, 'agents', a), 'utf8')).filter((text) => !/^runs: nothing$/m.test(text));
+check('every agent definition that runs something carries the wait rule verbatim', agents.length >= 10 && agents.every((text) => text.includes(rule.trim())));
 
 const SWEEP = /scratch asset root under `?target\/`?/;
 check('the implementer definition carries the data-file sweep recipe', SWEEP.test(readFileSync(join(ROOT, 'agents', 'implementer.md'), 'utf8')));

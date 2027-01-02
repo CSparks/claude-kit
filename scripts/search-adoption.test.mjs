@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { adopted, cleanup, hook } from '../hooks/test-harness.mjs';
+import { rulesInFull } from '../hooks/lib/rule-block.mjs';
 
 const KIT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => readFileSync(join(KIT, rel), 'utf8');
@@ -57,8 +58,8 @@ test('dispatching commands tell every brief to search with q', () => {
 });
 
 test('the base contract names q as THE search tool and the kit-feature escape', () => {
-  const base = read('docs/rules/contract.md');
-  assert.match(base, /## q is THE search tool — never grep or rg/);
+  const base = rulesInFull();
+  assert.match(read('user-config/CLAUDE.global.md'), /^- Search with `q` .*never local grep, rg, awk or sed/m);
   assert.match(base, /cap feature "q: …" --project claude-kit/);
 });
 

@@ -345,6 +345,7 @@ fn record_refusals(ran: &mut [Ran], call: &Call) {
         };
         let lead = if refusal.agent.is_empty() { None } else { strictness::subagent_lead(&strictness::read_events(&call.env), &refusal) };
         strictness::record_block(&call.env, &refusal, project, line, call.clock.now_ms);
+        kit_store::rules::shown::note_refusal(&call.env, &refusal.session, &refusal.agent);
         if let Some(lead) = lead {
             one.row.outcome.stderr = format!("{lead}\n{text}");
         }

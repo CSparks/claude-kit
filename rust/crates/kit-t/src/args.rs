@@ -1,7 +1,9 @@
 //! The options of a `t` command line. They may stand anywhere among the words.
 
 /// Options that stand alone.
-const SWITCHES: [(&str, &str); 9] = [
+const SWITCHES: [(&str, &str); 11] = [
+    ("--sync", "sync"),
+    ("--check", "check"),
     ("--human", "human"),
     ("--lapsed", "lapsed"),
     ("--append", "append"),
@@ -13,7 +15,15 @@ const SWITCHES: [(&str, &str); 9] = [
     ("--help", "help"),
 ];
 /// Options that take the next word.
-const VALUED: [(&str, &str); 39] = [
+const VALUED: [(&str, &str); 47] = [
+    ("--id", "id"),
+    ("--topic", "topic"),
+    ("--tier", "tier"),
+    ("--act", "act"),
+    ("--project", "project"),
+    ("--reader", "reader"),
+    ("--gate", "gate"),
+    ("--source", "source"),
     ("--note", "note"),
     ("--fixed-commit", "fixedCommit"),
     ("--remaining", "remaining"),

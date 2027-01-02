@@ -14,7 +14,7 @@ import { TOKENS } from './lib/gate-tokens.mjs';
 import { bundleLabel, bundledOptions, bundleShortfalls, unnamedParts } from './lib/question-bundle.mjs';
 import { unexplainedTerms } from './lib/question-terms.mjs';
 import { summaryBundleProblems } from './lib/question-explain-audit.mjs';
-import { RULES } from './lib/rule-block.mjs';
+import { rulesInFull } from './lib/rule-block.mjs';
 
 const { ok, done } = reporter('question-bundle-gate');
 const GATE = 'question-bundle-gate.mjs';
@@ -133,7 +133,7 @@ try {
   const protocol = gateText('question');
   ok('q gates question lists the check, the tag form and the hook', protocol.includes('question-bundle') && protocol.includes(TOKENS.bundleChecked.form) && GATES.question.checks.some((c) => c.tokens.includes(TOKENS.bundleChecked)) && GATES.question.hooks.includes('question-bundle-gate'));
   ok('the compaction digest names the tag', gateDigest().join('\n').includes('[bundle-checked:'));
-  ok('the standing rules carry the explain-each-question rule', RULES.some((r) => /defines each term of art.*effect and cost.*no option bundles several decisions/.test(r)));
+  ok('the kit\'s rules carry the explain-each-question rule', /defines each term of art.*effect and cost.*no option bundles several decisions/.test(rulesInFull()));
 } finally {
   cleanup();
 }

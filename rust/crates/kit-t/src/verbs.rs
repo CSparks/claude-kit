@@ -8,7 +8,7 @@ use kit_store::t_session::{edit_session, write_session, Edit, WriteOptions};
 
 use crate::filing::ask_again;
 use crate::item_file::{find, find_with_front};
-use crate::{comments, config, config_edit, create, criteria, decision, edit, files, inbox, link, move_item, new, questions, receipt, red_tests, status};
+use crate::{comments, config, config_edit, create, criteria, decision, edit, files, inbox, link, move_item, new, questions, receipt, red_tests, rule, status};
 use crate::{thrown, usage, Done, Stop, Task};
 
 /// The options a comment takes: any other is likely meant for another verb.
@@ -39,6 +39,7 @@ pub fn act(verb: &str, task: &mut Task) -> Done {
         "move" => move_item::move_item(task),
         "receipt" => receipt::receipt(task),
         "red-by-design" => red_tests::red_by_design(task),
+        "rule" => rule::rule(task),
         "config" => config_edit::config(task),
         _ => Err(Stop::misused(format!("t: unknown subcommand '{verb}'\n{}", usage::ALL))),
     }

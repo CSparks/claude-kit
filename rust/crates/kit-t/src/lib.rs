@@ -25,6 +25,7 @@ mod questions;
 mod receipt;
 mod red_tests;
 mod reserve;
+mod rule;
 mod status;
 mod usage;
 mod verbs;

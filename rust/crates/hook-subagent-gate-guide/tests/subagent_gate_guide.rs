@@ -1,10 +1,10 @@
-//! The cases of the JavaScript tests that read this hook's own output (agent-gate-guide, rule-block, blocks-hit-check
-//! and subagent-guide-size), each context also compared with the JavaScript hook on the same payload.
+//! The cases of the JavaScript tests that read this hook's own output (agent-gate-guide, blocks-hit-check and
+//! subagent-guide-size). After the rules, which only the Rust hook gives by the kind of agent (KIT-T2747), each context is
+//! also compared with the JavaScript hook on the same payload.
 
 use hook_core::testing::TestCall;
 use hook_parity::{compare, Report, Side};
 use hook_session_rules::blocks_hit::BLOCKS_HIT_RULE;
-use hook_session_rules::rule_block::read_rule_block;
 use hook_subagent_gate_guide::CHECK;
 use serde_json::{json, Value};
 
@@ -27,12 +27,21 @@ fn tracked_manifest(side: &Side) {
 }
 
 fn agrees(report: &Report) {
-    assert_eq!(report.first_difference, None, "{report:#?}");
-    assert_eq!(report.javascript.status, 0, "{report:#?}");
+    assert_eq!((report.javascript.status, report.rust.status), (0, 0), "{report:#?}");
+    let after_rules = |outcome: &hook_parity::Outcome| {
+        let (_, rest) = outcome.stdout.split_once(&BLOCKS_HIT_RULE[..40])?;
+        // The two runs have a folder each.
+        Some(rest.split("export PATH=").next()?.to_string())
+    };
+    assert_eq!(after_rules(&report.rust), after_rules(&report.javascript), "{report:#?}");
 }
 
 fn context(report: &Report) -> String {
-    let printed: Value = serde_json::from_str(&report.rust.stdout).expect("one JSON document");
+    context_of(&report.rust.stdout)
+}
+
+fn context_of(stdout: &str) -> String {
+    let printed: Value = serde_json::from_str(stdout).expect("one JSON document");
     assert_eq!(printed["hookSpecificOutput"]["hookEventName"], "SubagentStart");
     printed["hookSpecificOutput"]["additionalContext"].as_str().expect("context").to_string()
 }
@@ -42,13 +51,28 @@ fn a_plain_repo_gets_the_rules_the_report_rule_and_the_guide_in_order() {
     let report = compare(CHECK, |_| {}, start);
     agrees(&report);
     let added = context(&report);
-    let block = read_rule_block(&hook_parity::kit_root()).expect("the kit's rules").text();
-    assert!(added.starts_with(&format!("{block}\n{BLOCKS_HIT_RULE}\n")), "{added}");
+    assert!(added.starts_with("=== STANDING RULES (writer agent) ===\n") && added.contains(&format!("\n{BLOCKS_HIT_RULE}\n")), "{added}");
+    assert!(!added.contains("AskUserQuestion") && !added.contains("RapidGame"), "rules of others: {added}");
     let at = |part: &str| added.find(part).unwrap_or_else(|| panic!("missing: {part}"));
     assert!(at("waits by itself, up to 240 s") < at("`builds --log [project]") && at("`builds --log [project]") < at(BLOCKS_HIT_RULE));
     assert!(at(BLOCKS_HIT_RULE) < at("REFUSED SHELL SEARCH OR READ"));
     assert!(added.contains(&format!("'{SESSION}|{AGENT}'")) && !added.contains("build-shims"), "{added}");
     assert!(added.len() <= CEILING, "{} bytes", added.len());
+}
+
+#[test]
+fn an_agent_whose_definition_carries_its_rules_gets_none_and_a_reader_gets_its_own() {
+    let of = |kind: &str| {
+        let report = compare(CHECK, |_| {}, |side| {
+            let mut payload = start(side);
+            payload["agent_type"] = json!(kind);
+            payload
+        });
+        context(&report)
+    };
+    assert!(of("claude-kit:implementer").starts_with(BLOCKS_HIT_RULE));
+    let reader = of("Explore");
+    assert!(reader.starts_with("=== STANDING RULES (read-only agent) ===") && reader.contains("Search with `q`") && !reader.contains("crates it edited"), "{reader}");
 }
 
 #[test]
@@ -131,5 +155,5 @@ fn rules_that_cannot_be_read_fail_the_check() {
     }
     let verdict = call.run(CHECK);
     let error = verdict.expect_err("no rules").to_string();
-    assert!(error.contains("rule-block.mjs"), "{error}");
+    assert!(error.contains("register.tsv"), "{error}");
 }

@@ -18,10 +18,10 @@ use crate::index::{Indexes, Source};
 use crate::show::{shown, Shown};
 use crate::fts::Found;
 use crate::work::{self, help, How};
-use crate::{fts, gap_hints, lines, records, registry, row, unserved, value, Stop};
+use crate::{fts, gap_hints, lines, records, registry, row, rules, unserved, value, Stop};
 
-/// The verbs this program answers beside those about work items. The JavaScript has no `records` and no `value`.
-pub const ANSWERED: &[&str] = &["code", "sym", "file", "lines", "value", "show", "gates", "fts", "records"];
+/// The verbs this program answers beside those about work items. The JavaScript has no `records`, no `rules` and no `value`.
+pub const ANSWERED: &[&str] = &["code", "sym", "file", "lines", "value", "show", "gates", "rules", "fts", "records"];
 /// The option that stands for the verb `topic`, whatever verb is named.
 const TOPIC: &str = "--topic";
 /// The options these verbs take; any other is filed as a gap by the JavaScript.
@@ -133,6 +133,7 @@ fn answer(ctx: &Rc<Ctx>, line: &Line, place: &Place, now_ms: i64) -> Result<Answ
             let judged = dry_run(ctx, args, root, forced)?;
             return judged.map_or_else(|| gates(ctx, args, root).map(Answer::Text), |answer| Ok(Answer::Judged(answer)));
         }
+        "rules" => return rules::rules(ctx, args, root).map(Answer::Text),
         "fts" => return search_store(ctx, line, args, place),
         "records" => return records::records(ctx, args, line.json, now_ms).map(|(text, notes)| Answer::Found(Found { text, notes })),
         _ => {}

@@ -12,6 +12,7 @@ import { questionGateWired } from './question-gate-wiring.mjs';
 import { runGates } from '../scripts/q-gates.mjs';
 import { GATES, gateText } from './lib/gate-protocol.mjs';
 import { standaloneProblems } from './lib/question-standalone.mjs';
+import { rulesInFull } from './lib/rule-block.mjs';
 
 const { ok, done } = reporter('question-standalone-gate');
 const GATE = 'question-standalone-gate.mjs';
@@ -88,7 +89,7 @@ try {
 
   const protocol = gateText('question');
   ok('q gates question lists the check and the hook', protocol.includes('question-standalone') && protocol.includes('makes sense alone') && GATES.question.hooks.includes('question-standalone-gate'));
-  const globalSource = readFileSync(join(ROOT, 'docs', 'rules', 'contract.md'), 'utf8');
+  const globalSource = rulesInFull();
   ok('the global questionnaire protocol names the rule, the gate and the process failure', /dialog still makes sense alone \(KIT-D182/.test(globalSource) && globalSource.includes('`question-standalone`') && /stored only as a narration copy is a process failure/.test(globalSource.replace(/\s+/g, ' ')));
   ok('KIT-T1747: the global protocol and q gates question give the closing-reply remedy for a narration copy', /restate the whole summary in the turn's closing reply/.test(globalSource.replace(/\s+/g, ' '))
     && protocol.includes("restate the whole summary in the turn's closing reply"));

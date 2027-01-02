@@ -23,7 +23,7 @@ use crate::{cap_text, inbox, thrown, usage, Done, Stop, Task};
 
 const SLUG_LETTERS: usize = 64;
 pub const WHY: &str = "**Why:**";
-const RULE_STEP: &str = "STANDING RULES: if this is a tooling or process rule he stated, add one line to the block the same turn: hooks/lib/rule-block.mjs (RULES) in the claude-kit checkout, then agents/*.md via `node scripts/sync-rule-block-agents.mjs` (the rule-block test checks them); `cap feature \"standing rules block: <rule>\" --project claude-kit` and dispatch the kit agent.";
+const RULE_STEP: &str = "RULES: if this is a tooling or process rule he stated, it goes into the rule register the same turn: `t rule \"<what to do, one line>\" --id <name> --topic <topic> --source <this id>` in the claude-kit checkout, looked up by default, or shown when its work begins with --act <act> (q rules kit); from another project `cap feature \"rule: <rule>\" --project claude-kit` and dispatch the kit agent.";
 
 struct Draft {
     title: String,

@@ -104,7 +104,8 @@ try {
   const rule = readFileSync(join(ROOT, 'docs', 'wait-rule.md'), 'utf8');
   const agents = execFileSync('git', ['ls-files', 'agents'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter((x) => x.endsWith('.md') && !x.endsWith('README.md'));
   ok('KIT-T1104: the rule names the 180 s harness window, the 170 s run limit and the moved-to-background procedure', /at 180 s whatever its `timeout`/.test(rule) && /about 170 s/.test(rule) && /"moved to the background"[^\n]*Handoff/.test(rule) && !/5 minutes is scoped/.test(rule));
-  ok('every agent definition carries docs/wait-rule.md verbatim', agents.length >= 10 && agents.every((a) => readFileSync(join(ROOT, a), 'utf8').includes(rule)));
+  const runs = agents.map((a) => readFileSync(join(ROOT, a), 'utf8')).filter((text) => !/^runs: nothing$/m.test(text));
+  ok('every agent definition that runs something carries docs/wait-rule.md verbatim', runs.length >= 10 && runs.every((text) => text.includes(rule)));
   ok('work and drain briefs carry the wait rule', ['commands/work.md', 'commands/drain.md'].every((c) => readFileSync(join(ROOT, c), 'utf8').includes('docs/wait-rule.md')));
 } finally {
   cleanup();

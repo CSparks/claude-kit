@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use hook_core::{Answer, Budget, Call, Check, Verdict};
-use hook_session_rules::rule_block::{read_rule_block, rules_apart};
+use hook_session_rules::rule_block::{rules_apart, rules_message};
 use kit_background_facts::Facts;
 use kit_store::agent_gate_guide::DECISION_SEARCH_STEP;
 
@@ -120,8 +120,8 @@ fn rules(ctx: &mut Ctx) {
     if rules_apart(&ctx.call.env) {
         return;
     }
-    match read_rule_block(&ctx.call.kit_root) {
-        Ok(block) => ctx.out.push(block.text()),
+    match rules_message(&ctx.call.kit_root) {
+        Ok(rules) => ctx.out.push(rules),
         Err(error) => ctx.faults.push(("rule-block", error)),
     }
 }

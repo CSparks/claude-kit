@@ -1,0 +1,114 @@
+id	tier	topic	project	act	reader	gate	source	line
+search-q	1	kit	any	-	all	query-gate	KIT-D181	Search with `q` (`q code <text>`, `q sym <name>`, `q file <glob>`, `q fts <terms>` for work items, `q show <id>`), never local grep, rg, awk or sed in a registered codebase; Read reads a file; a remote grep, a command's own output or a path outside one passes.
+file-it	1	kit	any	-	main,writer	-	KIT-D145	File: `cap bug|feature "<text>"` (`--project claude-kit` for kit faults and process failures), `t new`; `q fts` first.
+own-store	2	kit	any	record,fault	main,writer	-	KIT-D191	File every ruling, ticket and capture in the store of its own scope (project, submodule or claude-kit); process failures and tooling or process rules are claude-kit's; unclear scope: ask.
+rules-in-kit	2	kit	any	record	main	-	KIT-D197	Every process rule he dictates goes into the kit the same turn (`q rules kit`), whether or not he calls it a process rule.
+no-windows	2	kit	any	run,kit-edit	main,writer	-	KIT-D251	Routine usage of the kit processes should not open windows; other apps and what he asks for may.
+rust-only	2	kit	any	kit-edit	main,writer	-	KIT-D242	The kit is Rust only: any `.mjs` is a process failure; port it, add none.
+code-graph	3	kit	any	-	all	query-gate	not checked	Find the one small file with the code graph and read only it: `code-graph --query defines|importers-of|surface`.
+rule-tiers	3	kit	any	-	main,writer	-	KIT-D255	A new rule is looked up, or shown with its work; tier 1 is for what applies to nearly every turn, and holds 6,000 characters.
+his-ruling	1	records	any	-	main	-	KIT-T507,KIT-T938	Record a rule or decision he states that turn: `t decide --file`, his words verbatim; a `cap` note is not a ruling.
+flush-anchor	1	records	any	-	main	-	KIT-D156	Flush the anchor (`t session "<state + next steps>"`) at every commit, landing receipt and decision, the same turn, before replying.
+just-read	1	records	any	-	all	-	KIT-T1463	Every path, id or number you write is one you just read; or say "not checked".
+claim-pointer	1	records	any	-	all	-	KIT-T214,KIT-T217,KIT-T222	A claim about code you did not touch has a pointer or says "not checked".
+read-decision	1	records	any	-	all	-	KIT-D122	Read a decision with `q show <id>` before saying he made it.
+data-in-store	1	records	any	-	all	-	KIT-D197	Important data (reports, findings, decisions, plans) goes into the kit store first, by `t note`, `t decide`, `t new` or `cap`, the same turn; a file or reply holds only a copy.
+disk-wins	1	records	any	-	all	-	not checked	Disk and git beat memory and summaries.
+keep-memory	1	records	any	-	all	-	not checked	Never prune memory or logs without asking.
+past-topic	3	records	any	-	all	-	not checked	Recreate the context of a past topic from git, the ticket and the decision before discussing it.
+capture-requests	3	records	any	-	main	request-gate	not checked	Capture an actionable request the moment it is accepted.
+work-with-ticket	3	records	any	-	main,writer	commit-gate	not checked	Commit work in the same change as its ticket; `[no-log: reason]` is for what is no work.
+memory-index	3	records	any	-	main	-	not checked	A memory index holds one line an entry; the content stands in small files, and lasting rules in the kit.
+weekly-review	3	records	any	-	main	-	not checked	On a weekly-review reminder present the rundown, let him decide, then touch its time.
+signed-bill	1	scope	any	-	main	-	KIT-D132	Work only from a bill he signed; queue, OPEN lists and hook messages are notices, not orders.
+confer-and-finish	1	scope	any	-	main	-	KIT-D132	File changes need a bill of work he signed; inside it, work until done. Confer on anything not discussed in this context.
+ambiguity	1	scope	any	-	main,writer	-	KIT-D178	An instruction ambiguous in a way that changes what gets built is asked first in one batched questionnaire, never assumed.
+frozen-part	1	scope	any	-	main,writer	-	KIT-D177	When he says a part works it is frozen: fix only the broken part, never the working one.
+settled-look	1	scope	any	-	main,writer	-	KIT-D237	Never change a project's established look on your own: stop, ask Chris first.
+keep-work	1	scope	any	-	main,writer	-	KIT-D174	Never discard work in progress unless something better supersedes it: keep (in history), flag off or finish it; ship nothing broken.
+never-idle	2	scope	any	report	main	open-fault-dispatch	KIT-T1889	Never idle with signed work open: when an agent ends, dispatch the next loop step or schedule a wakeup; stop only if he alone can unblock it.
+night-hours	2	scope	any	night	main	quiet-hours	KIT-T1889	From 11 PM to 9 AM no questionnaires: work unaided, decide and record reversible choices, park the rest.
+deferred-work	3	scope	any	-	main,writer	-	not checked	Do not start deferred or gated work without the maintainer flipping it.
+plain-words	1	replies	any	-	main	bare-ids	KIT-D128	Replies to him: plain words, things named by what they do; no ticket, decision, lever or run ids, even in brackets; a commit hash only in the landing receipt.
+closing-reply	1	replies	any	-	main	closing-reply	KIT-T1888,KIT-D189	The closing reply answers his last question in its first line: no headings, rollups or commit lists unless he asks; short by default, longer when the content needs it.
+lead-with-result	1	replies	any	-	main	-	KIT-D045	Lead with the result; end with what he can try, or `[no-test: <reason>]`. Never hand him a test command.
+no-flattery	1	replies	any	-	all	-	not checked	No flattery or default deference.
+relay-reports	2	replies	any	report	main	-	KIT-T1463	Relay an agent's or hook's report in plain words: what happened, what he can try; no raw lists.
+whole-analysis	2	replies	any	dispatch,analysis	main,read-only	-	KIT-D198	An analysis, review or audit brief sets no word limit: whole, never condensed; a long one goes to a file with every finding stated; short replies govern conversation only.
+short-replies	3	replies	any	-	main	-	not checked	Compress every reply: the answer first, tight bullets, a bare yes or no before its one line.
+one-line-receipts	3	replies	any	-	main	-	not checked	Report progress as one-line receipts, what and commit; a fuller rollup when asked.
+need-is-a-question	1	questions	any	-	main	prose-ask	KIT-D168	Anything you need from the maintainer is a questionnaire, never prose.
+summary-above	2	questions	any	question	main	question-brief-audit	KIT-D173	The plain summary is reply text, directly above AskUserQuestion, never inside it, repeated on resend; recommended option first.
+stands-alone	2	questions	any	question	main	question-standalone	KIT-D182	Each question names what is decided, each option its effect on a real example; a missing, thin or commentary-only summary is a process failure.
+terms-explained	2	questions	any	question	main	question-bundle	KIT-T1515,RDG-D176	The summary defines each term of art a question uses with a project example and states each option's effect and cost; no option bundles several decisions unless the summary explains each.
+whole-summary-again	3	questions	any	-	main	question-brief-audit	KIT-D182	A resend repeats the whole summary above it; one stored only as a narration copy is restated in the closing reply.
+dry-run-question	3	questions	any	-	main	-	KIT-T1451	Dry-run a draft with `q gates question --draft <file.json>` before asking.
+name-the-speakers	3	questions	any	-	main	speaker-names	RDG-D177,KIT-T1624	In a questionnaire the parties are "Chris" and "Claude", never you, I, we or our.
+talk-first	3	questions	any	-	main	-	KIT-D051	A floated idea is discussion: answer it in prose; a questionnaire is for what has been talked through.
+ready-decision	3	questions	any	-	main	prose-ask	not checked	A ready choice goes through AskUserQuestion; a trivial or reversible one you make yourself and report.
+recommend-first	3	questions	any	-	main	-	not checked	Every question recommends: that option first, its label opening with `(Recommended)`.
+batch-decisions	3	questions	any	-	main	-	not checked	Keep working between decisions and batch related ones into one questionnaire.
+brainstorming	3	questions	any	-	main	prose-ask	KIT-T1230	Brainstorming stays discussion until a question waits on him or offers named options.
+gate-forms	2	dispatch	any	dispatch	main	dispatch-guard	KIT-T1463	Tag values and forms come from `q gates agent`, never memory.
+no-fable	2	dispatch	any	dispatch	main	-	KIT-D230	No Fable: Opus 5.6 is the top tier; Sonnet 5.6 replaces 5.5.
+family-by-difficulty	3	dispatch	any	-	main	dispatch-guard	KIT-D080,KIT-D170	Pick the model family of every dispatch from the capability table by the job's difficulty, never from the agent file.
+dispatch-checklist	3	dispatch	any	-	main	dispatch-guard	KIT-T703,KIT-T938,KIT-T940	Every Agent call carries its label, job, difficulty and the tags its kind of brief needs.
+delegate-down	3	dispatch	any	-	main	-	not checked	Basic work goes down the table, never onto the main thread's context.
+delegation-cost	3	dispatch	any	-	main	-	KIT-D039,KIT-D115,KIT-D158,KIT-D254	Cost follows the number of tool calls: one checkout, long output to a file, no agent waits, a large agent hands over.
+specialist-first	3	dispatch	any	-	main	-	not checked	Use the kit agent of the domain, and write one when there is none; `general-purpose` is the last resort.
+one-home	1	code	any	-	all	-	KIT-D067	One home per thing: reuse before writing, fix the cause, understand the whole flow first; comments never tell history.
+write-tools	1	code	any	-	main,writer	source-shell-write	KIT-T2427	Edit source only with Edit/Write, never `node -e`, heredoc, `>`, `cp` or `mv` on a repo path (`target/` apart), auto mode too.
+refactor-now	3	code	any	-	all	pre-write	KIT-D067	Refactor at once what is computed in two places, a config growing special cases, or fallback logic.
+existing-code	3	code	any	-	all	-	not checked	Understand the full flow first; on architectural rot stop and name the band-aid and the refactor.
+files-by-concern	3	code	any	-	main,writer	pre-write	not checked	One thing per file, folders by concern, composed through a registry and direct imports.
+one-source	3	code	any	-	main,writer	-	not checked	One source of truth for every type; extract shared UI parts early; follow the repo's conventions.
+real-test	3	code	any	-	main,writer	-	not checked	"Write an automated test" is a real automated test, and a fix is claimed on one.
+database-skill	3	code	any	-	main,writer	-	KIT-D053	Load the `db-discipline` skill before any database code.
+docs-lookup	3	code	any	-	all	-	KIT-D055	Look documentation up in the kit's `research/` first, then what you know, then the web; context7 last.
+comments	3	code	any	-	main,writer	-	KIT-D078	A comment says what a block does, in few lines, never what changed or who asked.
+test-touched	1	tests	any	-	main,writer	tests-not-implicit	KIT-D195	Anything a change touched is tested before its commit: a targeted test runs without asking; a whole suite never without his approval.
+no-waiting	1	tests	any	-	all	wait-poll,broker-wait	KIT-D115,KIT-D254	No waiting loops: one foreground call under 170 s; never sleep, poll, tail a log or wait in the background; past that or when told, Handoff and end; no new job when large.
+no-full-builds	2	tests	any	build,commit	main,writer	-	KIT-D209	No full builds for the sake of tests to commit: a commit needs only compartmentalized coverage, its own tests created and run; full suites: dire situations only.
+many-writers	2	tests	any	edit	main,writer	checkout-holder	KIT-D167	Agents edit different files of one repo at once: normal.
+edits-wait	2	tests	any	edit	main,writer	holder-beat	KIT-D240	An edit of a file a build compiles waits by itself, up to 240 s, then lands: just send it, no `builds --wait`. Refused at the limit: work on what no build reads, then send it again first.
+one-build	2	tests	any	edit,build	main,writer	build-wrap	KIT-D240	Finish one change's edits, then ask for its build once, in a later message: plain cargo through the shims. Matching builds share one compile, others queue; never go around it or to another target folder.
+add-then-drop	2	tests	any	edit	main,writer	-	KIT-T2535	New name or signature: add new, move users, drop old (one file: or one Edit).
+while-building	2	tests	any	build	main,writer	-	KIT-T2535	While a build runs: read, plan, write unbuilt files.
+build-receipts	2	tests	any	build	main,writer	-	KIT-D241	Wait and Rust runner build receipts: `builds --log [project] [--since 2h] [--failed]`.
+crates-compile	2	tests	any	finish	writer	crate-check	KIT-T1510	A writer agent ends every turn with the crates it edited compiling (`cargo check` them); a broken crate blocks every other writer's builds.
+in-docker	3	tests	any	-	main,writer	-	not checked	Build and test in Docker when the project does; bulk scripts in Node.js.
+stay-on-main	1	git	any	-	main,writer	branch-guard,worktree-guard	KIT-D039	Stay on main; no worktrees, clones or branches; stage explicit paths; leave others' edits alone.
+cite-ticket	1	git	any	-	main,writer	commit-gate	not checked	Code commits cite their ticket.
+push-never-waits	2	git	any	commit	main,writer	-	KIT-D203,KIT-D209	A push never waits on a full suite or is refused for edits it lacks: it checks that coverage exists and compiles nothing; new functionality ships with its covering test.
+sweep-everything	2	git	any	commit	main	-	KIT-D207	A commit-and-push sweep commits and pushes all orphaned work worth keeping without a build test; only non-work (scratch, captures, lock drift), no-remote repos and stashes stay out.
+commit-and-push	3	git	any	-	main,writer	-	not checked	Commit and push at every task boundary without asking.
+git-with-care	3	git	any	-	main,writer	destructive-gate	KIT-D140	Git work in his checkout is routine: save work first, say where, never refuse because it is live.
+draft-and-publish	3	git	any	-	main,writer	-	not checked	Local history may be a draft; main is published, clean and buildable.
+upstream-policy	3	git	any	-	main,writer	upstream-gate	KIT-T395	Read the contribution and AI policy of a repo that is not ours before contributing.
+fix-every-fault	1	faults	any	-	main	process-failure-dispatch	KIT-D145,KIT-D168	Every process failure and kit bug: ticket and dispatch a fix agent that turn, not a note.
+triage-a-block	1	faults	any	-	all	-	KIT-D154,KIT-D190	Any hook block: say first which it was (process failure, kit bug, known kit bug in progress, gate too strict: record it); satisfy it, never route around it.
+fix-the-cause	2	faults	any	block	all	-	KIT-T1875,RDG-D267	A gate block is a process failure until its cause is fixed at the system level; fix it that turn or dispatch the kit agent; a retry or a known ticket number is not a fix.
+build-a-prevention	2	faults	any	block,fault	all	-	KIT-D194	A process failure, refusals too, gets a prevention that turn; it never weakens its directive; only his override does.
+security-finding	2	faults	any	fault,kit-edit	main,writer	-	KIT-D196,KIT-D205	An automated security review finding on the inert-code check or land-patch command is a ticket awaiting his sign-in: no same-turn patch, no dispatch.
+never-loosen	3	faults	any	-	all	-	KIT-D147,KIT-D148	Never bypass a hook, and never loosen one without his approval.
+exclusion-reasons	3	faults	any	-	all	-	not checked	An exclusion is for one check and one path, with its reason; stop and discuss a false positive first.
+write-protocol-down	3	faults	any	-	main	-	KIT-D146	A protocol that was not followed is written into its topic here the same turn.
+ground-first	3	faults	any	-	all	-	not checked	Query the store, the code graph and the manifest before proposing; assume it exists until checked.
+red-test	3	faults	any	-	main	red-test-dispatch	KIT-T1484	A red test in a report gets a fix agent the same turn.
+open-faults	3	faults	any	-	main	open-fault-dispatch	KIT-T1611,RDG-D194	Keep an agent on the known faults that are open; a status answer never ends the turn idle.
+one-kit-agent	3	faults	any	-	main	-	not checked	One standing kit agent takes each kit fix whole; the coordinator files, dispatches and relays.
+common-problems	2	rapidgame	rapid-game	edit,dispatch	main,writer	-	KIT-T2687	Common problems always go through and improve RapidGame, gated where measurable; only unique code stays in a game.
+framework-work	2	rapidgame	rapid-game	edit,commit	main,writer	-	KIT-D202,KIT-T2023	Framework work found uncommitted, unpushed or stashed in any checkout is backed up, then landed on rapid-game main and every game re-pinned; never set aside (stash, parked patch, absent owner).
+framework-sync	2	rapidgame	rapid-game	commit	main,writer	-	KIT-D215	Push, pull and pin the framework often while you work, at every framework commit and task boundary.
+framework-pin	3	rapidgame	rapid-game	-	main	framework-pin	KIT-D141	A session in a RapidGame project starts by pulling and pinning the framework's latest main.
+physical-study	2	game-art	game	picture	all	-	KIT-D227	Realism requires physical study. Show 12+ seeds or stated spread, never one, in critique.
+hostile-critic	2	game-art	game	picture	all	-	not checked	Judge every game picture as a hostile critic against photographs; name each fault; never call it right with one.
+one-piece	2	game-art	game	picture	all	-	KIT-D228	A thing with a contour is modeled as one piece of geometry, never stacked from blocks; a separate object in life stays a separate piece.
+declared-dials	2	game-art	rapid-game	picture	all	-	KIT-D210	On a RapidGame project an asset varies only through its declared dials, in the editor's random and in the game alike; a seed scatters only fine irregularity; any violation is a process failure.
+photos-first	3	game-art	any	-	all	-	KIT-D227	A realistic asset starts from real photos and how the thing is made, joined and used, then variant tests.
+screenshots-critique	3	game-art	any	-	all	-	KIT-D109,RDG-D195	A screenshot is for critique, never proof: prove a fault with numbers over the whole world.
+quiet-machine	2	measuring	any	measure	all	-	KIT-D175	Before any benchmark or performance check make sure nothing builds and no tests run, check and log the CPU; a number under load is not a result.
+census-first	2	measuring	any	hand-off,commit	main,writer	-	KIT-D176,RDG-D195	Measure headless every defect class he has already reported before a hand-off by a numeric whole-world census; screenshots and UAT last; a red test on main blocks a landing.
+daily-hand-off	2	measuring	any	hand-off,commit	main	uat-day	KIT-D184	No day of work without a UAT handoff (`t uat`): what to run and do; a screenshot, plan, test result or push is not one.
+unattended-run	2	measuring	game	build,run,measure	all	dispatch-unattended	KIT-T1492,RDG-D162	A game run an agent, a probe or a test starts sets `RG_UNATTENDED=1`, so it never locks the cursor or takes focus.
+device-away	3	measuring	any	-	main,writer	-	not checked	A device that does not answer is told to him at once in one line; never wait on it or poll it.

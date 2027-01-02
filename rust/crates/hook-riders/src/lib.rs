@@ -20,6 +20,7 @@ mod gates_off_notice;
 mod habit_reminder_notice;
 mod quiet_agent;
 mod reply_shape_notice;
+mod rules_notice;
 mod session_words;
 mod uat_due_notice;
 mod web_ui;
@@ -35,6 +36,7 @@ pub const CHECKS: &[&dyn Check] = &[
     &gates_off_notice::GatesOffNotice,
     &design_rulings_notice::DesignRulingsNotice,
     &framework_map_notice::FrameworkMapNotice,
+    &rules_notice::RulesNotice,
     &quiet_agent::QuietAgentNotice,
     &accidental_stop::AccidentalStop,
     &agent_size_notice::AgentSizeNotice,

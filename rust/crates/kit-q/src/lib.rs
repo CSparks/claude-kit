@@ -33,6 +33,7 @@ pub mod render;
 pub mod rev;
 pub mod rev_git;
 pub mod row;
+pub mod rules;
 pub mod scan_dir;
 pub mod show;
 pub mod target;

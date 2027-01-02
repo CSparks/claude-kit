@@ -10,7 +10,7 @@ import { RULES_APART_ENV, ruleBlockText } from '../lib/rule-block.mjs';
 import { projectSlug } from '../orphan-shells.mjs';
 
 const { ok, done } = reporter('orient-overflow');
-const ROWS = 70;
+const ROWS = 110;
 const ORPHAN_SHELL_AGE_MIN = 90;
 const MS_PER_MIN = 60000;
 const MS_PER_S = 1000;
@@ -26,7 +26,7 @@ try {
     '--- UNPROMOTED KIT/FRAMEWORK DECISIONS ---', ...unit(ROWS, (i) => `  RG-D${i} a framework decision awaiting promotion — ${'words '.repeat(6)}`),
   ].join('\n');
   const fit = fitOrientation(synthetic, { pointer: ' — full: /tmp/orient.txt' });
-  ok(`70-row lists fit ${ORIENT_BUDGET_BYTES - COST_LINE_RESERVE_BYTES} bytes with the cost line reserved (${bytes(fit.text)} bytes)`, bytes(fit.text) <= ORIENT_BUDGET_BYTES - COST_LINE_RESERVE_BYTES);
+  ok(`${ROWS}-row lists fit ${ORIENT_BUDGET_BYTES - COST_LINE_RESERVE_BYTES} bytes with the cost line reserved (${bytes(fit.text)} bytes)`, bytes(fit.text) <= ORIENT_BUDGET_BYTES - COST_LINE_RESERVE_BYTES);
   ok('the rules block survives whole and first', fit.text.startsWith(`${block}\n`));
   ok('the finished-runs list becomes a count and one command', /--- OPEN, awaiting a bill of work[^\n]*\n(?:  [^\n]*\n){0,2}  … \(\+\d+ lines\) — `q open`/.test(fit.text));
   ok('the rulings list becomes a count and one command', /--- RULED, NOT BUILT[^\n]*\n(?:  [^\n]*\n){0,2}  … \(\+\d+ lines\) — `t revise <id> --ticket <ticket>`/.test(fit.text));

@@ -1211,6 +1211,7 @@ dependencies = [
  "hook-parity",
  "hook-session-rules",
  "kit-base",
+ "kit-store",
  "serde_json",
 ]
 

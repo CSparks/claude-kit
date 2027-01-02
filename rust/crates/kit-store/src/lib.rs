@@ -30,6 +30,7 @@ pub mod history_blobs;
 pub mod kit_data;
 pub mod maintenance_log;
 pub mod reminders;
+pub mod rules;
 pub mod session;
 pub mod session_identity;
 pub mod store_link;

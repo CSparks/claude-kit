@@ -4,7 +4,9 @@
 use hook_core::testing::{TempDir, TestCall};
 use hook_parity::{check_cases, kit_root, Side};
 use hook_rules_start::CHECK;
-use hook_session_rules::rule_block::read_rule_block;
+use hook_session_rules::rule_block::rules_message;
+use kit_base::Env;
+use kit_store::rules::shown::Shown;
 use serde_json::{json, Value};
 
 const SOURCES: [&str; 4] = ["startup", "resume", "clear", "compact"];
@@ -20,19 +22,25 @@ fn printed(root: &str, source: &str) -> String {
 }
 
 #[test]
-fn every_start_prints_the_whole_block_once() {
-    let block = read_rule_block(&kit_root()).expect("the kit's rules").text();
+fn every_start_prints_the_whole_message_once() {
+    let rules = rules_message(&kit_root()).expect("the kit's rules");
     for source in SOURCES {
-        assert_eq!(printed(&kit_root(), source), format!("{block}\n"), "{source}");
+        assert_eq!(printed(&kit_root(), source), format!("{rules}\n"), "{source}");
     }
 }
 
 #[test]
-fn every_start_ends_with_how_edits_and_builds_go_together() {
-    for source in SOURCES {
-        let said = printed(&kit_root(), source);
-        let (_, builds) = said.split_once("\n=== EDITS AND BUILDS ===\n").expect("the build rules");
-        assert!(builds.contains("waits by itself, up to 240 s") && builds.contains("`builds --log [project]"), "{builds}");
+fn a_start_that_emptied_the_conversation_forgets_what_was_shown() {
+    for (source, is_kept) in [("startup", true), ("resume", true), ("clear", false), ("compact", false)] {
+        let home = TempDir::new("rules-start-shown");
+        let env = Env::from_pairs([("CLAUDE_KIT_TURN_STATE", home.path("state").as_str()), ("USERPROFILE", &home.path("home")), ("HOME", &home.path("home"))]);
+        let shown = Shown { rules: vec!["a".to_string()], refused: false };
+        shown.keep(&env, "s1", "");
+        let mut payload = start(source);
+        payload["session_id"] = json!("s1");
+        let call = TestCall::new(payload).kit_root(&kit_root()).env("CLAUDE_KIT_TURN_STATE", &home.path("state")).env("USERPROFILE", &home.path("home")).env("HOME", &home.path("home"));
+        call.run(CHECK).expect("never a fault");
+        assert_eq!(Shown::read(&env, "s1", "") == shown, is_kept, "{source}");
     }
 }
 
@@ -43,11 +51,11 @@ fn a_start_starts_no_program_and_stays_in_its_time() {
 }
 
 #[test]
-fn a_block_that_cannot_be_read_is_said() {
+fn a_register_that_cannot_be_read_is_said() {
     let bare = TempDir::new("rules-start");
     let said = printed(&bare.path(""), "startup");
-    assert!(said.starts_with("!! STANDING RULES NOT PRINTED (KIT-D201): the rules block could not be loaded ("), "{said}");
-    assert!(said.ends_with("). Read hooks/lib/rule-block.mjs in the claude-kit runtime and tell the maintainer.\n"), "{said}");
+    assert!(said.starts_with("!! STANDING RULES NOT PRINTED (KIT-D201): the rule register could not be read ("), "{said}");
+    assert!(said.ends_with("). Read docs/rules/register.tsv in the claude-kit runtime and tell the maintainer.\n"), "{said}");
 }
 
 #[test]
@@ -56,6 +64,6 @@ fn it_answers_as_the_javascript_does() {
     let mut cases: Vec<Value> = SOURCES.iter().map(|source| start(source)).collect();
     cases.push(json!({ "hook_event_name": "SessionStart" }));
     let reports = check_cases(CHECK, adopted, &cases);
-    assert!(reports[0].javascript.stdout.len() > 1000);
+    assert!(reports[0].javascript.stdout.contains("Work only from a bill he signed"));
     check_cases(CHECK, |_| {}, &[start("startup")]);
 }

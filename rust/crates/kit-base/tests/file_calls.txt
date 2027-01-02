@@ -77,7 +77,6 @@ hook-riders/src/gates_off_notice.rs 11
 hook-riders/src/web_ui.rs 3
 hook-service/ 64
 hook-session-rules/src/handback.rs 2
-hook-session-rules/src/rule_block.rs 1
 hook-session-rules/src/framework_drift/safe_git.rs 1
 hook-sync-data/src/alert.rs 6
 hook-sync-data/src/state.rs 4
@@ -187,6 +186,8 @@ hook-reply-rules/src/reflog.rs 1
 hook-resume-check/src/lib.rs 1
 hook-review-lapse/src/lib.rs 1
 hook-session-rules/src/live_sessions.rs 1
+kit-store/src/rules/add.rs 3
+kit-store/src/rules/render.rs 6
 hook-session-rules/src/prior_work.rs 2
 hook-session-rules/src/progress_store.rs 2
 hook-session-rules/src/reopened.rs 2
