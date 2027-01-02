@@ -2,6 +2,8 @@
 
 use std::process::{Child, Command};
 
+use crate::process_table::{rows, tree_of, Row};
+use crate::runner::StartedTree;
 use crate::Env;
 
 /// Gives the program a process group of its own where groups are how [`StoppedTree::stop`] reaches what it starts.
@@ -14,32 +16,43 @@ pub fn in_own_group(command: &mut Command) {
 
 /// The processes that were told to end.
 pub struct StoppedTree {
-    #[cfg(windows)]
-    members: Vec<crate::process_table::Row>,
+    members: Vec<Row>,
     #[cfg(unix)]
     group: Option<libc::pid_t>,
 }
 
+fn descendants(pid: u32) -> Vec<Row> {
+    rows().map(|rows| tree_of(&rows, pid).into_iter().cloned().collect()).unwrap_or_default()
+}
+
 impl StoppedTree {
-    /// Ends `child`, started by a command given to [`in_own_group`], and its descendants.
+    /// Ends `child`, started by a command given to [`in_own_group`], and what `tree` holds of it. Without such a tree its
+    /// descendants are found by their parents.
     #[cfg(windows)]
-    pub fn stop(child: &mut Child, cwd: &str, env: &Env) -> StoppedTree {
-        use crate::process_table::{rows, tree_of};
-        let pid = child.id();
-        let members = rows().map(|rows| tree_of(&rows, pid).into_iter().cloned().collect()).unwrap_or_default();
-        crate::exec::run_status("taskkill", &["/PID", &pid.to_string(), "/T", "/F"], cwd, env);
+    pub fn stop(child: &mut Child, tree: &StartedTree, cwd: &str, env: &Env) -> StoppedTree {
+        let members = tree.end_naming(child).unwrap_or_else(|| {
+            let found = descendants(child.id());
+            crate::exec::run_status("taskkill", &["/PID", &child.id().to_string(), "/T", "/F"], cwd, env);
+            found
+        });
         StoppedTree { members }
     }
 
     #[cfg(unix)]
-    pub fn stop(child: &mut Child, _cwd: &str, _env: &Env) -> StoppedTree {
+    pub fn stop(child: &mut Child, _tree: &StartedTree, _cwd: &str, _env: &Env) -> StoppedTree {
+        let members = descendants(child.id());
         let group = libc::pid_t::try_from(child.id()).ok();
         if let Some(group) = group {
             // SAFETY: `kill` takes plain numbers; a negative pid names the group made for this child.
             unsafe { libc::kill(-group, libc::SIGKILL) };
         }
         let _ = child.kill();
-        StoppedTree { group }
+        StoppedTree { members, group }
+    }
+
+    /// Each process told to end, as `name pid`.
+    pub fn names(&self) -> Vec<String> {
+        self.members.iter().map(|member| format!("{} {}", member.name, member.pid)).collect()
     }
 
     /// Whether none of them runs. The caller has to have waited for the child itself.
@@ -83,7 +96,9 @@ mod tests {
         let started = children();
         assert!(!started.is_empty());
 
-        let stopped = StoppedTree::stop(&mut child, &cwd, &env);
+        let tree = StartedTree::closed(&child);
+        let stopped = StoppedTree::stop(&mut child, &tree, &cwd, &env);
+        assert!(started.iter().all(|pid| stopped.names().iter().any(|name| name.ends_with(&format!(" {pid}")))), "{:?}", stopped.names());
         child.wait().unwrap();
         while !stopped.is_gone() && began.elapsed() < Duration::from_secs(40) {
             sleep(Duration::from_millis(20));

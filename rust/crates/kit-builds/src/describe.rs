@@ -81,6 +81,7 @@ fn ended(record: &Record) -> String {
     let took = seconds(record.time("startedAt"), record.time("endedAt"));
     let mut lines = vec![format!("  {verdict} after {took} s ({})", limit_text(record)), format!("  output: {}", record.text("out"))];
     lines.extend(Some(record.text("recovered")).filter(|note| !note.is_empty()).map(|note| format!("  broker: {note}")));
+    lines.extend(Some(record.text("stopped")).filter(|names| !names.is_empty()).map(|names| format!("  stopped: {names}")));
     lines.extend(rebuilt(record));
     lines.push(tail(record.text("out")));
     lines.join("\n")

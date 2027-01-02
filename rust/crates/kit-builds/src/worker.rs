@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use kit_base::clock::Clock as System;
 use kit_base::guarded_delete::remove_folder_beneath;
+use kit_base::runner::StartedTree;
 use kit_base::start::hidden;
 use kit_base::tree_stop::{in_own_group, StoppedTree};
 use kit_base::{exec, process_table, Env};
@@ -43,6 +44,8 @@ const TICK_EVERY: Duration = Duration::from_millis(250);
 const FOLDER_EVERY: Duration = Duration::from_millis(500);
 /// Above what a publish gives the service to follow it.
 const FINISH_WITHIN: Duration = Duration::from_secs(240);
+/// How long processes told to end are watched before the run goes on to clean up after them.
+const GONE_WITHIN: Duration = Duration::from_secs(5);
 /// Who asks a run to end that has used its limit up.
 const LIMIT: &str = "its time limit";
 const MS_PER_SECOND: i64 = 1000;
@@ -70,6 +73,8 @@ struct Worker<'a> {
     ticked: Instant,
     shown_wait_s: i64,
     child: Option<Child>,
+    /// What the command and all it starts are held in.
+    tree: Option<StartedTree>,
     stopped: Option<Stopped>,
     /// Until when a command past its limit may go on, being at a step nothing may cut off.
     finishes_by: Option<Instant>,
@@ -165,8 +170,16 @@ impl Worker<'_> {
     }
 
     fn stop_command(&mut self) {
-        let Some(child) = &mut self.child else { return };
-        self.stopped_tree = Some(StoppedTree::stop(child, self.record.text("cwd"), &self.env));
+        let (Some(child), Some(tree)) = (&mut self.child, &self.tree) else { return };
+        let stopped = StoppedTree::stop(child, tree, self.record.text("cwd"), &self.env);
+        self.record.set("stopped", stopped.names().join(", "));
+        let told = Instant::now();
+        // A git that is still going away reads as one that runs, and its lock would stay.
+        while !stopped.is_gone() && told.elapsed() < GONE_WITHIN {
+            let _ = child.try_wait();
+            thread::sleep(LOOK_EVERY);
+        }
+        self.stopped_tree = Some(stopped);
         if let Some(lock) = self.release_git_lock() {
             self.say(&format!("[broker] removed {lock}, left by a git the kill ended\n"));
         }
@@ -195,6 +208,7 @@ impl Worker<'_> {
         in_own_group(&mut command);
         match command.spawn() {
             Ok(child) => {
+                self.tree = Some(StartedTree::closed(&child));
                 self.record.set("pid", child.id());
                 self.child = Some(child);
                 true
@@ -359,6 +373,7 @@ pub fn work(path: &str, kit_root: &str, env: &Env) -> i32 {
         ticked: Instant::now(),
         shown_wait_s: 0,
         child: None,
+        tree: None,
         stopped: None,
         finishes_by: None,
         live: Live::before(record.text("command"), &env),

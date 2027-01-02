@@ -63,6 +63,24 @@ fn what_a_stopped_run_started_ends_before_its_folder_is_free() {
     assert!(counts.len() == 2 && counts[0] == counts[1] && counts[0].trim() != "0", "{output}");
 }
 
+/// The shell between the script and what it started has ended, so no chain of parents leads to the grandchild.
+#[test]
+fn a_cancel_ends_what_the_script_started_however_deep_and_names_it() {
+    let at = Checkout::new("orphan");
+    // Escaped, so the innermost shell reads the counter and not the one that quotes it.
+    let beats = "i=0; while [ \\$i -lt 150 ]; do echo beat >> out/log; sleep 0.2; i=\\$((i+1)); done";
+    std::fs::write(at.0.join("sub/chain.sh"), format!("mkdir -p out\nsh -c 'sh -c \"{beats}\" >/dev/null 2>&1 &'\nsleep 60\n")).expect("the script");
+    let left = at.builds(&["--run", "sh chain.sh", "--out", "target/a.txt", "--timeout", "5"]);
+    assert!(left.out.contains("still running since"), "{}{}", left.out, left.err);
+    let id = at.record()["id"].as_str().expect("an id").to_string();
+    let ended = at.builds(&["--cancel", &id]);
+    assert!(ended.code == Some(0) && ended.out.contains("stopped:"), "{}{}", ended.out, ended.err);
+    let written = || at.output("out/log").lines().count();
+    let before = written();
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(before > 0 && written() == before, "it still runs: {before} then {}", written());
+}
+
 #[test]
 fn a_run_past_its_limit_is_stopped() {
     let at = Checkout::new("limit");

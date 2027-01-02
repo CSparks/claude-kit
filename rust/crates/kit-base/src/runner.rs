@@ -154,6 +154,24 @@ impl StartedTree {
         StartedTree(adopt(child, true))
     }
 
+    /// A tree that nothing the program starts can leave, so all of it can be named and ended.
+    pub fn closed(child: &Child) -> StartedTree {
+        #[cfg(windows)]
+        return StartedTree(job::Job::closed(child));
+        #[cfg(not(windows))]
+        {
+            let _ = child;
+            StartedTree(())
+        }
+    }
+
+    /// Ends `child` and all the tree holds but a shared compiler server, without waiting, and gives what was told to end.
+    /// `None` when the system holds no tree.
+    #[cfg(windows)]
+    pub(crate) fn end_naming(&self, child: &Child) -> Option<Vec<crate::process_table::Row>> {
+        self.0.as_ref().map(|job| job.end_naming(child))
+    }
+
     /// Whether the system ends the tree when this process ends or lets it go; it does not from the start. Only Windows can.
     pub fn ends_with_this_process(&self, ends: bool) {
         #[cfg(windows)]
