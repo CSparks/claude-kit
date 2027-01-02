@@ -33,6 +33,28 @@ pub fn tool_write_entries(turns: &TurnStore, root: &str, rel: &str) -> Vec<Value
     own.split_off(own.len().saturating_sub(TOOL_WRITE_ENTRIES_MAX))
 }
 
+/// The whole ledger of a root, read once, for a judgement that asks about many paths: it runs to megabytes, and
+/// [`tool_write_entries`] reads all of it for each path.
+pub struct ToolWrites(HashMap<String, Vec<Value>>);
+
+impl ToolWrites {
+    pub fn read(turns: &TurnStore, root: &str) -> ToolWrites {
+        let mut by_path: HashMap<String, Vec<Value>> = HashMap::new();
+        for entry in all_entries(turns, root, "") {
+            if let Some(path) = entry.get("p").and_then(Value::as_str).map(str::to_string) {
+                by_path.entry(path).or_default().push(entry);
+            }
+        }
+        ToolWrites(by_path)
+    }
+
+    /// What [`tool_write_entries`] gives of `rel`.
+    pub fn entries(&self, rel: &str) -> &[Value] {
+        let own = self.0.get(rel).map_or(&[][..], Vec::as_slice);
+        &own[own.len().saturating_sub(TOOL_WRITE_ENTRIES_MAX)..]
+    }
+}
+
 /// Every hash recorded per path, uncapped, from one read.
 pub fn tool_write_hashes(turns: &TurnStore, root: &str) -> HashMap<String, HashSet<String>> {
     let mut by_path: HashMap<String, HashSet<String>> = HashMap::new();

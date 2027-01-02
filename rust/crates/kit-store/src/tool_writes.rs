@@ -220,44 +220,42 @@ pub fn tool_write_proves(turns: &TurnStore, root: &str, rel: &str, since_ms: i64
     })
 }
 
-fn confirmed_entries(turns: &TurnStore, root: &str, rel: &str) -> (Vec<Value>, Vec<Value>) {
-    let entries = tool_write_entries(turns, root, rel);
-    let confirmed = entries.iter().filter(|e| flag(e, "c")).cloned().collect();
-    (entries, confirmed)
+/// True when the file holds the content of the latest confirmed write among `entries`, those of `rel`.
+fn holds_latest(entries: &[Value], root: &str, rel: &str) -> bool {
+    let confirmed = || entries.iter().filter(|e| flag(e, "c"));
+    if confirmed().next().is_none() {
+        return false;
+    }
+    let last_ts = confirmed().map(time).fold(f64::NEG_INFINITY, f64::max);
+    let last: HashSet<&str> = confirmed().filter(|e| time(e) == last_ts).map(|e| text(e, "h")).collect();
+    content_hash_variants(root, rel).iter().any(|h| last.contains(h.as_str()))
 }
 
 /// True when the file holds the content of its latest confirmed tool write, as is, LF or CRLF.
 pub fn holds_last_tool_write(turns: &TurnStore, root: &str, rel: &str) -> bool {
-    let (_, confirmed) = confirmed_entries(turns, root, rel);
-    if confirmed.is_empty() {
-        return false;
-    }
-    let last_ts = confirmed.iter().map(time).fold(f64::NEG_INFINITY, f64::max);
-    let last: HashSet<&str> = confirmed.iter().filter(|e| time(e) == last_ts).map(|e| text(e, "h")).collect();
-    content_hash_variants(root, rel).iter().any(|h| last.contains(h.as_str()))
+    holds_latest(&tool_write_entries(turns, root, rel), root, rel)
 }
 
 /// The latest confirmed tool write of `rel`, when the file holds its content and it is what the writer predicted.
-fn judged_write(turns: &TurnStore, root: &str, rel: &str) -> Option<Value> {
-    if !holds_last_tool_write(turns, root, rel) {
+fn judged_write<'e>(entries: &'e [Value], root: &str, rel: &str) -> Option<&'e Value> {
+    if !holds_latest(entries, root, rel) {
         return None;
     }
-    let (entries, confirmed) = confirmed_entries(turns, root, rel);
-    let record = confirmed.iter().reduce(|last, e| if time(e) >= time(last) { e } else { last })?;
+    let record = entries.iter().filter(|e| flag(e, "c")).reduce(|last, e| if time(e) >= time(last) { e } else { last })?;
     let foreign = !matches!(record.get("f"), None | Some(Value::Null | Value::Bool(false)));
-    (!foreign && !contradicts_prediction(&entries, record)).then(|| record.clone())
+    (!foreign && !contradicts_prediction(entries, record)).then_some(record)
 }
 
-/// True when the file holds what a judged tool write left in it, whenever it was last saved.
-pub fn holds_judged_content(turns: &TurnStore, root: &str, rel: &str) -> bool {
-    judged_write(turns, root, rel).is_some()
+/// True when the file holds what a judged tool write left in it, whenever it was last saved. `entries` are those of `rel`.
+pub fn holds_judged_content(entries: &[Value], root: &str, rel: &str) -> bool {
+    judged_write(entries, root, rel).is_some()
 }
 
 /// True when it holds that content and it was not saved since the record.
 pub fn last_save_was_tool_write(turns: &TurnStore, root: &str, rel: &str) -> bool {
-    judged_write(turns, root, rel).is_some_and(|record| {
+    judged_write(&tool_write_entries(turns, root, rel), root, rel).is_some_and(|record| {
         std::fs::metadata(jspath::join(Style::native(), &[root, rel]))
-            .is_ok_and(|meta| mtime_ms(&meta) <= time(&record) + SAVE_CLOCK_SLACK_MS)
+            .is_ok_and(|meta| mtime_ms(&meta) <= time(record) + SAVE_CLOCK_SLACK_MS)
     })
 }
 

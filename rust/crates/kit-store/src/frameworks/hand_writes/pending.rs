@@ -14,7 +14,7 @@ use kit_base::jspath::{self, Style};
 use serde_json::{json, Value};
 
 use super::{append, ledger_of, snapshot_slot, Ledger};
-use crate::tickets::tool_write_ledger::tool_write_entries;
+use crate::tickets::tool_write_ledger::ToolWrites;
 use crate::tickets::tool_text::{hash_of, to_crlf, to_lf};
 use crate::tool_writes::holds_judged_content;
 use crate::turn_state::TurnStore;
@@ -81,6 +81,8 @@ struct Pending<'a, T: ShellTree> {
     root: &'a str,
     tree: &'a T,
     now: OnceCell<Option<T::Now>>,
+    /// The tool writes of the root, read once when a path is first asked of.
+    writes: OnceCell<ToolWrites>,
 }
 
 fn truthy(value: Option<&Value>) -> bool {
@@ -98,6 +100,14 @@ impl<T: ShellTree> Pending<'_, T> {
         jspath::join(Style::native(), &[self.root, rel])
     }
 
+    fn writes_of(&self, rel: &str) -> &[Value] {
+        self.writes.get_or_init(|| ToolWrites::read(self.turns, self.root)).entries(rel)
+    }
+
+    fn holds_judged(&self, rel: &str) -> bool {
+        holds_judged_content(self.writes_of(rel), self.root, rel)
+    }
+
     /// True when a tool write confirmed at or after `flagged_at` left exactly the file's content, and the same writer's
     /// pre-write had predicted that content.
     fn confirmed_since(&self, rel: &str, flagged_at: f64) -> bool {
@@ -105,8 +115,7 @@ impl<T: ShellTree> Pending<'_, T> {
         if hash.is_empty() {
             return false;
         }
-        let mut entries = tool_write_entries(self.turns, self.root, rel);
-        entries.retain(|e| e.get("h").and_then(Value::as_str) == Some(hash.as_str()));
+        let entries: Vec<&Value> = self.writes_of(rel).iter().filter(|e| e.get("h").and_then(Value::as_str) == Some(hash.as_str())).collect();
         let confirmed = |e: &Value| e.get("c") == Some(&Value::Bool(true));
         entries.iter().any(|c| {
             confirmed(c)
@@ -131,7 +140,7 @@ impl<T: ShellTree> Pending<'_, T> {
             (None, None) => true,
             (Some(bytes), Some(staged)) if is_blob_of(&staged, &bytes) => {
                 flagged_at.is_some_and(|at| self.confirmed_since(rel, at))
-                    || holds_judged_content(self.turns, self.root, rel)
+                    || self.holds_judged(rel)
                     || self.tree.committed(self.root, rel)?.as_ref() == Some(&staged)
             }
             _ => false,
@@ -162,7 +171,7 @@ impl<T: ShellTree> Pending<'_, T> {
             Path::new(&file).exists()
                 && changed >= call.ts - FILE_CLOCK_SLACK_MS
                 && !confirmed(p)
-                && !holds_judged_content(self.turns, self.root, p)
+                && !self.holds_judged(p)
         };
         for path in paths.iter().filter(|p| self.tree.is_source(p)) {
             if self.staged_other(path)? || written(path) {
@@ -219,7 +228,7 @@ pub fn pending_hand_writes<T: ShellTree>(turns: &TurnStore, root: &str, session:
     if session.is_empty() {
         return Ok(Vec::new());
     }
-    let pending = Pending { turns, root, tree, now: OnceCell::new() };
+    let pending = Pending { turns, root, tree, now: OnceCell::new(), writes: OnceCell::new() };
     let before = ledger_of(turns, root, session);
     let (old, young) = pending.left_snapshots(session, &before, now_ms);
     let paths = if old.is_empty() && young.is_empty() { Vec::new() } else { tree.changed_paths(root)? };

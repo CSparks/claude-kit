@@ -23,7 +23,7 @@ static INLINE_ROLL: LazyLock<Regex> = LazyLock::new(|| rx(&format!(r"^\s*\.\s*(?
 static BINDING: LazyLock<Regex> = LazyLock::new(|| rx(r"(?:(?-u:\b)let\s+)?(?-u:\b)([A-Za-z_][A-Za-z0-9_]*)\s*=\s*$"));
 static LABEL: LazyLock<Regex> = LazyLock::new(|| rx(r#"(?-u:\b)label\s*[:=]\s*"((?:[^"\\\n]|\\.)*)""#));
 static ZERO_IS_SEED: LazyLock<fancy_regex::Regex> = LazyLock::new(|| {
-    fancy_regex::Regex::new(r"(?i)(?<![A-Za-z0-9_.])0\s*(?:=|:|is|means)?\s*(?:(?:by|from)\s+(?:the\s+)?)?seed(?:ed)?(?-u:\b)").expect("a fixed pattern")
+    fancy_regex::Regex::new(r"(?i)(?<![A-Za-z0-9_.])0\s*(?:=|:|is|means)?\s*(?:(?:by|from)\s+(?:the\s+)?)?seed(?:ed)?(?![A-Za-z0-9_])").expect("a fixed pattern")
 });
 
 /// The source with comments blanked, and with `strings` the string contents too; newlines stay.
@@ -177,4 +177,20 @@ pub fn warning(written: &Written, skip: &dyn Fn(usize) -> bool) -> String {
         "WARN seed-choice ({file}): a choice rolled from the seed. On a RapidGame project an asset varies only through its declared dials (KIT-D210).\n{}{more}\n  Declare each choice as a dial (params) and read it from `p`; no dial value means \"seeded\". Keep the seed for fine scatter only (straw, scuffs, grain).",
         listed.join("\n")
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The patterns are built at first use and a build that fails leaves its lock poisoned for the resident service, so
+    /// each is used here.
+    #[test]
+    fn every_pattern_builds_and_a_zero_meaning_seeded_is_found() {
+        let source = "let r = rng(p.seed);\nlet n = r.below(3);\n#{ label: \"0 = seeded\" }\n#{ label: \"Wood color\" }\n#{ label: \"0 = seeds2\" }\n";
+        let found: Vec<(bool, usize)> = choices(source).iter().map(|c| (c.roll, c.line)).collect();
+        assert_eq!(found, [(true, 2), (false, 3)]);
+        assert!(ZERO_IS_SEED.is_match("0 by the seed.").expect("matched"));
+        assert!(!ZERO_IS_SEED.is_match("10 = seeded").expect("matched"));
+    }
 }

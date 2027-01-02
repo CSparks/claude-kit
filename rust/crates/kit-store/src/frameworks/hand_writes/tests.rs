@@ -217,6 +217,28 @@ fn a_staged_blob_with_no_working_file_is_judged_and_a_deletion_is_not() {
     assert!(held(nothing_staged()).is_empty());
 }
 
+/// A long-lived checkout: hundreds of marked paths over a ledger of tens of thousands of tool writes.
+#[test]
+fn many_marked_paths_are_judged_from_one_reading_of_a_long_ledger() {
+    const MARKED: usize = 300;
+    const OTHER_WRITES: usize = 60_000;
+    let (turns, root) = setup("long-ledger");
+    let marked: Vec<String> = (0..MARKED).map(|at| format!("src/m{at}.mjs")).collect();
+    add_hand_writes(&turns, &root, "S1", &marked, 1, "call-A");
+    let write = |path: &str, confirmed: bool| json!({ "p": path, "h": crate::tool_writes::hash_of(b"a"), "ts": 2, "w": "S1", "c": confirmed });
+    let mut ledger: Vec<Value> = (0..OTHER_WRITES).map(|at| write(&format!("gen/{at}.mjs"), true)).collect();
+    for path in &marked {
+        fs::write(format!("{root}/{path}"), "a").unwrap();
+        ledger.extend([write(path, false), write(path, true)]);
+    }
+    let lines: String = ledger.iter().map(|entry| format!("{entry}\n")).collect();
+    fs::create_dir_all(&turns.dir).unwrap();
+    fs::write(turns.records_path(true, &root, "toolwrites").expect("a ledger"), lines).unwrap();
+    let started = std::time::Instant::now();
+    assert!(pend(&turns, &root, "S1", &Tree::default(), 10).is_empty());
+    assert!(started.elapsed() < std::time::Duration::from_secs(8), "{:?}", started.elapsed());
+}
+
 #[test]
 fn an_unjudged_call_is_settled_once_and_an_uncomparable_one_stays() {
     let (turns, root) = setup("settle");
