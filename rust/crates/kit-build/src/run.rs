@@ -339,7 +339,10 @@ pub fn run_gated(build: &Build) -> i32 {
         wait_for_admitted(closed, machine.place(), &mut outcome, &mut told.marks_left_ms);
         let folder = if target_dir.is_empty() { jspath::join(Style::native(), &[cwd, "target"]) } else { target_dir.clone() };
         // A tree that cannot be aligned builds as cargo sees it. A member's was aligned for its round.
+        // Comparing a large tree is no part of the command's time limit.
+        mark_waiting(env);
         let _ = align_sources(cwd, &folder, env);
+        clear_waiting(env);
         // One that asked at the same moment may have come into the queue since.
         if opened.is_none() {
             opened = open();

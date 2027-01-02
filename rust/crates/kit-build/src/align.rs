@@ -7,19 +7,26 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, FileTimes};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
+use kit_base::jspath;
 use kit_base::runner::{run_program, Program};
 use kit_base::{jstext, Env};
 use kit_store::tool_writes::hash_of;
 use serde_json::{json, Map, Value};
 
 use crate::align_extract::align_extract;
+use crate::untracked::{chosen, is_build_output};
 
 const GITLINK: &str = "160000";
 const KEY_CHARS: usize = 16;
 const STATUS_CHARS: usize = 3;
 const STORE: &str = ".ai";
+const UNTRACKED: &str = "??";
+/// A comparison of more files than this says so.
+const ANNOUNCE_OVER: usize = 1_000;
+const HASH_BATCH: usize = 500;
+const HASH_WITHIN: Duration = Duration::from_secs(60);
 
 /// The kind of tree that built last into a target folder. One kind's ledger says nothing of the other's builds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,25 +108,56 @@ impl State {
     }
 }
 
-fn overlay_of(git: &Git, root: &Path) -> BTreeMap<String, Option<String>> {
-    let mut paths = Vec::new();
+/// The build's own folder as a path of the repository at `root`, `None` outside it.
+fn target_in(root: &Path, target_dir: &str) -> Option<String> {
+    let slashed = |path: &str| jspath::slashed(path).trim_end_matches('/').to_string();
+    slashed(target_dir).strip_prefix(&format!("{}/", slashed(&root.to_string_lossy()))).map(str::to_string)
+}
+
+/// The hashes of `present`, asked for a batch at a time until the time for it is up.
+fn hashes_of<'a>(git: &Git, root: &Path, present: &[&'a String]) -> HashMap<&'a String, String> {
+    let began = Instant::now();
+    let mut found = HashMap::new();
+    for batch in present.chunks(HASH_BATCH) {
+        if began.elapsed() >= HASH_WITHIN {
+            eprintln!("[build-budget] stopped comparing after {} s: {} of {} files were compared", HASH_WITHIN.as_secs(), found.len(), present.len());
+            break;
+        }
+        let input: String = batch.iter().map(|path| format!("{path}\n")).collect();
+        let listed = git.run(&["hash-object", "--stdin-paths"], root, Some(&input)).unwrap_or_default();
+        found.extend(batch.iter().copied().zip(listed.lines().map(str::to_string)));
+    }
+    found
+}
+
+fn overlay_of(git: &Git, root: &Path, target_dir: &str) -> BTreeMap<String, Option<String>> {
+    let (mut paths, mut untracked) = (Vec::new(), Vec::new());
     let listed = git.list(&["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=all"], root);
     let mut records = listed.iter();
     while let Some(record) = records.next() {
         let (Some(status), Some(path)) = (record.get(..STATUS_CHARS - 1), record.get(STATUS_CHARS..)) else { continue };
         if !(path == STORE || path.starts_with(&format!("{STORE}/"))) {
-            paths.push(path.to_string());
+            if status == UNTRACKED { &mut untracked } else { &mut paths }.push(path.to_string());
         }
         // The name before a rename follows as a record of its own.
         if status.contains(['R', 'C']) {
             records.next();
         }
     }
+    let (compared, output, over) = chosen(untracked, target_in(root, target_dir).as_deref());
+    paths.extend(compared);
+    if paths.len() + output + over > ANNOUNCE_OVER {
+        eprintln!(
+            "[build-budget] comparing {} changed and untracked files of {} with the last build (left out: {output} in build output folders, {over} past the limit)",
+            paths.len(),
+            root.display()
+        );
+    }
     let present: Vec<&String> = paths.iter().filter(|path| root.join(path).is_file()).collect();
-    let input: String = present.iter().map(|path| format!("{path}\n")).collect();
-    let hashes = if present.is_empty() { None } else { git.run(&["hash-object", "--stdin-paths"], root, Some(&input)) }.unwrap_or_default();
-    let hash_of: HashMap<&String, &str> = present.into_iter().zip(hashes.lines()).collect();
-    paths.iter().map(|path| (path.clone(), hash_of.get(path).map(|hash| hash.to_string()))).collect()
+    let hash_of = hashes_of(git, root, &present);
+    // A file that is there and was not hashed is left out: no hash says it is gone.
+    let kept = paths.iter().filter(|path| hash_of.contains_key(path) || !root.join(path).is_file());
+    kept.map(|path| (path.clone(), hash_of.get(path).cloned())).collect()
 }
 
 fn submodules_of(git: &Git, root: &Path) -> Vec<String> {
@@ -129,11 +167,11 @@ fn submodules_of(git: &Git, root: &Path) -> Vec<String> {
 }
 
 /// The repository at `root` and those checked out inside it, by their path with a closing slash; the first is the empty one.
-fn tree_state(git: &Git, root: &Path, prefix: &str, into: &mut Vec<(String, State)>) {
+fn tree_state(git: &Git, root: &Path, prefix: &str, target_dir: &str, into: &mut Vec<(String, State)>) {
     let head = git.run(&["rev-parse", "HEAD"], root, None).unwrap_or_default().trim().to_string();
-    into.push((prefix.to_string(), State { head, overlay: overlay_of(git, root) }));
+    into.push((prefix.to_string(), State { head, overlay: overlay_of(git, root, target_dir) }));
     for sub in submodules_of(git, root) {
-        tree_state(git, &root.join(&sub), &format!("{prefix}{sub}/"), into);
+        tree_state(git, &root.join(&sub), &format!("{prefix}{sub}/"), target_dir, into);
     }
 }
 
@@ -153,7 +191,9 @@ fn differing(git: &Git, root: &Path, before: &State, now: &State) -> Option<Vec<
     if before.head != now.head {
         paths = records(&git.run(&["diff", "--name-only", "-z", &before.head, &now.head], root, None)?);
     }
-    paths.extend(before.overlay.keys().chain(now.overlay.keys()).cloned());
+    // A record of an earlier runner may list build output, which this one never does.
+    let listed_before = before.overlay.keys().filter(|path| now.overlay.contains_key(*path) || !is_build_output(path, None));
+    paths.extend(listed_before.chain(now.overlay.keys()).cloned());
     paths.sort();
     paths.dedup();
     let hashes = |state: &State| {
@@ -180,7 +220,7 @@ pub fn align_sources(cwd: &str, target_dir: &str, env: &Env) -> io::Result<usize
     let key = hash_of(common.trim().to_lowercase().as_bytes());
     let ledger = content_dir(target_dir).join(format!("{}.json", &key[..KEY_CHARS]));
     let mut now = Vec::new();
-    tree_state(&git, top, "", &mut now);
+    tree_state(&git, top, "", target_dir, &mut now);
     let mut kept = match read_json(&ledger) {
         Some(Value::Object(kept)) => kept,
         _ => Map::new(),

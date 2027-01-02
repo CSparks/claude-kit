@@ -37,6 +37,7 @@ pub mod run_copy;
 pub mod share;
 pub mod slot;
 pub mod stale_link;
+mod untracked;
 pub mod storage;
 mod harness;
 pub mod waiting;
