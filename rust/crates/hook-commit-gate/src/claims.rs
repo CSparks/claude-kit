@@ -112,7 +112,7 @@ pub fn unclaimed(writer: &Writer, turns: &TurnStore, paths: &[String]) -> std::i
         .collect())
 }
 
-fn quoted(path: &str) -> String {
+pub(crate) fn quoted(path: &str) -> String {
     if path.contains(jstext::is_space) { format!("\"{path}\"") } else { path.to_string() }
 }
 

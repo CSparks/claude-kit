@@ -11,7 +11,7 @@ use kit_store::frameworks::turn_writes::{foreign_paths, turn_start_ms, turn_writ
 use kit_store::kit_checkout::is_kit_checkout;
 use kit_store::session_overlap::{drop_doubted, overlap_lines, OverlapQuery};
 
-use crate::claims::{foreign, foreign_message, unclaimed, unclaimed_message};
+use crate::claims::{foreign, foreign_message, quoted, unclaimed, unclaimed_message};
 use crate::gate::{more, Commit, MAX_SHOWN};
 use crate::commits::Spec;
 use crate::repo::{unanswered, STAGED};
@@ -37,6 +37,8 @@ impl Commit<'_> {
         };
         let kit = is_kit_checkout(Path::new(root));
         let now = self.call.clock.now_ms;
+        // Files this session is credited with too: held only because the commit does not name them.
+        let mut to_name: Vec<String> = Vec::new();
         let holders = if kit {
             // Which session's kit script wrote a file is not known here (kit-script-writes.mjs has no port): the claim stands.
             let authored_by_other = |_: &str, _: &str, _: &str| false;
@@ -52,7 +54,13 @@ impl Commit<'_> {
             };
             match overlapping_holders(&query, self.writer.agent, &content_hash_of) {
                 // Only a commit that names the file itself says which of two credited sessions it belongs to.
-                Ok(found) => drop_doubted(&query, found, &self.named()),
+                Ok(found) => {
+                    let cleared = drop_doubted(&query, found.clone(), &judged);
+                    let held = drop_doubted(&query, found, &self.named());
+                    let still = |f: &String| cleared.iter().any(|h| h.files.contains(f));
+                    to_name = held.iter().flat_map(|h| h.files.iter()).filter(|f| !still(f)).cloned().collect();
+                    held
+                }
                 Err(error) => return Some(unread_claims(&error)),
             }
         } else {
@@ -74,6 +82,18 @@ impl Commit<'_> {
         } else {
             lines.extend(paths.iter().take(MAX_SHOWN).map(|f| format!("  {f}")));
             lines.extend(more(paths.len()));
+        }
+        to_name.retain(|f| paths.contains(f));
+        to_name.sort();
+        to_name.dedup();
+        if !to_name.is_empty() {
+            let files: Vec<String> = to_name.iter().map(|f| quoted(f)).collect();
+            lines.extend([
+                String::new(),
+                format!("{} of them are credited to this session as well: a command of yours wrote them while the other session's ran.", to_name.len()),
+                "A folder or `-a` does not say they are yours. Name each file after `--` in its place and they pass:".to_string(),
+                format!("  {}", files.join(" ")),
+            ]);
         }
         lines.extend(
             [

@@ -54,6 +54,23 @@ fn a_commit_that_does_not_name_the_files_is_still_refused() {
 }
 
 #[test]
+fn a_refused_folder_commit_says_which_files_pass_by_name() {
+    let repo = kit();
+    rewritten_beside(&repo, "node other.mjs");
+    let folder = "git commit -m \"change KIT-T1\" -- agents";
+    let refused = judged(&repo, "S1", folder);
+    assert!(refused.contains("2 of them are credited to this session as well") && refused.contains("  agents/one.md agents/two.md"), "{refused}");
+
+    // A file the other session surely wrote is not offered.
+    let repo = kit();
+    let turns = tree_changes::turns_of(&repo.event("PostToolUse", "S2", "x", ""));
+    record_session_path(&turns, &repo.root(), FILES[0], "S2", &repo.env);
+    rewritten_beside(&repo, "node other.mjs");
+    let refused = judged(&repo, "S1", folder);
+    assert!(refused.contains("1 of them are credited") && refused.contains("\n  agents/two.md\n"), "{refused}");
+}
+
+#[test]
 fn a_file_the_other_session_surely_wrote_is_still_its_own() {
     // Its Edit of the file came before the calls that ran together.
     let repo = kit();
