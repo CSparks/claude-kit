@@ -230,7 +230,7 @@ in a block message or a decision file is a defect.
 ## Delegation COST — scale the ceremony, isolate the checkout (full text: `docs/delegation.md`)
 Cost tracks the tool-call count, not the size of the change. The rules, each in full in `docs/delegation.md`:
 - One checkout, on main, no worktrees or clones (KIT-D039); any number of writers share it, refused only on a same-file write or a write into a running build (`[paths: …]`, KIT-T1114).
-- A large agent hands over (KIT-D254): no new job from 200k tokens, a fresh agent takes it; at 300k it writes its `Handoff` block and ends. Briefs redirect long output to a file (KIT-D158).
+- A large agent hands over (KIT-D254): no new job once large, a fresh agent takes it; when told to wind down it writes its `Handoff` block and ends. Briefs redirect long output to a file (KIT-D158).
 - No agent waits (KIT-D115): one foreground wait under 5 minutes, never polling.
 - Commit message files are unique per run: `<scratchpad>/commit-<ticket id>-<six random characters>.txt` (KIT-T1135).
 - Present a gate-forced restructure first; print measurements for subjective asks; ask when a subjective ask is not obvious.

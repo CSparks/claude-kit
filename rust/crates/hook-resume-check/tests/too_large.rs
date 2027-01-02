@@ -67,7 +67,7 @@ fn a_new_job_is_refused_from_the_limit_and_not_below_it() {
 fn the_kit_own_table_sets_both_sizes() {
     let table = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../.ai/config.yml")).unwrap();
     let sizes = parse_ladder(&table).agent_size;
-    assert_eq!((sizes.no_new_work, sizes.wind_down), (Some(200_000), Some(300_000)));
+    assert_eq!((sizes.no_new_work, sizes.wind_down), (Some(400_000), Some(500_000)));
 }
 
 #[test]

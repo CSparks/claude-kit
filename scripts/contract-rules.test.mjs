@@ -58,7 +58,7 @@ try {
   ok('the base contract makes a dispatch the third step of a process failure and names its gate (KIT-D168)',
     /\(3\) DISPATCH an agent the same\s+turn[\s\S]{0,400}`process-failure-dispatch`/.test(base));
   ok('the base contract hands a large agent\'s work to a fresh one (KIT-D254), names the waste share and tells briefs to redirect long output to a file (KIT-D158)',
-    /A large agent hands its work to a fresh one \(KIT-D254\)/.test(delegation) && /From 200k tokens/.test(delegation) && /At 300k/.test(delegation) && /A large agent hands over \(KIT-D254\)/.test(base)
+    /A large agent hands its work to a fresh one \(KIT-D254\)/.test(delegation) && /From the no-new-work size/.test(delegation) && /At the wind-down size/.test(delegation) && /A large agent hands over \(KIT-D254\)/.test(base)
     && /waste share per agent/.test(delegation) && /redirect long output to a file and read only what they need/.test(delegation) && !/context_ceiling_tokens|no context size limit|at any size/i.test(base + delegation));
 
   ok('the base contract carries the one tests rule in the maintainer\'s words (touched code tested before its commit, no full suite at commit or push) and names the [tests:] tags (RDG-D065, KIT-D195, KIT-T1186)',

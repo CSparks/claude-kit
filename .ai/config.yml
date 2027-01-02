@@ -110,8 +110,8 @@ dispatch:
   refresh_days: 7   # gate: dispatch blocks when the table's evidence / last model refresh is older; weekly reassessment (KIT-T339, KIT-D088)
   # Context tokens of an agent's last step (KIT-D254).
   agent_size:
-    no_new_work_tokens: 200000   # a resume with a new job is refused; a fresh agent does it
-    wind_down_tokens: 300000     # the agent finishes its step, writes its Handoff and ends
+    no_new_work_tokens: 400000   # a resume with a new job is refused; a fresh agent does it
+    wind_down_tokens: 500000     # the agent finishes its step, writes its Handoff and ends
   jobs:
     chore:
       family: haiku

@@ -91,9 +91,9 @@ impl RunCost {
         })
     }
 
-    /// An average step as large as an agent that gets no new job, or a context built again and again.
-    pub fn wasteful(&self, large: u64) -> bool {
-        self.average_context >= large || self.rebuilds >= REBUILDS_WASTEFUL
+    /// A context built again and again; its size alone is no waste.
+    pub fn wasteful(&self) -> bool {
+        self.rebuilds >= REBUILDS_WASTEFUL
     }
 
     pub fn line(&self, agent: &str) -> String {

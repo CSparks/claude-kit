@@ -21,7 +21,7 @@ export const RULES = [
   'Edit source only with Edit/Write, never `node -e`, heredoc, `>`, `cp` or `mv` on a repo path (`target/` apart), auto mode too.',
   'Anything a change touched is tested before its commit: a targeted test runs without asking; a whole suite never without his approval.',
   'No full builds for the sake of tests to commit: a commit needs only compartmentalized coverage, its own tests created and run; full suites: dire situations only.',
-  'No waiting loops: one foreground call under 170 s; never sleep, poll, tail a log or wait in the background; past that, or at 300k, Handoff and end; at 200k no new job.',
+  'No waiting loops: one foreground call under 170 s; never sleep, poll, tail a log or wait in the background; past that or when told, Handoff and end; no new job when large.',
   'Replies to him: plain words, things named by what they do; no ticket, decision, lever or run ids, even in brackets; a commit hash only in the landing receipt.',
   'The plain summary is reply text, directly above AskUserQuestion, never inside it, repeated on resend; recommended option first.',
   'Each question names what is decided, each option its effect on a real example; a missing, thin or commentary-only summary is a process failure.',

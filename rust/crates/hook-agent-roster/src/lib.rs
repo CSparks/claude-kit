@@ -303,9 +303,8 @@ impl Roster<'_> {
     /// A finished run that was wasteful is kept as one line for the coordinator, which `agent-size-notice` hands over.
     fn tell_cost(&self, id: &str, row: &Row, transcript: &str, cost: Option<RunCost>) {
         let call = self.call;
-        let large = self.ladder.and_then(|ladder| ladder.agent_size.no_new_work);
-        let (Some(cost), Some(large), session) = (cost, large, call.payload.session_id()) else { return };
-        if session.is_empty() || !cost.wasteful(large) || waiting_turn(transcript, &call.env) {
+        let (Some(cost), session) = (cost, call.payload.session_id()) else { return };
+        if session.is_empty() || !cost.wasteful() || waiting_turn(transcript, &call.env) {
             return;
         }
         keep_notice(&call.env, session, id, &cost.line(&agent_ref(row, self.ladder)));

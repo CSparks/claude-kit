@@ -89,8 +89,9 @@ fn a_wasteful_run_is_counted_and_its_line_reaches_the_coordinator_once() {
     dir.write("run.jsonl", &rows);
     let cost = RunCost::of(&dir.path("run.jsonl")).expect("steps");
     assert_eq!(cost, RunCost { steps: 4, average_context: (70_000 + 201_000 + 280_000 + 310_000) / 4, reread: 221_000, rebuilds: 2 });
-    assert!(cost.wasteful(200_000));
-    assert!(!RunCost { steps: 9, average_context: 90_000, reread: 800_000, rebuilds: 2 }.wasteful(200_000));
+    // Size alone is no waste: only a context built again three times or more is.
+    assert!(!cost.wasteful() && !RunCost { average_context: 900_000, ..cost }.wasteful());
+    assert!(RunCost { rebuilds: 3, average_context: 1, ..cost }.wasteful());
 
     let state = dir.path("state");
     keep_notice(&Env::from_pairs([("CLAUDE_KIT_TURN_STATE", state.as_str())]), "S1", "a1", &cost.line("a1"));

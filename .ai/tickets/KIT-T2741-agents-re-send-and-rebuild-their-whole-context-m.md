@@ -27,5 +27,13 @@ first seen in GrooveGrid. Filed automatically (KIT-T286): every kit bug is a tic
 ## Plan
 1.
 
+## Notes
+Replay of 48 agent runs (48 h to 2027-01-02, one-hour cache, standard price ratios from memory: read 0.1, save 2, output 5). Cost against no limit, when a fresh agent re-reads 30k / 60k / 100k: limit 200k -3.1 / +8.9 / +43.2 percent; 300k -2.4 / +2.8 / +9.6; 400k +2.0 / +2.8 / +4.0; 500k +1.2 / +1.7 / +2.4. So the size limit does not pay for itself, and the statement given to Chris before he ordered it ('should save much more') was wrong. Recommendation: remove both sizes, keep the run record and the one-hour cache. Parked for his morning questionnaire; the limit stays on until he rules.
+### comment #1 [2027-01-02 07:05] @claude
+Maintainer, relayed by the coordinator 2027-01-02: "I would raise that limit." Sizes raised to 400k (no new job) and 500k (wind down); a run is wasteful for 3 or more full rebuilds only. This replaces the parked recommendation to remove both sizes.
+
 ## History
 - [2027-01-02 05:51] (created) bug — Agents re-send and rebuild their whole context; measured over 48 h to 2027-01-02 06:00Z, all projects.
+- [2027-01-02 06:21] (landed) e2981bcf A large agent gets no new job and is told to wrap up; wasteful runs are counted (implements KIT-T2741)
+- [2027-01-02 06:40] (landed) eb839981 The agent sizes are read from the kit's table, and a brief's stop condition opens no door (implements KIT-T2741)
+- [2027-01-02 07:05] (comment) @claude: Maintainer, relayed by the coordinator 2027-01-02: "I would raise that limit." Sizes raised to 400k (no new job) and 500 (full comment #1 in ## Notes)

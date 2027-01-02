@@ -110,21 +110,24 @@ fn a_stop_records_what_the_agent_cost_and_closes_the_dead_ones() {
 #[test]
 fn the_stop_of_a_wasteful_run_keeps_a_line_for_the_coordinator() {
     let repo = adopted_repo("roster-wasteful");
-    repo.write("ladder/.ai/config.yml", "dispatch:\n  agent_size:\n    no_new_work_tokens: 200000\n");
-    let stop = |id: &str, context: u64| {
-        let said = json!({ "type": "assistant", "message": { "id": "m1", "usage": { "cache_read_input_tokens": context }, "content": [] } });
-        let file = repo.write(&format!("home/projects/p/s1/subagents/agent-{id}.jsonl"), &format!("{said}\n"));
+    let step = |at: usize, new: u64, read: u64| {
+        let usage = json!({ "cache_creation_input_tokens": new, "cache_read_input_tokens": read });
+        format!("{}\n", json!({ "type": "assistant", "message": { "id": format!("m{at}"), "usage": usage, "content": [] } }))
+    };
+    let stop = |id: &str, rows: String| {
+        let file = repo.write(&format!("home/projects/p/s1/subagents/agent-{id}.jsonl"), &rows);
         let event = json!({ "hook_event_name": "SubagentStop", "session_id": "s1", "agent_id": id, "agent_transcript_path": file });
         let call = [("CLAUDE_HOME", "home"), ("CLAUDE_KIT_HOLDERS_DIR", "holders"), ("CLAUDE_KIT_TURN_STATE", "state"), ("CLAUDE_KIT_LADDER_ROOT", "ladder")]
             .iter()
             .fold(TestCall::new(event).cwd(&repo.path("repo")).kit_root(&kit_root()), |call, (name, folder)| call.env(name, &repo.path(folder)));
         call.run(CHECK).expect("the check runs");
     };
-    stop("lean1", 90_000);
-    stop("fat1", 250_000);
+    // A large context built once is no waste; the same context built again three times is.
+    stop("large1", (1..=4).map(|at| step(at, 1_000, 900_000)).collect());
+    stop("rebuilt1", (1..=4).map(|at| step(at, 60_000, 0)).collect());
     let state = repo.path("state");
     let lines = kit_store::agent_size::take_notices(&kit_base::Env::from_pairs([("CLAUDE_KIT_TURN_STATE", state.as_str())]), "s1");
-    assert!(lines.len() == 1 && lines[0].contains("fat1") && lines[0].contains("250k average context"), "{lines:?}");
+    assert!(lines.len() == 1 && lines[0].contains("rebuilt1") && lines[0].contains("3 full rebuild"), "{lines:?}");
 }
 
 #[test]
