@@ -1,0 +1,22 @@
+old_section_of_global_contract	new_place	tier	project	act	reader	gate
+header	user-config/CLAUDE.global.md (first lines)	1	any	any	all	composed-file hash warning
+ARCHITECTURE: before writing, red flags, modifying, modular, code graph	contract.md "ARCHITECTURE"; startup line "One home per thing"	3 + one tier-1 line	any	writing code	main, writer	pre-write (file size)
+q is THE search tool	contract.md same heading; startup "Using the kit"	1 summary, 3 detail	any	searching	all	query-gate
+WORKING RULES: replies and receipts	contract.md "WORKING RULES"; startup "Every turn"	1 summary, 3 detail	any	replying	main	bare-ids (warns), landing receipt
+WORKING RULES: screenshots	contract.md "Screenshots"	3	game	judging a picture	main, writer, reviewer	not checked
+WORKING RULES: windows, Docker, unreachable device	contract.md "WORKING RULES"	3	any (device: deck config)	running programs	main, writer	not checked
+WORKING RULES: tests and builds	contract.md "WORKING RULES"	3	any	build or test	main, writer	tests-not-implicit, build-wrap
+WORKING RULES: bill of work, confer	contract.md "WORKING RULES"; startup "Every turn"	1 summary, 3 detail	any	changing files	main	not checked
+DECISIONS	contract.md "DECISIONS"	2 (named at startup)	any	asking or closing	main	prose-ask
+QUESTIONNAIRE PROTOCOL	contract.md "QUESTIONNAIRE PROTOCOL"; q gates question	2	any	questionnaire	main	question-standalone, speaker-names
+gate block writes the protocol down	contract.md "A gate block"	3	any	hook block	main	none
+SUBAGENT DISPATCH, Delegation COST, Specialists	contract.md same headings; q gates agent	2	any	dispatching	main	dispatch guard
+DEVELOPMENT PRINCIPLES	contract.md "DEVELOPMENT PRINCIPLES"	3	any (database: db-discipline skill)	writing code	main, writer	database hooks
+SELF-COMMENTING CODE	contract.md "SELF-COMMENTING CODE"; startup line on history	3	any	writing code	main, writer	not checked
+GIT WORKFLOW	contract.md "GIT WORKFLOW"	2 (framework sync: rapid-game)	any	commit, push, sync	main, writer	branch-guard, upstream-gate, commit gate
+CONTEXT & PROCESS DISCIPLINE	contract.md same heading; startup "Every turn"	1 summary, 3 detail	any	claiming a state	all	not checked
+Logging, Don't drift	contract.md "Logging"; startup "Using the kit"	1 summary, 3 detail	any	recording	main	commit gate, request gate
+Process failures and kit bugs	contract.md same heading	2	any	fault or block	all	process-failure-dispatch, red-test-dispatch, open-fault-dispatch
+HOOK CONTRACT	contract.md "HOOK CONTRACT"	2	any	hook block	all	each gate's own message
+MEMORY HYGIENE	contract.md "MEMORY HYGIENE"; startup "Disk and git"	3	any	memory review	main	housekeeping reminder
+Modular: realistic asset rule	contract.md "Modular"	3	rapid-game or game art	making an asset	main, writer	not checked
