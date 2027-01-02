@@ -1,7 +1,8 @@
 //! PreToolUse (Bash, PowerShell, Grep): the retrieval gate (hooks/query-gate.mjs). A text tool that searches the `.ai`
 //! work store, searches the source tree or reads lines of a named file is answered with the `q` call that does the same:
-//! a refusal, or for a shell command proven to only read, a one-line note on a pass (KIT-D239). NOT COVERED: a line in
-//! doubt that no search leads is not judged, and the refusal of one a search leads names no reason of the line reader.
+//! a refusal, or for a shell command proven to only read, a one-line note on a pass (KIT-D239); a plain read of a
+//! named file gets the note beside other commands too. NOT COVERED: a line in doubt that no search leads is not judged,
+//! and the refusal of one a search leads names no reason of the line reader.
 
 mod awk_program;
 mod chain_producer;
@@ -15,6 +16,7 @@ mod judge;
 mod literal_loops;
 mod loop_search;
 mod messages;
+mod mixed_read;
 mod one_file_messages;
 mod one_file_search;
 mod pipe_tree_search;

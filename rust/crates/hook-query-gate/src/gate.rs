@@ -28,7 +28,9 @@ use crate::index_answerable::Place;
 use crate::judge::{is_store, Block, SEARCH};
 use crate::literal_loops::{follow, OpenLoop};
 use crate::loop_search::loop_file_variable;
+use crate::mixed_read::reads_run_beside;
 use kit_shell::line_reader::unnested;
+use kit_shell::shell_segments::Segment;
 use crate::one_file_search::fed_file;
 use crate::pipe_tree_search::{piped_tree_msg, piped_tree_search};
 use crate::scripted_edit::scripted_edit;
@@ -37,6 +39,8 @@ use crate::text::{base_name, before_outer_closer, pattern, slashed, unquote};
 /// The id an error of the whole hook is filed under.
 pub const FAULT_CHECK: &str = "search-shape";
 const DISCOVERY: &str = "source-discovery";
+/// The id of a search or line read of one named file.
+const ONE_FILE: &str = "one-file-search";
 
 static CD_WORD: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)(?:^|[{S};&|(])(?:cd|pushd|set-location|sl)(?-u:\b)"));
 static READ_TOOL: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:cat|head|tail|type|get-content|gc)$"));
@@ -143,9 +147,9 @@ impl Gate<'_> {
     }
 
     /// One refusal naming every rule the call breaks, each with its accepted form; a passing answer when it breaks none.
-    fn refuse(&self, broken: &[(Block, String)]) -> Answer {
+    fn refuse(&self, broken: &[(Block, String)], parts: &[Segment], read_at: &[usize]) -> Answer {
         let Some((first, searched)) = broken.first() else { return Answer::pass() };
-        if self.runs_with_note() {
+        if self.runs_with_note() || self.reads_beside(broken, parts, read_at) {
             return self.note(first.id, searched);
         }
         let mut text = String::new();
@@ -163,6 +167,14 @@ impl Gate<'_> {
     /// Asked only where a refusal stands: the proof reads the whole line again.
     fn runs_with_note(&self) -> bool {
         self.notes_reads && call_only_reads(self.call)
+    }
+
+    /// Only reads of named files are broken rules, and each reads only (KIT-T2736).
+    fn reads_beside(&self, broken: &[(Block, String)], parts: &[Segment], read_at: &[usize]) -> bool {
+        self.notes_reads
+            && self.call.payload.tool_name() == "Bash"
+            && broken.iter().all(|(block, _)| block.id == ONE_FILE)
+            && reads_run_beside(parts, read_at, &self.call.kit_root, &self.call.env.home_dir())
     }
 
     fn note(&self, rule: &str, searched: &str) -> Answer {
@@ -208,6 +220,8 @@ impl Gate<'_> {
         let ambiguous = parts.ambiguous();
         // The first block of each rule the call breaks, with the segment that broke it.
         let mut broken: Vec<(Block, String)> = Vec::new();
+        // Every segment refused for reading a named file, not only the first.
+        let mut read_at = Vec::new();
         let laundered = if ambiguous { None } else { piped_tree_search(&parts.parts) };
         if let Some(piped) = laundered.filter(|p| !self.excluded(DISCOVERY, &p.search)) {
             let exact = self.code_line(&piped.search, &[])?;
@@ -268,8 +282,13 @@ impl Gate<'_> {
             let (tool, args) = command_words(&c);
             from_file = fed_file(&tool, &args, self.process_cwd()).filter(|f| !is_store(f)).unwrap_or_default();
             if let Some(block) = verdict {
-                if !broken.iter().any(|(held, _)| held.id == block.id) && !self.excluded(block.id, &c) {
-                    broken.push((block, c));
+                if !self.excluded(block.id, &c) {
+                    if block.id == ONE_FILE {
+                        read_at.push(at);
+                    }
+                    if !broken.iter().any(|(held, _)| held.id == block.id) {
+                        broken.push((block, c));
+                    }
                 }
             }
         }
@@ -278,7 +297,7 @@ impl Gate<'_> {
             let edit = parts.parts.iter().find_map(|segment| scripted_edit(&segment.text, &self.command, env).map(|block| (block, segment.text.clone())));
             broken.extend(edit.filter(|(block, segment)| !self.excluded(block.id, segment)));
         }
-        Ok(self.refuse(&broken))
+        Ok(self.refuse(&broken, &parts.parts, if ambiguous { &[] } else { &read_at }))
     }
 }
 

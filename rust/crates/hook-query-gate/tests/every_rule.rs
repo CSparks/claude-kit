@@ -40,7 +40,7 @@ fn a_scripted_source_edit_chained_with_a_shell_read_names_both_rules() {
 #[test]
 fn a_call_that_edits_no_source_names_only_what_it_breaks() {
     for command in [
-        "sed -i s/a/b/ target/x.rs; tail -n 5 src/gate.rs; echo x > n.log",
+        "sed -i s/a/b/ target/x.rs; tail -n 5 src/gate.rs > t.txt; echo x > n.log",
         "python -c \"print(1)\"; tail -n 5 src/gate.rs > t.txt",
         "python -c \"import sys; sys.stdout.write(open('src/gate.rs').read())\"; tail -n 5 src/gate.rs > t.txt",
         "python -c \"open('n.log','w')\"; head -n 5 src/gate.rs > t.txt",
