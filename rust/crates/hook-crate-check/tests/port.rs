@@ -55,8 +55,10 @@ fn a_check_a_failure_and_a_stop_answer_as_the_hook_does() {
 
 /// A committed fixture whose `src/lib.rs` `writer` has since changed, with that edit on record.
 fn edited_by(writer: &str) -> Pair {
-    let pair = Pair::new(seed);
-    for side in &pair.sides {
+    let mut pair = Pair::new(seed);
+    for side in &mut pair.sides {
+        // The commit is older than the edit on record, as it is where that edit is what stands uncommitted.
+        side.env.set("GIT_COMMITTER_DATE", "@0 +0000");
         side.git(&["add", "-A"]);
         side.git(&["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "seed"]);
         side.write("repo/src/lib.rs", "pub fn b() {}\n");

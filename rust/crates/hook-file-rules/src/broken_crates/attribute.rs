@@ -12,7 +12,7 @@ use kit_store::tool_writes::writer_id;
 use serde_json::Value;
 
 use super::{errors, file_hash, first_error, Marker, Markers, Writers};
-use crate::crate_checks::{crate_dir_of, last_compiled, read_checks, uncommitted_files};
+use crate::crate_checks::{committed_since, crate_dir_of, last_compiled, read_checks, uncommitted_files};
 use crate::pattern::{lazy, slashed};
 
 /// What a failed check reports.
@@ -103,7 +103,11 @@ fn breakers(by: &Writers, failure: &Failure, tree: &str, crate_dir: &str) -> (Ve
             let at = entry["ts"].as_f64().unwrap_or(0.0) as i64;
             let file = join(Style::native(), &[checkout, path]);
             let recent = since.is_none_or(|pass| at > pass && at <= failure.now_ms);
-            let author = !library && failing.contains(&lower(&file));
+            let is_failing = failing.contains(&lower(&file));
+            if is_failing && committed_since(checkout, path, at, by.env) {
+                continue;
+            }
+            let author = !library && is_failing;
             let held = dirty.as_ref().is_none_or(|d| d.contains(&lower(path)));
             let counted = (recent && (since.is_some() || held) || author && held) && compiles(&slashed(path), library);
             if !counted || !(author || in_scope(&file, &scope)) {

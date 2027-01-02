@@ -8,12 +8,13 @@ use std::sync::LazyLock;
 use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
 use hook_file_rules::broken_crates::{blocked_text, culprit_text, judged, mark_broken, package_crates, Failure, Marker, Markers, Writers};
 use hook_file_rules::crate_checks::{
-    cargo_compiles, crate_dir_of, culprits, error_files, nudge_text, read_checks, record_check, record_private, record_sent,
+    cargo_compiles, committed_since, crate_dir_of, culprits, error_files, nudge_text, read_checks, record_check, record_private, record_sent,
     uncommitted_files, unverified_crates, CheckRecord, Culprit, Uncommitted, UnverifiedQuery,
 };
 use kit_base::jspath::{self, Style};
 use kit_base::{local_files, paths};
 use kit_broker::builds::detached_run::locate_run;
+use kit_shell::judges::shell_snapshot::content_hash_of;
 use kit_shell::shell_cwd::command_cwd;
 use kit_shell::shell_segments::shell_of_tool;
 use kit_store::checkout_holder::{holders_dir, Entry, Holders};
@@ -223,8 +224,17 @@ impl Watch<'_> {
         edits.iter().filter(|edit| edit["p"].as_str() == Some(&path)).filter_map(|edit| edit["w"].as_str().map(str::to_string)).collect()
     }
 
+    /// An edit of this writer's that landed and that no commit of the file has taken in since.
     fn has_edited(&self, file: &str) -> bool {
-        self.writers_of(file).contains(&self.writer)
+        let env = &self.call.env;
+        let tree = paths::git_root_of_file(file, env);
+        let path = repo_relative(file, env);
+        self.turns.read_records(&tree, "toolwrites").iter().any(|edit| {
+            edit["w"].as_str() == Some(&self.writer)
+                && edit["p"].as_str() == Some(&path)
+                && (edit["c"] == Value::Bool(true) || edit["h"].as_str() == Some(&content_hash_of(&tree, &path)))
+                && !committed_since(&tree, &path, edit["ts"].as_i64().unwrap_or(0), env)
+        })
     }
 
     /// A change no commit holds, on record as another writer's: its claim may have lapsed with its report.

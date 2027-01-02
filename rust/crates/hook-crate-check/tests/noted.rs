@@ -148,6 +148,41 @@ fn a_break_two_writers_edits_cross_is_put_on_neither() {
     assert!(markers.broken_for("s|a2", now).is_empty(), "told once");
 }
 
+/// `a1` edited `src/place.rs` before the commit that holds it and had a later edit of it refused; `a2`'s edit since then
+/// is the one the compiler's error line names (KIT-T2735).
+#[test]
+fn a_file_another_writer_changed_since_its_last_commit_is_not_the_earlier_editors() {
+    const FAILED: &str = "src/place.rs:1:15: error[E0425]: cannot find value `EVERY_M`\nerror: could not compile `one` (lib test) due to 1 previous error\n";
+    const HOUR_MS: i64 = 60 * 60 * 1000;
+    let pair = game();
+    let side = &pair.sides[1];
+    let now = kit_base::Clock::system().now_ms;
+    let call = |payload: Value| {
+        let mut call = TestCall::new(payload).cwd(&side.repo).now_ms(now + HOUR_MS).build();
+        call.env = side.env.for_event();
+        call
+    };
+    let shell = || call(json!({ "hook_event_name": "PostToolUse", "session_id": "s", "cwd": side.repo, "tool_name": "Bash", "agent_id": "a1", "tool_input": { "command": "cargo test" }, "tool_response": { "stdout": FAILED, "stderr": "" } }));
+    let edit = |writer: &str, file: &str, ts: i64, landed: bool| {
+        turns_of(&shell()).append_record(&side.repo, "toolwrites", &json!({ "w": format!("s|{writer}"), "p": file, "ts": ts, "c": landed, "h": "gone" }));
+    };
+    side.write("repo/src/place.rs", "pub fn a() {}\n");
+    edit("a1", "src/place.rs", now - HOUR_MS, true);
+    side.git(&["add", "-A"]);
+    side.git(&["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "x"]);
+    side.write("repo/src/place.rs", "pub fn a() { EVERY_M }\n");
+    side.write("repo/src/mine.rs", "pub fn b() {}\n");
+    edit("a2", "src/place.rs", now + HOUR_MS / 2, true);
+    edit("a1", "src/mine.rs", now + HOUR_MS / 2, true);
+    edit("a1", "src/place.rs", now + HOUR_MS / 2, false);
+
+    CHECK.run(&shell()).expect("the failure runs");
+    let markers = Markers::of(&side.env).read(now + HOUR_MS);
+    assert_eq!(markers.first().map(|m| m.editors.clone()), Some(vec!["s|a2".to_string()]), "{markers:?}");
+    let back = call(json!({ "hook_event_name": "PreToolUse", "session_id": "s", "cwd": side.repo, "tool_name": "SubagentHandback", "agent_id": "a1", "tool_input": { "message": "done" } }));
+    assert_eq!(CHECK.run(&back).expect("the hand-back runs").refusal, None);
+}
+
 #[test]
 fn a_check_that_proves_it_passed_takes_the_mark_away() {
     for (command, said) in [(REDIRECTED, "exit=0\n"), ("cargo check", ""), ("cargo check 2>&1 | grep Finished", "    Finished dev profile\n")] {

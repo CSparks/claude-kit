@@ -9,7 +9,7 @@ mod text;
 pub use private::{private_passed_at, record_private, record_sent, sent_at};
 
 pub use records::{
-    crate_dir_of, culprits, last_compiled, last_green, nudge_text,read_checks, record_check, uncommitted_files, unverified_crates, CheckRecord,
+    committed_since, crate_dir_of, culprits, last_compiled,last_green, nudge_text,read_checks, record_check, uncommitted_files, unverified_crates, CheckRecord,
     Culprit, Uncommitted, Unverified, UnverifiedQuery,
 };
 pub use text::{

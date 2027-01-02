@@ -162,6 +162,19 @@ pub fn uncommitted_files(tree: &str, env: &Env) -> Option<Arc<HashSet<String>>> 
     env.once("uncommitted-files", tree, |env| changed_in(tree, env).map(Arc::new))
 }
 
+/// Whether an edit of `rel` made at `at_ms` is older than the newest commit of it while the file has changes again: what
+/// is uncommitted there now is a later writer's. False where git cannot say.
+pub fn committed_since(tree: &str, rel: &str, at_ms: i64, env: &Env) -> bool {
+    const SECOND_MS: i64 = 1000;
+    let is_changed = uncommitted_files(tree, env).is_some_and(|dirty| dirty.contains(&low_slash(rel)));
+    is_changed
+        && env.once("committed-at", &format!("{tree}\n{rel}"), |env| {
+            let newest = git_try(&["log", "-1", "--format=%ct", "--", rel], tree, env);
+            newest.ok.then(|| newest.out.trim().parse::<i64>().ok()).flatten().map(|seconds| seconds * SECOND_MS)
+        })
+        .is_some_and(|committed| committed >= at_ms)
+}
+
 fn changed_in(tree: &str, env: &Env) -> Option<HashSet<String>> {
     let status = git_try(&["-c", "core.quotepath=off", "status", "--porcelain", "-uall"], tree, env);
     status.ok.then(|| {
