@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// Adoption of q as THE search tool is engineered, not hoped for (KIT-T101): orient prints the
-// cheat-sheet, the base contract names q, every gate block prints the exact q equivalent, and
+// Adoption of q as THE search tool is engineered, not hoped for (KIT-T101): the base contract names q, every gate block prints the exact q equivalent, and
 // agent definitions and dispatch commands inherit the instruction. Run: node scripts/search-adoption.test.mjs
 
 import { execFileSync } from 'node:child_process';
@@ -61,13 +60,6 @@ test('the base contract names q as THE search tool and the kit-feature escape', 
   const base = read('docs/rules/contract.md');
   assert.match(base, /## q is THE search tool — never grep or rg/);
   assert.match(base, /cap feature "q: …" --project claude-kit/);
-});
-
-test('orient prints the q search cheat-sheet', () => {
-  const r = hook('orient.mjs', { hook_event_name: 'SessionStart' }, adopted(false));
-  assert.match(r.out, /--- SEARCH WITH q, NOT grep\/rg/);
-  assert.match(r.out, /q code <text> \[--lang rust\]/);
-  assert.match(r.out, /q sym <name>/);
 });
 
 test('a store-grep block prints the exact q fts equivalent of the blocked command', () => {

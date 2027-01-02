@@ -172,6 +172,19 @@ fn the_cost_line_gives_the_last_sessions_whole_first_request() {
 }
 
 #[test]
+fn the_search_forms_are_left_when_the_start_is_cut_to_headers() {
+    let fixture = Fixture::new("lines-search-forms");
+    let call = fixture.call().build();
+    let mut ctx = hook_orient::Ctx::new(&call, &common::NEVER);
+    notices::header(&mut ctx);
+    let (cut, was_cut) = hook_orient::budget::fit(&ctx.out.join("\n"), 0, "");
+    assert!(was_cut, "{cut}");
+    for form in ["q code <text> [--path <dir>]", "q sym <name>", "q file <glob>", "q show <id>"] {
+        assert!(cut.contains(form), "{form}: {cut}");
+    }
+}
+
+#[test]
 fn the_read_and_write_rule_names_the_command_for_ended_runs() {
     let fixture = Fixture::new("lines-ended-runs");
     let call = fixture.call().build();

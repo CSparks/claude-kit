@@ -52,6 +52,9 @@ const SEARCH_GUIDE: [&str; 6] = [
     "  An empty/failed query is \"NOT CHECKED\", never \"does not exist\".",
 ];
 
+/// The forms a session needs when the guide below it is cut: a header line stays whole.
+const SEARCH_HEADER: &str = "--- SEARCH WITH q, NOT grep/rg: q code <text> [--path <dir>] | q sym <name> | q file <glob> | q show <id>; never the Grep tool on a folder ---";
+
 /// hooks/lib/refused-habits.mjs, `HABITS`.
 fn habits() -> [String; 4] {
     [
@@ -76,7 +79,7 @@ pub fn header(ctx: &mut Ctx) {
     ctx.out.push(String::new());
     ctx.out.extend(RETRIEVAL.map(String::from));
     ctx.out.extend(habits());
-    ctx.out.push("--- SEARCH WITH q, NOT grep/rg: a folder or tree is q code <text> --path <dir>, never the Grep tool ---".into());
+    ctx.out.push(SEARCH_HEADER.into());
     ctx.out.extend(SEARCH_GUIDE.map(String::from));
     ctx.out.push(String::new());
 }
