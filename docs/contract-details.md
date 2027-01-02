@@ -2,6 +2,15 @@
 
 Rules the global contract keeps as a one-line pointer. Each is in force.
 
+## What is the thing you are making?
+
+Mandatory for every realistic asset, component, revision and generated variant, including low-poly work. Before choosing geometry, record the following in the work record.
+
+1. Open real photographs for every real-world analogue and relevant era. Record sources and inspect the details, reverse side, joins and working positions. Seek diagrams for hidden mechanisms. If evidence is missing, record the gap and leave that feature unverified. Never invent hardware to fill it.
+2. Explain the material, stock thickness, forming or assembly process, scale, support, contact surfaces, motion, clearance and likely failure. Distinguish continuous formed surfaces from attached parts. For example a stamped registration plate starts as thin flat sheet. The die displaces the sheet into shallow shoulders and flat painted crowns. Fasteners are separate. Tubes glued onto the surface are physically wrong.
+3. Choose the least costly geometry or surface treatment preserving those properties at the intended distance. Compare triangle cost. Reuse framework operations and add missing general operations to the shared toolkit.
+4. Before handoff, test measurable consequences on every affected family and variant, including moving positions and a known bad case. Open close and gameplay renders alongside the sources. Record differences, fix failures and repeat. Missing evidence or a failed physical check blocks completion even when the mesh passes generic validation.
+
 ## Logging extras
 - **Requests** are actionable or ticketable items, not every prompt, captured the moment one is accepted. The request gate counts captures written to the kit store.
 - **Dedup before you file (KIT-T025/T159):** an item created directly (not via `cap` → triage) runs `q fts` on its nouns first — duplicating a parallel session's ticket is a filing bug.

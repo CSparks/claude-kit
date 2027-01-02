@@ -31,6 +31,7 @@ this file carries the rest and the pointers.
   tech debt later (B) refactor first. Recommend B because [reason]."
 
 ## "Modular" = atomic files in a by-concern tree
+- Every realistic asset and revision requires real photos per analogue, a physical explanation of manufacture, attachment and function before modeling, then variant tests and render comparison. Missing evidence blocks completion. See docs/contract-details.md.
 - One thing per file; folders grouped by concern (`assets/buildings/`,
   `assets/textures/`) so the tree reads as the system's concerns.
 - Compose via a **registry** + direct imports. Barrels sparingly — at most one at a
@@ -283,6 +284,7 @@ A comment exists only to tell a reader what a block of code does. (KIT-D078)
   latest main (KIT-D141)** — merge any local framework changes, resolve conflicts as normal
   merge work and RAISE every conflict or breaking change to the maintainer. Absorb breaking
   changes; never stay on an old pin to dodge one.
+- **Sync through the session, not only at its start (KIT-D215)** — every agent in a rapid-game project, subagents included, pushes, pulls and pins the framework frequently while it works, at every framework commit and task boundary, so nothing sits and conflicts stay small.
 - **Local = draft** (messy WIP OK). **PR/main = publish** (clean, logical,
   buildable).
 - **Upstream contributions to repos we don't own:** read the target's contribution + AI
