@@ -108,6 +108,7 @@ kit-broker/src/slots/admitted_edit.rs 4
 kit-broker/src/slots/build_log.rs 5
 kit-broker/src/slots/build_slot_store.rs 7
 kit-broker/src/slots/build_write_hold.rs 1
+kit-broker/src/slots/edit_place.rs 2
 kit-broker/src/slots/finished_ack.rs 3
 kit-broker/src/slots/grant_turn.rs 2
 kit-broker/src/slots/slot_write.rs 5
