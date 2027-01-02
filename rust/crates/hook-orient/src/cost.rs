@@ -72,6 +72,36 @@ fn files(ctx: &Ctx) -> usize {
         + of(&[&home, ".claude", "projects", &encoded, "memory", "MEMORY.md"])
 }
 
+/// Lines of a transcript read while looking for its first answer.
+const FIRST_ANSWER_WITHIN: usize = 400;
+
+/// The input tokens of the first request a transcript records.
+fn first_request(file: &std::path::Path) -> Option<u64> {
+    let lines = std::io::BufReader::new(std::fs::File::open(file).ok()?);
+    let usage = std::io::BufRead::lines(lines).take(FIRST_ANSWER_WITHIN).map_while(Result::ok).find_map(|line| {
+        let entry: Value = serde_json::from_str(&line).ok()?;
+        (entry.get("type")? == "assistant").then(|| entry.get("message")?.get("usage").cloned())?
+    })?;
+    let of = |key: &str| usage.get(key).and_then(Value::as_u64).unwrap_or(0);
+    Some(of("input_tokens") + of("cache_creation_input_tokens") + of("cache_read_input_tokens")).filter(|total| *total > 0)
+}
+
+/// The whole first request of the project's newest other session, as the harness counted it.
+fn whole(ctx: &Ctx) -> Option<u64> {
+    let encoded = jspath::resolve(Style::native(), &ctx.call.cwd, &[&ctx.root]).replace([':', '\\', '/', ' '], "-");
+    let folder = join(&[&ctx.call.env.home_dir(), ".claude", "projects", &encoded]);
+    let own = ctx.call.payload.get("session_id").and_then(Value::as_str).unwrap_or("");
+    let mut files: Vec<_> = std::fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "jsonl") && path.file_stem().is_some_and(|stem| stem != own))
+        .filter_map(|path| Some((std::fs::metadata(&path).ok()?.modified().ok()?, path)))
+        .collect();
+    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files.iter().take(3).find_map(|(_, path)| first_request(path))
+}
+
 pub fn line(ctx: &Ctx, orientation: &str) -> String {
     let orient = tokens(orientation);
     let listed = listed(ctx);
@@ -79,5 +109,6 @@ pub fn line(ctx: &Ctx, orientation: &str) -> String {
     let total = orient + files;
     let (mark, how) = if total > WARN_TOKENS { ("!! ", " — node scripts/context-budget.mjs") } else { ("", "") };
     let without = if listed.is_some() { "" } else { ", the skill and agent list not counted yet" };
-    format!("{mark}context: orient {orient} + files {files} = {total} tokens of {FAIL_TOKENS} ceiling (warn {WARN_TOKENS}{without}){how}")
+    let whole = whole(ctx).map_or_else(String::new, |tokens| format!("; whole first request of the last session {tokens}"));
+    format!("{mark}context: orient {orient} + files {files} = {total} tokens of {FAIL_TOKENS} ceiling (warn {WARN_TOKENS}{without}){how}{whole}")
 }

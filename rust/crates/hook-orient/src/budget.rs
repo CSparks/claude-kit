@@ -8,7 +8,7 @@ use kit_base::{jstext, stat_cache};
 
 use crate::Ctx;
 
-pub const ORIENT_BUDGET_BYTES: usize = 9500;
+pub const ORIENT_BUDGET_BYTES: usize = 6500;
 pub const COST_LINE_RESERVE_BYTES: usize = 256;
 
 struct Demote {
@@ -31,7 +31,17 @@ const fn listed(head: &'static str, keep: usize, command: &'static str) -> Demot
 }
 
 /// Lowest priority first.
-const DEMOTE: [Demote; 22] = [
+const DEMOTE: &[Demote] = &[
+    rule("--- IDENTITY & PROCESS", 1),
+    rule("--- RETRIEVAL FIRST", 0),
+    rule("--- READ AND WRITE", 0),
+    rule("--- BILL OF WORK", 0),
+    listed("--- UNREAD", 0, "`q mentions claude`"),
+    listed("!! ZOMBIE DOING", 0, "`t status <id> todo|review`"),
+    listed("--- OPEN kit tickets", 0, "`q open`"),
+    rule("--- FRAMEWORK DRIFT", 4),
+    listed("--- UN-PROMOTED MAINTAINER RULINGS", 0, "`t triage`; they bind"),
+    rule("--- Kit decisions", 2),
     rule("--- SEARCH WITH q", 0),
     rule("--- LIVE agents", 0),
     rule("--- FRAMEWORK CONTRACT", 10),
@@ -119,7 +129,7 @@ pub fn fit(text: &str, budget: usize, pointer: &str) -> (String, bool) {
     }
     let mut demoted = false;
     for headers_only in [false, true] {
-        for rule in &DEMOTE {
+        for rule in DEMOTE {
             let keep = if headers_only { rule.floor } else { rule.keep };
             for at in 0..blocks.len() {
                 if size(&blocks) <= budget || !rule.matches(&blocks[at].lines[0]) {
@@ -156,7 +166,12 @@ pub fn fit_and_keep(ctx: &mut Ctx) -> String {
     let full = ctx.out.join("\n");
     let dir = stat_cache::cache_dir(&ctx.call.env, &ctx.call.kit_root);
     let file = jspath::join(Style::native(), &[&dir, &format!("orient-{}.txt", project_name(&ctx.root))]);
-    let (text, demoted) = fit(&full, ORIENT_BUDGET_BYTES - COST_LINE_RESERVE_BYTES, &format!(" — full: {file}"));
+    // The rule block, when it travels here, is not the orientation's to cut or to pay for.
+    let rules: usize = ctx.out.iter().filter(|part| part.starts_with("=== STANDING RULES")).map(|part| part.len() + 1).sum();
+    let (mut text, demoted) = fit(&full, ORIENT_BUDGET_BYTES - COST_LINE_RESERVE_BYTES + rules, "");
+    if demoted {
+        text.push_str(&format!("\nCut lines are whole in {file}"));
+    }
     if demoted && std::path::Path::new(&dir).is_absolute() && !ctx.call.time_is_up() {
         // Without the file the pointer is dead; the trimmed text still stands.
         let keep = move || drop(std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&file, &full)));

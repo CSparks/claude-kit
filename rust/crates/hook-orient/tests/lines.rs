@@ -157,6 +157,21 @@ fn a_start_with_no_home_folder_writes_no_registry_and_says_so() {
 }
 
 #[test]
+fn the_cost_line_gives_the_last_sessions_whole_first_request() {
+    let fixture = Fixture::new("lines-whole");
+    let call = fixture.call().build();
+    let root = fixture.dir.path("repo");
+    let encoded = root.replace([':', '\\', '/', ' '], "-");
+    let usage = |input: u32| json!({ "type": "assistant", "message": { "usage": { "input_tokens": input, "cache_creation_input_tokens": 100, "cache_read_input_tokens": 20 } } });
+    let put = |name: &str, text: String| fixture.dir.write(&format!("home/.claude/projects/{encoded}/{name}.jsonl"), &text);
+    put("s0", format!("{{\"type\":\"user\"}}\n{}\n{}\n", usage(3), usage(9000)));
+    put("s1", format!("{}\n", usage(7000)));
+    let ctx = hook_orient::Ctx { root, ..hook_orient::Ctx::new(&call, &common::NEVER) };
+    let line = cost::line(&ctx, "text");
+    assert!(line.ends_with("; whole first request of the last session 123"), "its own transcript s1 is not it: {line}");
+}
+
+#[test]
 fn the_read_and_write_rule_names_the_command_for_ended_runs() {
     let fixture = Fixture::new("lines-ended-runs");
     let call = fixture.call().build();
