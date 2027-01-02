@@ -5,7 +5,7 @@
 
 use std::io;
 
-use kit_base::jspath::{dirname, Style};
+use kit_base::local_files;
 use serde_json::{json, Value};
 
 use super::build_slot_dir::slot_dir;
@@ -34,9 +34,8 @@ pub fn note_landed(call: &str, writer: &str, now_ms: i64, at: Place) -> io::Resu
         return Ok(());
     }
     let path = path_of(writer, at);
-    if !std::path::Path::new(&path).exists() {
-        std::fs::create_dir_all(dirname(Style::native(), &path))?;
-        // Drops the records of writers long gone.
+    if !local_files::exists(&path) {
+        // Makes the folder and drops the records of writers long gone.
         live_in(FOLDER, now_ms, at)?;
     }
     let mut calls = calls_in(&path, now_ms);

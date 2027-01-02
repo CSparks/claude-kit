@@ -1,13 +1,12 @@
 //! The append-only record of checks, and which edited crates no check vouches for.
 
 use std::collections::HashSet;
-use std::path::Path;
 use std::sync::Arc;
 
 use kit_base::exec::git_try;
 use kit_base::jspath::{dirname, join, Style};
 use kit_base::repo_fs::head_commit;
-use kit_base::{jstext, Env};
+use kit_base::{jstext, local_files, Env};
 use kit_broker::slots::cargo_scope_dirs::in_scope;
 use kit_store::checkout_holder::Entry;
 use kit_store::frameworks::check_roots::{check_trees, outermost_root};
@@ -144,8 +143,8 @@ pub fn crate_dir_of(file: &str) -> String {
     let mut dir = dirname(style, file);
     loop {
         let manifest = join(style, &[&dir, "Cargo.toml"]);
-        if Path::new(&manifest).exists() {
-            let only_a_workspace = std::fs::read(&manifest).is_ok_and(|bytes| is_only_a_workspace(&String::from_utf8_lossy(&bytes)));
+        if local_files::exists(&manifest) {
+            let only_a_workspace = local_files::read(&manifest).is_ok_and(|bytes| is_only_a_workspace(&String::from_utf8_lossy(&bytes)));
             return if only_a_workspace { String::new() } else { dir };
         }
         let parent = dirname(style, &dir);
