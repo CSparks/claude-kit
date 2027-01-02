@@ -58,7 +58,7 @@ test('dispatching commands tell every brief to search with q', () => {
 });
 
 test('the base contract names q as THE search tool and the kit-feature escape', () => {
-  const base = read('user-config/CLAUDE.global.md');
+  const base = read('docs/rules/contract.md');
   assert.match(base, /## q is THE search tool — never grep or rg/);
   assert.match(base, /cap feature "q: …" --project claude-kit/);
 });

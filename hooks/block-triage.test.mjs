@@ -52,7 +52,7 @@ try {
     const tail = text.slice(Math.max(0, text.search(anchor)));
     return /process failure[\s\S]*?kit bug[\s\S]*?known kit bug[\s\S]*?fix in progress/i.test(tail.slice(0, 1200));
   };
-  const base = read('user-config/CLAUDE.global.md');
+  const base = read('docs/rules/contract.md');
   ok('the base contract states the triage rule with its decision id and all three answers', /Triage every block: [^\n]*\(KIT-D154/.test(base) && threeAnswers(base, /Triage every block/));
   const agentDefs = readdirSync(join(KIT, 'agents')).filter((f) => f.endsWith('.md') && f !== 'README.md');
   ok('every agent definition carries the triage section with all three answers', agentDefs.length >= 10 && agentDefs.every((f) => threeAnswers(read(`agents/${f}`), /## Hook blocks — triage first \(KIT-D154\)/)));

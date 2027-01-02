@@ -59,7 +59,7 @@ const builds = [BUILD_RULES_TITLE, ...BUILD_RULES.map((r) => `- ${r}`)].join('\n
 try {
   ok('every rule is one line', RULES.every((r) => !r.includes('\n')));
   ok(`every rule is at most ${RULE_MAX_CHARS} characters`, RULES.every((r) => r.length <= RULE_MAX_CHARS));
-  const globalSource = readFileSync(join(ROOT, 'user-config', 'CLAUDE.global.md'), 'utf8');
+  const globalSource = readFileSync(join(ROOT, 'docs', 'rules', 'contract.md'), 'utf8');
   ok('the global source carries one tests rule: targeted allowed, whole suite needs his approval, no "Run suites AND"', /One tests rule/.test(globalSource) && /TARGETED TESTS are allowed/.test(globalSource) && !/Run suites AND/.test(globalSource) && !/RDG-D063, KIT-T1353/.test(globalSource));
   ok(`the standing rules stay short (${standing.length} of ${BLOCK_MAX_CHARS} chars)`, standing.length <= BLOCK_MAX_CHARS);
   ok(`the build rules stay short (${builds.length} of ${BUILDS_MAX_CHARS} chars) and end the block`, builds.length <= BUILDS_MAX_CHARS && block === `${standing}\n${builds}`);
@@ -107,7 +107,7 @@ try {
 
   ok('a decision with his words prints the step that adds the rule to the block', /rule-block\.mjs/.test(ruleRecordStep('**Maintainer:** "never grep"\n\n**Decision:** x')));
   ok('a decision with no maintainer paragraph prints no step', ruleRecordStep('**Decision:** x\n\n**Why:** y') === '');
-  ok('the decision flow docs name the block', /standing-rules block/.test(readFileSync(join(ROOT, 'commands', 'decide.md'), 'utf8')) && /standing-rules block/.test(readFileSync(join(ROOT, 'user-config', 'CLAUDE.global.md'), 'utf8')));
+  ok('the decision flow docs name the block', /standing-rules block/.test(readFileSync(join(ROOT, 'commands', 'decide.md'), 'utf8')) && /standing-rules block/.test(readFileSync(join(ROOT, 'docs', 'rules', 'contract.md'), 'utf8')));
 } finally {
   cleanup();
 }

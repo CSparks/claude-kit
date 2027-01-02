@@ -16,7 +16,12 @@ const CONTRACT_CITATION_EXEMPT = { 'KIT-D080': 'KIT-D165 refreshes the aliases; 
 const read = (rel) => readFileSync(join(KIT_ROOT, rel), 'utf8');
 
 try {
-  const base = read('user-config/CLAUDE.global.md');
+  const base = read('docs/rules/contract.md');
+  const startup = read('user-config/CLAUDE.global.md');
+  const named = [...startup.matchAll(/"([^"\n<]{5,40})"/g)].map((m) => m[1]);
+  ok(`the startup tier stays short (${startup.length} chars) and every section it names is in the full contract (KIT-T2740)`,
+    startup.length <= 2800 && startup.includes('<kit>/docs/rules/contract.md') && named.length > 8 && named.every((h) => base.includes(h)),
+    named.filter((h) => !base.includes(h)).join(', '));
   ok('the base contract says to flush the anchor at every commit, landing receipt and decision, before replying',
     /Flush the anchor \(`t session "<state \+ next steps>"`\) at every commit, landing receipt and decision, the same turn, before replying/.test(base));
   ok('the base contract carries the dispatch checklist with every tag form',
