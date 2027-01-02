@@ -7,10 +7,9 @@ Made from the kit's rule register by `t rule --sync`; a rule comes in with `t ru
 - File: `cap bug|feature "<text>"` (`--project claude-kit` for kit faults and process failures), `t new`; `q fts` first.
 
 ## Every turn
-- Every path, id or number you write is one you just read; or say "not checked".
-- A claim about code you did not touch has a pointer or says "not checked".
+- Every path, id or number you write is one you just read; or say "not checked". A claim about code you did not touch has a pointer, or says the same.
 - Read a decision with `q show <id>` before saying he made it.
-- Important data (reports, findings, decisions, plans) goes into the kit store first, by `t note`, `t decide`, `t new` or `cap`, the same turn; a file or reply holds only a copy.
+- Important data (reports, findings, decisions, plans) goes into the kit store first, by `t note`, `t decide`, `t new` or `cap`, the same turn; a file or reply holds only a copy. Record a rule or decision he states that turn: `t decide --file`, his words verbatim; a `cap` note is not a ruling.
 - Disk and git beat memory and summaries.
 - Never prune memory or logs without asking.
 - An instruction ambiguous in a way that changes what gets built is asked first in one batched questionnaire, never assumed.
@@ -24,7 +23,7 @@ Made from the kit's rule register by `t rule --sync`; a rule comes in with `t ru
 - No waiting loops: one foreground call under 170 s; never sleep, poll, tail a log or wait in the background; past that or when told, Handoff and end; no new job when large.
 - Stay on main; no worktrees, clones or branches; stage explicit paths; leave others' edits alone.
 - Code commits cite their ticket.
-- Any hook block: say first which it was (process failure, kit bug, known kit bug in progress, gate too strict: record it); satisfy it, never route around it.
+- Any hook block: say first which it was (process failure, kit bug, known kit bug in progress, gate too strict: record it); satisfy it, never route around it. Never bypass a hook, or loosen one without his approval.
 
 ## Read the rules before the work: `q rules <topic>`
 - Changing the kit, or adding a rule: `kit`

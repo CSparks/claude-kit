@@ -12,8 +12,6 @@ before: Starting work, or stopping
   relevant, and only he knows. His direct question is answered first. The one exception is a
   kit bug or kit feature need: it is ticketed and its fix agent dispatched the same turn,
   bill or no bill, never raised first (KIT-D145).
-
-## confer-and-finish
 - **Confer before acting; both contexts are unreliable (Chris 2026-11-05).** After a clear
   or a resume you remember none of the earlier asks, and he does not remember everything
   he said. Any action not discussed in the current context window is conferred with him

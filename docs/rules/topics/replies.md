@@ -9,7 +9,7 @@ also: `q gates reply`
 ## no-flattery
 - No flattery, lying, or default deference. Validate all claims.
 
-## lead-with-result
+## closing-reply
 - **Lead with what CHANGED; end with what's UAT-able (KIT-T099; KIT-D045).** The first
   line gives the result, not the process. Every turn ends with a UAT receipt — what
   the maintainer can try as a user — or an explicit `[no-test: <reason>]`. They never

@@ -63,7 +63,7 @@ impl Machine {
     pub fn publish(&self, below: &str, programs: &[(&str, &[u8])]) -> String {
         let root = self.dir.path(below);
         fs::create_dir_all(format!("{root}/bin")).unwrap();
-        for folder in ["scripts", "hooks"] {
+        for folder in ["scripts", "hooks", "docs"] {
             link(&format!("{}/{folder}", kit_root()), &format!("{root}/{folder}"));
         }
         for (name, bytes) in programs {

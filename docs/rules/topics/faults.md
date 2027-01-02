@@ -20,7 +20,6 @@ Stop gate `process-failure-dispatch` blocks once on a capture with no dispatch; 
   work): satisfy it as written and record it with `gate-strictness mark <check-id> stopped "<what it stopped>"`; checks that
   repeatedly stop reasonable work surface in `gate-strictness report` as loosen candidates, and loosening goes to Chris first.
 
-## never-loosen
 Hooks are portable Node gates from claude-kit; each no-ops unless the repo has `.ai/` and is inert under a registry
 `excluded` root (`q`/`cap`/`t` refuse there — do not route around it). In full: `hooks/README.md`.
 - **Never bypass a hook; never loosen one without explicit approval.** A block gets a root-cause fix and is satisfied

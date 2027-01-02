@@ -113,7 +113,9 @@ fn every_event_is_judged_and_a_long_text_comes_in_parts_that_claude_code_does_no
         let texts: Vec<&str> = said.iter().map(context).filter(|text| !text.is_empty()).collect();
         assert!(texts.iter().all(|text| text.encode_utf16().count() < MOST_UNITS), "{source}: {:?}", texts.iter().map(|text| text.len()).collect::<Vec<_>>());
         let whole = texts.concat();
-        assert!(texts.len() > 1 && whole.contains("STANDING RULES") && whole.contains("PROJECT ORIENTATION") && !whole.contains("had no room"), "{source}: {whole}");
+        assert!(whole.contains("STANDING RULES") && !whole.contains("NOT PRINTED") && whole.contains("PROJECT ORIENTATION") && !whole.contains("had no room"), "{source}: {whole}");
+        // A new project's start fits one part; after a compaction the digest of the checks goes with it, in more.
+        assert_eq!(texts.len() > 1, source == "compact", "{source}: {whole}");
         assert_eq!(whole.contains("GATE DIGEST"), source == "compact");
         claude.machine.wait_for(|place| place.live());
     }

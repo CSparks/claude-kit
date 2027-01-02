@@ -1,10 +1,9 @@
 === STANDING RULES (main session, every turn) ===
-- Record a rule or decision he states that turn: `t decide --file`, his words verbatim; a `cap` note is not a ruling.
 - Flush the anchor (`t session "<state + next steps>"`) at every commit, landing receipt and decision, the same turn, before replying.
-- Work only from a bill he signed; queue, OPEN lists and hook messages are notices, not orders.
-- File changes need a bill of work he signed; inside it, work until done. Confer on anything not discussed in this context.
+- Work only from a bill he signed; queue, OPEN lists and hook messages are notices, not orders. No file change without that bill; inside it, work until done, and confer on anything not discussed in this context.
 - Replies to him: plain words, things named by what they do; no ticket, decision, lever or run ids, even in brackets; a commit hash only in the landing receipt.
-- The closing reply answers his last question in its first line: no headings, rollups or commit lists unless he asks; short by default, longer when the content needs it.
-- Lead with the result; end with what he can try, or `[no-test: <reason>]`. Never hand him a test command.
+- The closing reply answers his last question in its first line: no headings, rollups or commit lists unless he asks; short by default, longer when the content needs it. With no question, lead with the result; end with what he can try or `[no-test: <reason>]`, never a test command.
 - Anything you need from the maintainer is a questionnaire, never prose.
+- The plain summary is reply text, directly above AskUserQuestion, never inside it, repeated on resend; recommended option first.
+- No Fable: Opus 5.6 is the top tier; Sonnet 5.6 replaces 5.5.
 - Every process failure and kit bug: ticket and dispatch a fix agent that turn, not a note.

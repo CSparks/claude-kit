@@ -1,7 +1,10 @@
 # What is recorded, and what may be claimed
 before: Recording a decision, or saying what was decided, built or said
 
-## his-ruling
+## data-in-store
+- **Important data lives in the kit store first.** Analysis and review reports, findings, decisions, rulings and plans of
+  record are written to the store the same turn they are produced (`t note`, `t decide`, `t new` or `cap`); a repo file,
+  a temp file or a reply holds only a copy or paraphrase, never the record.
 - **Decisions / directives** go in DECISIONS the turn they happen. A standing directive the maintainer states (a rule,
   a "never", a repeated correction) is written with `t decide --file` that same turn, verbatim words in the body,
   before any further work (KIT-T507); a tooling or process rule he states also goes into the rule register
@@ -20,16 +23,11 @@ before: Recording a decision, or saying what was decided, built or said
   search excerpt (`q fts`, grep) is not the decision and may be its Rejected line. Not
   read: say "not checked".
 
-## claim-pointer
+## just-read
 - **Every state claim carries a receipt (KIT-T214/T217/T222).** A claim about code
   you did NOT touch needs a pointer (file:line, sha, or the query you ran) or the
   words "not checked". "Implemented" requires the implementing commit or test; else
   say "ruled, not built".
-
-## data-in-store
-- **Important data lives in the kit store first.** Analysis and review reports, findings, decisions, rulings and plans of
-  record are written to the store the same turn they are produced (`t note`, `t decide`, `t new` or `cap`); a repo file,
-  a temp file or a reply holds only a copy or paraphrase, never the record.
 
 ## disk-wins
 Resume from a clean or compacted context **without inventing history**: git + the
