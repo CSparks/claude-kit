@@ -127,6 +127,8 @@ const RUST_ONLY: &[(Event, &str, &str)] = &[
     (Event::UserPromptSubmit, ANY, "quiet-agent-notice"),
     // After quiet-agent-notice: the order to resume is the last thing the prompt carries.
     (Event::UserPromptSubmit, ANY, "accidental-stop"),
+    (Event::PostToolUse, ANY, "agent-size-notice"),
+    (Event::UserPromptSubmit, ANY, "agent-size-notice"),
 ];
 
 /// A JavaScript hook that gets no port for these tools, and the hooks that do its work there (KIT-D219).
@@ -228,7 +230,7 @@ mod tests {
         assert_eq!(names(Event::PreToolUse, "WorkflowX"), [""; 0]);
         assert_eq!(
             names(Event::PostToolUse, "mcp__plugin_context7__query-docs"),
-            ["broken-crate-notice", "context7-ledger", "gates-off-notice", "design-rulings-notice", "framework-map-notice", "quiet-agent-notice", "kept-message"]
+            ["broken-crate-notice", "context7-ledger", "gates-off-notice", "design-rulings-notice", "framework-map-notice", "quiet-agent-notice", "kept-message", "agent-size-notice"]
         );
         assert_eq!(names(Event::SubagentStart, ""), ["subagent-gate-guide"]);
     }

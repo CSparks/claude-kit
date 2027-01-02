@@ -7,6 +7,7 @@ use std::io::Write;
 
 use kit_base::jspath::{self, Style};
 use kit_base::{jstext, Env};
+use kit_store::agent_size::RunCost;
 use kit_store::dispatch::dispatch_outcomes::family_of;
 use kit_store::tickets::agent_roster::Row;
 use kit_store::tickets::js_text::{date_parse, iso_string};
@@ -113,7 +114,7 @@ fn truthy(value: Option<&Value>) -> bool {
 }
 
 /// Appends the finished agent's row to the outcome ledger. The ledger is best-effort.
-pub fn append(root: &str, id: &str, roster: &Row, stop: &Value, outcome: &Row, now_ms: i64) {
+pub fn append(root: &str, id: &str, roster: &Row, stop: &Value, outcome: &Row, cost: Option<RunCost>, now_ms: i64) {
     let ran = [outcome.get("resolvedModel"), roster.get("resolvedModel"), roster.get("model")];
     let model = ran.into_iter().flatten().filter_map(Value::as_str).find(|m| !m.is_empty()).unwrap_or("");
     let from = |key: &str| outcome.get(key).cloned().unwrap_or(Value::Null);
@@ -126,6 +127,12 @@ pub fn append(root: &str, id: &str, roster: &Row, stop: &Value, outcome: &Row, n
     row.insert("tool_uses".into(), from("toolCalls"));
     row.insert("duration_ms".into(), from("durationMs"));
     row.insert("outcome".into(), stop_outcome(stop).into());
+    if let Some(cost) = cost {
+        row.insert("steps".into(), cost.steps.into());
+        row.insert("average_context".into(), cost.average_context.into());
+        row.insert("reread_tokens".into(), cost.reread.into());
+        row.insert("full_rebuilds".into(), cost.rebuilds.into());
+    }
     for (name, key) in [("model_override", "modelOverride"), ("predicted", "difficulty")] {
         if let Some(value) = roster.get(key).filter(|v| truthy(Some(v))) {
             row.insert(name.into(), value.clone());

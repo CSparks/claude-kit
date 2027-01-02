@@ -12,6 +12,7 @@ pub mod js;
 
 pub mod agent_files;
 pub mod agent_reconcile;
+pub mod agent_size;
 pub mod block_triage;
 pub mod closure_scans;
 pub mod command;

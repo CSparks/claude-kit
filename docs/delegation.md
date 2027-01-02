@@ -41,9 +41,14 @@ the accumulated transcript, so 100 calls is roughly quadratic.
   project or the brief cites a ticket of it, else the maintainer's words:
   `[maintainer-asked-tree: <his words>]`. Overlapping paths on purpose need the maintainer's
   quoted words: `[maintainer-asked-parallel: <his words>]`.
-- **No context size limit; waste is the limit (KIT-D149, KIT-D158, supersedes KIT-D116).** An agent is
-  never retired, blocked or replaced for the size of its context: real work is fine at any size.
-  The session coordinator tracks the waste share per agent (bash dumps, repeated lines, raw-log
+- **A large agent hands its work to a fresh one (KIT-D254).** From 200k tokens of context a
+  resume with a new job is refused: send a fresh agent briefed from the ticket and the Handoff. A
+  message that stops it, corrects the work in hand or answers its question passes (to an agent
+  that has handed back, start it with `[stop]`, `[correction]` or `[answer]`). At 300k the agent is
+  told once to finish the step in hand, leave every crate it edited compiling, write its Handoff and
+  end; nothing is cut off, discarded or blocked, and main sessions are untouched. Both sizes are
+  `dispatch.agent_size` in the kit's `.ai/config.yml`.
+- **Waste (KIT-D158).** The session coordinator tracks the waste share per agent (bash dumps, repeated lines, raw-log
   reads, polled waits; the avoidable lines are named in the flag) and retires or redirects an agent
   whose context is mostly avoidable, naming the avoidable lines. Every brief tells the agent to
   redirect long output to a file and read only what they need. An agent retired for waste MUST

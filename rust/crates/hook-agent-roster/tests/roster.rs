@@ -104,6 +104,27 @@ fn a_stop_records_what_the_agent_cost_and_closes_the_dead_ones() {
     assert_eq!((&ended["status"], &ended["tokens"], &ended["toolCalls"], &ended["model"]), (&json!("done"), &json!(12), &json!(1), &json!("opus")));
     let ledger = std::fs::read_to_string(repo.path("repo/.ai/dispatch-outcomes.jsonl")).expect("a ledger");
     assert!(ledger.contains("\"tickets\":[\"KIT-T1\"]") && ledger.lines().count() == 1, "{ledger}");
+    assert!(ledger.contains("\"steps\":1,\"average_context\":7,\"reread_tokens\":0,\"full_rebuilds\":0"), "{ledger}");
+}
+
+#[test]
+fn the_stop_of_a_wasteful_run_keeps_a_line_for_the_coordinator() {
+    let repo = adopted_repo("roster-wasteful");
+    repo.write("ladder/.ai/config.yml", "dispatch:\n  agent_size:\n    no_new_work_tokens: 200000\n");
+    let stop = |id: &str, context: u64| {
+        let said = json!({ "type": "assistant", "message": { "id": "m1", "usage": { "cache_read_input_tokens": context }, "content": [] } });
+        let file = repo.write(&format!("home/projects/p/s1/subagents/agent-{id}.jsonl"), &format!("{said}\n"));
+        let event = json!({ "hook_event_name": "SubagentStop", "session_id": "s1", "agent_id": id, "agent_transcript_path": file });
+        let call = [("CLAUDE_HOME", "home"), ("CLAUDE_KIT_HOLDERS_DIR", "holders"), ("CLAUDE_KIT_TURN_STATE", "state"), ("CLAUDE_KIT_LADDER_ROOT", "ladder")]
+            .iter()
+            .fold(TestCall::new(event).cwd(&repo.path("repo")).kit_root(&kit_root()), |call, (name, folder)| call.env(name, &repo.path(folder)));
+        call.run(CHECK).expect("the check runs");
+    };
+    stop("lean1", 90_000);
+    stop("fat1", 250_000);
+    let state = repo.path("state");
+    let lines = kit_store::agent_size::take_notices(&kit_base::Env::from_pairs([("CLAUDE_KIT_TURN_STATE", state.as_str())]), "s1");
+    assert!(lines.len() == 1 && lines[0].contains("fat1") && lines[0].contains("250k average context"), "{lines:?}");
 }
 
 #[test]

@@ -52,9 +52,9 @@ try {
     /KIT-T1151; GG-D088\)/.test(base) && base.includes('"waiting on you", "your call"') && base.includes('without a questionnaire the same turn'));
   ok('the base contract makes a dispatch the third step of a process failure and names its gate (KIT-D168)',
     /\(3\) DISPATCH an agent the same\s+turn[\s\S]{0,400}`process-failure-dispatch`/.test(base));
-  ok('the base contract sets no context size limit, names the waste share and tells briefs to redirect long output to a file (KIT-D158)',
-    /No context size limit; waste is the limit \(KIT-D149, KIT-D158, supersedes KIT-D116\)/.test(delegation) && /real work is fine at any size/.test(delegation) && /No context size limit; waste is the limit \(KIT-D149, KIT-D158\)/.test(base)
-    && /waste share per agent/.test(delegation) && /redirect long output to a file and read only what they need/.test(delegation) && !/context_ceiling_tokens|context ceiling/i.test(base + delegation));
+  ok('the base contract hands a large agent\'s work to a fresh one (KIT-D254), names the waste share and tells briefs to redirect long output to a file (KIT-D158)',
+    /A large agent hands its work to a fresh one \(KIT-D254\)/.test(delegation) && /From 200k tokens/.test(delegation) && /At 300k/.test(delegation) && /A large agent hands over \(KIT-D254\)/.test(base)
+    && /waste share per agent/.test(delegation) && /redirect long output to a file and read only what they need/.test(delegation) && !/context_ceiling_tokens|no context size limit|at any size/i.test(base + delegation));
 
   ok('the base contract carries the one tests rule in the maintainer\'s words (touched code tested before its commit, no full suite at commit or push) and names the [tests:] tags (RDG-D065, KIT-D195, KIT-T1186)',
     ['One tests rule (RDG-D065; KIT-D195)', 'TARGETED TESTS are allowed. RUNNING THE WHOLE FUCKING SUITE WITHOUT MY', 'anything that was touched gets tested before commits', 'never runs at a commit or a push', '[tests: troubleshoot <the fault>]', '[tests: periodic batch]', '[tests: none]', 'tests-not-implicit', '[tests-signoff: <his quoted words or the questionnaire answer>]', 'RDG-D065, KIT-T1353']

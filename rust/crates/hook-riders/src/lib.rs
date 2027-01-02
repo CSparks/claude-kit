@@ -8,6 +8,7 @@ use kit_base::Env;
 use serde_json::Value;
 
 mod accidental_stop;
+mod agent_size_notice;
 mod asked_capture;
 mod asset_handback;
 mod blocks_hit_check;
@@ -36,6 +37,7 @@ pub const CHECKS: &[&dyn Check] = &[
     &framework_map_notice::FrameworkMapNotice,
     &quiet_agent::QuietAgentNotice,
     &accidental_stop::AccidentalStop,
+    &agent_size_notice::AgentSizeNotice,
 ];
 
 /// Reads the capability table as the stale-table notice does, into this process's caches: a published copy asks git for

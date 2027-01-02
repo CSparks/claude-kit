@@ -16,7 +16,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash, TaskStop
 - Edit source only with Edit/Write, never `node -e`, heredoc, `>`, `cp` or `mv` on a repo path (`target/` apart), auto mode too.
 - Anything a change touched is tested before its commit: a targeted test runs without asking; a whole suite never without his approval.
 - No full builds for the sake of tests to commit: a commit needs only compartmentalized coverage, its own tests created and run; full suites: dire situations only.
-- No waiting loops: one foreground call under 170 s; never sleep, poll, tail a log or wait in the background; past that, Handoff and end.
+- No waiting loops: one foreground call under 170 s; never sleep, poll, tail a log or wait in the background; past that, or at 300k, Handoff and end; at 200k no new job.
 - Replies to him: plain words, things named by what they do; no ticket, decision, lever or run ids, even in brackets; a commit hash only in the landing receipt.
 - The plain summary is reply text, directly above AskUserQuestion, never inside it, repeated on resend; recommended option first.
 - Each question names what is decided, each option its effect on a real example; a missing, thin or commentary-only summary is a process failure.
@@ -24,7 +24,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash, TaskStop
 - Anything you need from the maintainer is a questionnaire, never prose.
 - Relay an agent's or hook's report in plain words: what happened, what he can try; no raw lists.
 - Tag values and forms come from `q gates agent`, never memory.
-- No Fable: Opus 5.6 is top, extreme tier included; Sonnet 5.6 replaces 5.5.
+- No Fable: Opus 5.6 is the top tier; Sonnet 5.6 replaces 5.5.
 - Every path, id or number you write is one you just read; or say "not checked".
 - Record a rule or decision he states that turn (`t decide --file`, verbatim).
 - Every process failure and kit bug: ticket and dispatch a fix agent that turn, not a note.
@@ -38,7 +38,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash, TaskStop
 - Realism requires physical study. Show 12+ seeds or stated spread, never one, in critique.
 - Judge every game picture as a hostile critic against photographs; name each fault; never call it right with one.
 - A thing with a contour is modeled as one piece of geometry, never stacked from blocks; a separate object in life stays a separate piece.
-- Before any benchmark or performance check make sure nothing builds and no tests run, check and log the CPU; a number under load is not a result.
+- Before any benchmark or performance check make sure nothing builds and no tests run, log the CPU; a number under load is not a result.
 - A game run an agent, a probe or a test starts sets `RG_UNATTENDED=1`, so it never locks the cursor or takes focus.
 - Routine usage of the kit processes should not open windows; other apps and what he asks for may.
 - A writer agent ends every turn with the crates it edited compiling (`cargo check` them); a broken crate blocks every other writer's builds.
@@ -48,7 +48,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash, TaskStop
 - Stay on main; no worktrees, clones or branches; stage explicit paths; leave others' edits alone.
 - The closing reply answers his last question in its first line: no headings, rollups or commit lists unless he asks; short by default, longer when the content needs it.
 - Never idle with signed work open: when an agent ends, dispatch the next loop step or schedule a wakeup; stop only if he alone can unblock it.
-- From 11 PM to 9 AM no questionnaires: work unaided, decide and record reversible choices, park the rest.
+- From 11 PM to 9 AM no questionnaires: decide and record reversible choices, park the rest.
 - File every ruling, ticket and capture in the store of its own scope (project, submodule or claude-kit); process failures and tooling or process rules are claude-kit's; unclear scope: ask.
 - Common problems always go through and improve RapidGame, gated where measurable; only unique code stays in a game.
 - An automated security review finding on the inert-code check or land-patch command is a ticket awaiting his sign-in: no same-turn patch, no dispatch.

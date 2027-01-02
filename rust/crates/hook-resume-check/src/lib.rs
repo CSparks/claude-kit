@@ -7,6 +7,7 @@
 
 mod kept;
 mod open_batch;
+mod too_large;
 
 use hook_core::{Answer, Call, Check, Verdict};
 use kit_store::exclusions::exclude_footer;
@@ -53,13 +54,18 @@ impl Check for ResumeCheck {
         };
         let root = call.root();
         let message = ["message", "prompt"].iter().find_map(|key| input.get(*key).filter(|v| !v.is_null())).and_then(Value::as_str).unwrap_or("");
-        // Ahead of the roster writes: a message held back resumes nobody.
-        let held = if call.excluded(CHECK_ID, &root) { None } else { open_batch::held_back(call, target, message) };
+        let row = read_agents(&root, AGENT_ROSTER_TAIL, None).into_iter().find(|r| r.get("id").and_then(Value::as_str) == Some(target));
+        let ladder = read_ladder(&Definitions { env: &call.env, kit_root: &call.kit_root }).ok();
+        // Ahead of the roster writes: a message held back resumes nobody. Ahead of the keeping too: a refused job is not kept.
+        let held = if call.excluded(CHECK_ID, &root) {
+            None
+        } else {
+            let limit = ladder.as_ref().and_then(|ladder| ladder.agent_size.no_new_work);
+            limit.and_then(|limit| too_large::refusal(call, target, message, row.as_ref(), limit)).or_else(|| open_batch::held_back(call, target, message))
+        };
         if let Some(why) = held {
             return Ok(Answer::refuse(format!("{why}\n{}", exclude_footer(CHECK_ID, &call.transcript()))));
         }
-        let row = read_agents(&root, AGENT_ROSTER_TAIL, None).into_iter().find(|r| r.get("id").and_then(Value::as_str) == Some(target));
-        let ladder = read_ladder(&Definitions { env: &call.env, kit_root: &call.kit_root }).ok();
         let mut answer = Answer::pass();
         let text = |row: &Row, key: &str| row.get(key).and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string);
         let scope = |row: &Row| text(row, "scope").unwrap_or_else(|| "?".to_string());

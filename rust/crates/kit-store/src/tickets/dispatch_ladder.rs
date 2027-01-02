@@ -28,6 +28,24 @@ pub struct Ladder {
     /// Lower-cased family to model id.
     pub aliases: Map<String, Value>,
     pub refresh_days: u64,
+    pub agent_size: AgentSize,
+}
+
+/// The context sizes, in tokens, that bound an agent (KIT-D254); a size the table does not set bounds nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AgentSize {
+    /// From here a resume with a new job is refused.
+    pub no_new_work: Option<u64>,
+    /// From here the agent is told to finish its step and end.
+    pub wind_down: Option<u64>,
+}
+
+static NO_NEW_WORK: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?m)^ {4}no_new_work_tokens:[ \t]*([0-9]+)").ok());
+static WIND_DOWN: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?m)^ {4}wind_down_tokens:[ \t]*([0-9]+)").ok());
+
+fn parse_agent_size(block: &str) -> AgentSize {
+    let read = |pattern: &Option<Regex>| pattern.as_ref().and_then(|p| p.captures(block)).and_then(|c| c[1].parse().ok());
+    AgentSize { no_new_work: read(&NO_NEW_WORK), wind_down: read(&WIND_DOWN) }
 }
 
 fn ends_line(c: char) -> bool {
@@ -121,6 +139,7 @@ pub fn parse_ladder(config: &str) -> Ladder {
         default_job: pairs("default_job", &DEFAULT_ROW, |key| unquote(key).to_string()),
         aliases: pairs("aliases", &ALIAS_ROW, str::to_lowercase),
         refresh_days: refresh.unwrap_or(FRESHNESS_DAYS),
+        agent_size: parse_agent_size(sub_block(body, "agent_size")),
     }
 }
 

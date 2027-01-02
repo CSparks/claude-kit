@@ -19,6 +19,7 @@ use hook_session_rules::reap_notes;
 use kit_base::ids::ID_CITE_SRC;
 use kit_base::jstext;
 use kit_broker::slots::collapse_repeats::{collapse_repeats, MIN_RUN};
+use kit_store::agent_size::{keep_notice, RunCost};
 use kit_store::block_triage::triage_footer;
 use kit_store::checkout_holder::{holders_dir, Holders};
 use kit_store::difficulty::parse_difficulty;
@@ -259,10 +260,11 @@ impl Roster<'_> {
         let call = self.call;
         let payload = call.payload.value();
         let (root, clock, env, kit_root) = (self.root, call.clock, &call.env, &call.kit_root);
-        let (outcome, rows) = std::thread::scope(|running| {
+        let (outcome, cost, rows) = std::thread::scope(|running| {
             let rows = running.spawn(|| env.timed("stop.agents", || read_reconciled(root, clock, env, kit_root)));
+            let cost = running.spawn(|| env.timed("stop.cost", || RunCost::of(transcript)));
             let outcome = env.timed("stop.transcript", || outcome::from_transcript(transcript, env));
-            (outcome, joined(rows))
+            (outcome, joined(cost), joined(rows))
         });
         let roster = rows.into_iter().find(|r| r.get("id").and_then(Value::as_str) == Some(id)).unwrap_or_default();
         let mut answer = Answer::pass();
@@ -292,8 +294,20 @@ impl Roster<'_> {
         if !flag.is_empty() {
             answer = answer.note(&format!("RETIRE {}:{flag}\n", agent_ref(&seen, self.ladder)));
         }
-        env.timed("stop.outcome", || outcome::append(self.root, id, &roster, payload, &outcome, clock.now_ms));
+        env.timed("stop.outcome", || outcome::append(self.root, id, &roster, payload, &outcome, cost, clock.now_ms));
+        self.tell_cost(id, &seen, transcript, cost);
         answer
+    }
+
+    /// A finished run that was wasteful is kept as one line for the coordinator, which `agent-size-notice` hands over.
+    fn tell_cost(&self, id: &str, row: &Row, transcript: &str, cost: Option<RunCost>) {
+        let call = self.call;
+        let large = self.ladder.and_then(|ladder| ladder.agent_size.no_new_work);
+        let (Some(cost), Some(large), session) = (cost, large, call.payload.session_id()) else { return };
+        if session.is_empty() || !cost.wasteful(large) || waiting_turn(transcript, &call.env) {
+            return;
+        }
+        keep_notice(&call.env, session, id, &cost.line(&agent_ref(row, self.ladder)));
     }
 
     /// The stopped agent's background shells that never exited: listed, kept on its row, and named at the next session

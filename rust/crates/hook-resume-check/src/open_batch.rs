@@ -44,11 +44,16 @@ fn landing(call: &Call, agent: &str) -> Vec<String> {
     marked.unwrap_or_default().iter().filter(|file| of_a_crate(file)).map(|file| name_of(file)).collect()
 }
 
+/// Where the transcript of a subagent of this session is, written or not.
+pub(crate) fn agent_file(call: &Call, agent: &str) -> Option<String> {
+    let session = call.payload.text("transcript_path").strip_suffix(".jsonl")?;
+    Some(format!("{session}/subagents/agent-{agent}.jsonl"))
+}
+
 /// The files `agent`'s edits are still out for, in the order sent; none when it is not a subagent of this session.
 fn open_edits(call: &Call, agent: &str) -> Vec<String> {
-    let session = call.payload.text("transcript_path");
-    let Some(session) = session.strip_suffix(".jsonl") else { return Vec::new() };
-    let Ok(tail) = tail_text(&format!("{session}/subagents/agent-{agent}.jsonl"), TAIL_BYTES) else { return Vec::new() };
+    let Some(file) = agent_file(call, agent) else { return Vec::new() };
+    let Ok(tail) = tail_text(&file, TAIL_BYTES) else { return Vec::new() };
     let mut out: BTreeMap<usize, (String, String)> = BTreeMap::new();
     let rows = tail.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok());
     for (at, row) in rows.enumerate() {
@@ -70,9 +75,9 @@ fn open_edits(call: &Call, agent: &str) -> Vec<String> {
 
 /// Whether the session was told that `agent` ended, after the last call it made. A killed agent can leave an edit or its
 /// mark behind, and the message is what brings it back.
-fn has_ended(call: &Call, agent: &str) -> bool {
+pub(crate) fn has_ended(call: &Call, agent: &str) -> bool {
     let path = call.payload.text("transcript_path");
-    let Some(session) = path.strip_suffix(".jsonl") else { return false };
+    let Some(file) = agent_file(call, agent) else { return false };
     let at = |row: &Value| row["timestamp"].as_str().and_then(date_parse).unwrap_or(0);
     let newest = |file: &str, most: u64, holds: &str, is_it: &dyn Fn(&Value) -> bool| {
         let tail = tail_text(file, most).unwrap_or_default();
@@ -83,7 +88,7 @@ fn has_ended(call: &Call, agent: &str) -> bool {
     let is_notice = |row: &Value| row["type"] == "queue-operation" && row["operation"] == "enqueue" && row["content"].as_str().is_some_and(|text| text.contains(&id) && text.contains("<status>"));
     let is_call = |row: &Value| row["message"]["content"].as_array().is_some_and(|blocks| blocks.iter().any(|block| block["type"] == "tool_use"));
     let Some(ended) = newest(path, SESSION_TAIL_BYTES, &id, &is_notice) else { return false };
-    newest(&format!("{session}/subagents/agent-{agent}.jsonl"), TAIL_BYTES, "tool_use", &is_call).is_none_or(|last| last <= ended)
+    newest(&file, TAIL_BYTES, "tool_use", &is_call).is_none_or(|last| last <= ended)
 }
 
 /// Why the message `text` to `agent` waits, when it would cut a batch. It is kept for the agent then; one that is no text or
