@@ -24,7 +24,7 @@ use crate::one_file_messages::{one_file_msg, read_file_msg, Refused};
 use crate::one_file_search::{exempt_files, fed_read, fed_search, one_file_search, reads_one_file, Found};
 use crate::pipe_tree_search::targets_only_scratch;
 use crate::registry_target::registry_target;
-use crate::text::{base_name, before_outer_closer, pattern, positionals, slashed, unquote};
+use crate::text::{base_name, before_outer_closer, home_path, pattern, positionals, slashed, unquote};
 
 /// Text tools that read or search file content.
 pub static SEARCH: LazyLock<Regex> =
@@ -169,14 +169,13 @@ impl Gate<'_> {
     /// The block for a search a one-file search names or a pipe feeds; None when its files are exempt.
     fn one_file_verdict(&self, command: &str, found: Found, read: bool) -> Option<Block> {
         let (cwd, env) = (&self.segment_cwd, &self.call.env);
-        let named = found.files.clone();
+        let home = env.home_dir();
+        let named: Vec<String> = found.files.iter().map(|file| home_path(file, &self.command, &home)).collect();
         // After a `cd` the files are resolved against the directory it chose, so the printed line works from anywhere.
-        let files = if cwd == self.process_cwd() {
-            found.files.clone()
-        } else {
-            found.files.iter().map(|f| slashed(&resolve(Style::native(), cwd, &[&to_path(f, env)]))).collect()
-        };
-        if self.grep_input.is_some() || exempt_files(&files, &self.root, cwd, env) || self.names_exempt_files(&named) {
+        let moved = cwd != self.process_cwd();
+        let full: Vec<String> = if moved { named.iter().map(|f| slashed(&resolve(Style::native(), cwd, &[&to_path(f, env)]))).collect() } else { named.clone() };
+        let files = if moved { full.clone() } else { found.files.clone() };
+        if self.grep_input.is_some() || exempt_files(&full, &self.root, cwd, env) || self.names_exempt_files(&named) {
             return None;
         }
         let searched = found.pattern.clone().or_else(|| self.pattern_of(command));

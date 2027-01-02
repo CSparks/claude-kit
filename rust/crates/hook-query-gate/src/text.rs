@@ -73,6 +73,15 @@ pub fn slashed(path: &str) -> String {
     path.replace('\\', "/")
 }
 
+/// `file` with a leading tilde read as the shell reads it: the home folder, unless `command` writes it in quotes.
+pub fn home_path(file: &str, command: &str, home: &str) -> String {
+    let quoted = ['"', '\''].iter().any(|quote| command.contains(&format!("{quote}{file}")));
+    match file.strip_prefix('~') {
+        Some(rest) if !quoted && (rest.is_empty() || rest.starts_with(['/', '\\'])) => slashed(&format!("{home}{rest}")),
+        _ => file.to_string(),
+    }
+}
+
 /// The words that are not flags, one quote at either end removed.
 pub fn positionals(argv: &[String]) -> Vec<String> {
     argv.iter().filter(|a| !a.starts_with('-')).map(|a| unquote(a).to_string()).collect()
