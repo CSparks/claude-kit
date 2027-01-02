@@ -1,6 +1,7 @@
 ---
 name: work
-description: Pick up one named claude-kit ticket, restate its acceptance criteria, confirm scope, implement it, and stop at review. Use when the user asks to work, implement, or resume a specific ticket ID.
+description: Work one named ticket to review.
+full_description: Pick up one named claude-kit ticket, restate its acceptance criteria, confirm scope, implement it, and stop at review. Use when the user asks to work, implement, or resume a specific ticket ID.
 ---
 
 # Work a named ticket

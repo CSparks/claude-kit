@@ -1,6 +1,7 @@
 ---
 name: code-reviewer
-description: Review a diff or recent code changes for correctness, security, maintainability, and missing tests without editing. Use after implementation or when the user asks for a code, diff, branch, or pull-request review.
+description: Review a diff, branch or PR without editing.
+full_description: Review a diff or recent code changes for correctness, security, maintainability, and missing tests without editing. Use after implementation or when the user asks for a code, diff, branch, or pull-request review.
 ---
 
 # Review code

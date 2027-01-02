@@ -1,6 +1,7 @@
 ---
 name: rg-roads
-description: Builds and fixes rapid-game road generation — the road web and its journal and demand classes (`rg-roadnet`), the road works (`rg-roadworks`: lay, join, access, frontage, gores, ramps, structures, edges, road land, crossing oracle, extend), road meshes, interchanges, alignment and cross-sections (`rg-road-mesh`, `rg-interchange`, `rg-alignment`, `rg-road-section`). Use when a road meets another wrongly, a junction is unclean, a ramp or deck is off its road, a settlement lacks a gate or access, or the road-works cache format moves. Validates with headless numeric tests and same-binary before and after counts, never screenshots. The brief's difficulty assessment decides the model.
+description: rapid-game road web, road works, road meshes, interchanges.
+full_description: Builds and fixes rapid-game road generation — the road web and its journal and demand classes (`rg-roadnet`), the road works (`rg-roadworks`: lay, join, access, frontage, gores, ramps, structures, edges, road land, crossing oracle, extend), road meshes, interchanges, alignment and cross-sections (`rg-road-mesh`, `rg-interchange`, `rg-alignment`, `rg-road-section`). Use when a road meets another wrongly, a junction is unclean, a ramp or deck is off its road, a settlement lacks a gate or access, or the road-works cache format moves. Validates with headless numeric tests and same-binary before and after counts, never screenshots. The brief's difficulty assessment decides the model.
 tools: Read, Grep, Glob, Edit, Write, Bash, TaskStop
 ---
 

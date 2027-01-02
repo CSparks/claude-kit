@@ -1,6 +1,7 @@
 ---
 name: decide
-description: Batch unresolved project decisions into a structured questionnaire and persist the answers. Use when the user asks to decide open questions, resolve pending choices, or run the decision queue.
+description: Put open project decisions to the user and record the answers.
+full_description: Batch unresolved project decisions into a structured questionnaire and persist the answers. Use when the user asks to decide open questions, resolve pending choices, or run the decision queue.
 ---
 
 # Resolve pending decisions

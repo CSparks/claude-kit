@@ -1,6 +1,7 @@
 ---
 name: claude-kit
-description: Manage work and tooling through the claude-kit repo — the canonical, cross-machine source of truth for the Claude Code and Codex workflow (.ai/ capture→triage→work→drain→flush), enforcement hooks, and shared commands, agents, and skills. Use when setting up a project, driving the backlog, or maintaining reusable workflow tooling.
+description: The kit's workflow, hooks and tooling; project setup.
+full_description: Manage work and tooling through the claude-kit repo — the canonical, cross-machine source of truth for the Claude Code and Codex workflow (.ai/ capture→triage→work→drain→flush), enforcement hooks, and shared commands, agents, and skills. Use when setting up a project, driving the backlog, or maintaining reusable workflow tooling.
 ---
 
 # claude-kit — managing work and tooling

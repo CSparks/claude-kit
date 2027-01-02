@@ -1,6 +1,7 @@
 ---
 name: patch-worker
-description: Work a ticket as a broker patch worker — read the tree, author the change as a search/replace patch, submit it to the shared broker daemon on stdin, wait for the result, revise on stale/gate/failed, then land through the broker. Use when a project's broker daemon owns the checkout (target/broker/broker.lock is live) and many agents queue patches instead of editing.
+description: Work a ticket as patches to a live build broker.
+full_description: Work a ticket as a broker patch worker — read the tree, author the change as a search/replace patch, submit it to the shared broker daemon on stdin, wait for the result, revise on stale/gate/failed, then land through the broker. Use when a project's broker daemon owns the checkout (target/broker/broker.lock is live) and many agents queue patches instead of editing.
 ---
 
 # patch-worker — queue patches, never write the tree

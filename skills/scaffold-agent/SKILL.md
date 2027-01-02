@@ -1,6 +1,7 @@
 ---
 name: scaffold-agent
-description: Scaffold a committed project-local knowledge agent for Claude Code, Codex, or both, pre-filled from verified domain conventions and past gotchas. Use when a domain keeps recurring across delegations and needs a durable agent under .claude/agents or .codex/agents.
+description: Create a project-local agent for a recurring domain.
+full_description: Scaffold a committed project-local knowledge agent for Claude Code, Codex, or both, pre-filled from verified domain conventions and past gotchas. Use when a domain keeps recurring across delegations and needs a durable agent under .claude/agents or .codex/agents.
 ---
 
 # scaffold-agent

@@ -1,6 +1,7 @@
 ---
 name: rg-terrain-mesh
-description: Builds and fixes the rapid-game terrain volume mesher in `rg-terrain` — constrained chunk meshes, edge lines, creases, soil roughness, cut walls and faces, chunk seams — and how it meets road land. Use when terrain stands over a road's surface, a wall or crease crosses a deck edge, a seam cracks, or roughness or lines misbehave. Validates by reading the drawn mesh against the height stack at lattice points and by headless tests, never screenshots. The brief's difficulty assessment decides the model.
+description: rapid-game terrain volume mesher.
+full_description: Builds and fixes the rapid-game terrain volume mesher in `rg-terrain` — constrained chunk meshes, edge lines, creases, soil roughness, cut walls and faces, chunk seams — and how it meets road land. Use when terrain stands over a road's surface, a wall or crease crosses a deck edge, a seam cracks, or roughness or lines misbehave. Validates by reading the drawn mesh against the height stack at lattice points and by headless tests, never screenshots. The brief's difficulty assessment decides the model.
 tools: Read, Grep, Glob, Edit, Write, Bash, TaskStop
 ---
 

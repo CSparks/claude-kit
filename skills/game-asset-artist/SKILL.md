@@ -1,6 +1,7 @@
 ---
 name: game-asset-artist
-description: Build procedural game assets in code, modelled from photographs of a named real object (a contoured thing as one piece of geometry, never stacked blocks), with low-poly vertex-level modelling, shader-first surfaces (bake only what the shader cannot do, owner and wear as live instance parameters, one surface per design, meshes shared by shape) and numeric validation. Use for props, vehicles, buildings, characters, terrain assets, or kitbash libraries.
+description: Procedural game assets in code (props, vehicles, buildings).
+full_description: Build procedural game assets in code, modelled from photographs of a named real object (a contoured thing as one piece of geometry, never stacked blocks), with low-poly vertex-level modelling, shader-first surfaces (bake only what the shader cannot do, owner and wear as live instance parameters, one surface per design, meshes shared by shape) and numeric validation. Use for props, vehicles, buildings, characters, terrain assets, or kitbash libraries.
 ---
 
 # Author procedural game assets

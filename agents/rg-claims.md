@@ -1,6 +1,7 @@
 ---
 name: rg-claims
-description: Builds and fixes the rapid-game land-claiming system — the use-agnostic claims core (`rg-claims`), the land record built on it (`rg-landrecord`), the plan map drawn from a record (`rg-plan-map`), curb runs (`rg-curb`) and the roadside tiers (curb to building, a module of the land record). Use when a road, street, lot, building or landscape builder must claim land through the record instead of keeping its own keep-out, when a collision rule, seam, grid, journal, restore or parity check moves, or the record's stage in the world build changes. Validates with outcome-digest parity and headless numeric tests, never screenshots. The brief's difficulty assessment decides the model.
+description: rapid-game land claims, land record, plan map, curbs.
+full_description: Builds and fixes the rapid-game land-claiming system — the use-agnostic claims core (`rg-claims`), the land record built on it (`rg-landrecord`), the plan map drawn from a record (`rg-plan-map`), curb runs (`rg-curb`) and the roadside tiers (curb to building, a module of the land record). Use when a road, street, lot, building or landscape builder must claim land through the record instead of keeping its own keep-out, when a collision rule, seam, grid, journal, restore or parity check moves, or the record's stage in the world build changes. Validates with outcome-digest parity and headless numeric tests, never screenshots. The brief's difficulty assessment decides the model.
 tools: Read, Grep, Glob, Edit, Write, Bash, TaskStop
 ---
 

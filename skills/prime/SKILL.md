@@ -1,6 +1,7 @@
 ---
 name: prime
-description: Reconstruct a human-readable briefing from durable claude-kit state across one or more projects. Use when starting or resuming work, catching up after a gap, or asking what currently needs attention.
+description: Briefing from disk state when starting or resuming.
+full_description: Reconstruct a human-readable briefing from durable claude-kit state across one or more projects. Use when starting or resuming work, catching up after a gap, or asking what currently needs attention.
 ---
 
 # Prime from durable state

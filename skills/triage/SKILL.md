@@ -1,6 +1,7 @@
 ---
 name: triage
-description: Drain claude-kit inbox captures into tickets, questions, decisions, and notes, then report the prioritized worklist. Use when the user asks to triage captures, process the inbox, or organize incoming work.
+description: Turn inbox captures into tickets and notes.
+full_description: Drain claude-kit inbox captures into tickets, questions, decisions, and notes, then report the prioritized worklist. Use when the user asks to triage captures, process the inbox, or organize incoming work.
 ---
 
 # Triage captures

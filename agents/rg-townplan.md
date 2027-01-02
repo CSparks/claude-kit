@@ -1,6 +1,7 @@
 ---
 name: rg-townplan
-description: Builds and fixes rapid-game settlement layout in `rg-townplan` — streets before lots, the cut-through cap, lots, buildings, drives, fences and furniture, gates, and streets proposed into the one road web. Use when a town has doubled or overlong streets, buildings with no street access, a gateless settlement, wrong lot or building counts, or the plan format moves. Validates with headless plan digests and census counts on named proof sites, never screenshots. The brief's difficulty assessment decides the model.
+description: rapid-game settlement layout: streets, lots, buildings.
+full_description: Builds and fixes rapid-game settlement layout in `rg-townplan` — streets before lots, the cut-through cap, lots, buildings, drives, fences and furniture, gates, and streets proposed into the one road web. Use when a town has doubled or overlong streets, buildings with no street access, a gateless settlement, wrong lot or building counts, or the plan format moves. Validates with headless plan digests and census counts on named proof sites, never screenshots. The brief's difficulty assessment decides the model.
 tools: Read, Grep, Glob, Edit, Write, Bash, TaskStop
 ---
 

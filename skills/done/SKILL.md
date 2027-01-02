@@ -1,6 +1,7 @@
 ---
 name: done
-description: Close a reviewed claude-kit ticket with explicit human acceptance. Use only when the user asks to mark a ticket done, accepts UAT, or approves closure of a review-stage item.
+description: Close a reviewed ticket, only on the user's acceptance.
+full_description: Close a reviewed claude-kit ticket with explicit human acceptance. Use only when the user asks to mark a ticket done, accepts UAT, or approves closure of a review-stage item.
 ---
 
 # Close a reviewed ticket

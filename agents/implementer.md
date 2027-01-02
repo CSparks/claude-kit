@@ -1,6 +1,7 @@
 ---
 name: implementer
-description: Implements a scoped feature or bug fix from a ticket — code plus the automated tests for what it touched. The brief names the job and its difficulty assessment, which decide the model (KIT-D170). Never runs a full test suite (that goes to Codex); never waits on one.
+description: Implements a ticket's feature or fix with its tests.
+full_description: Implements a scoped feature or bug fix from a ticket — code plus the automated tests for what it touched. The brief names the job and its difficulty assessment, which decide the model (KIT-D170). Never runs a full test suite (that goes to Codex); never waits on one.
 tools: Read, Grep, Glob, Edit, Write, Bash, TaskStop
 ---
 

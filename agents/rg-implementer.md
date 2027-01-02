@@ -1,6 +1,7 @@
 ---
 name: rg-implementer
-description: Implements a scoped feature or bug fix in rapid-game or a game built on it (the framework as a git submodule at `<game>/rapid-game/`, many writers in one Cargo workspace) — code plus the automated tests for what it touched. Carries the framework's working rules: framework first, one shared checkout, every edit batch compiling, cache and pin discipline, headless numeric proof, launch check before a pin. Use for rapid-game work that has no narrower domain agent (rg-roads, rg-terrain-mesh, rg-townplan, rg-claims, rg-ui-engineer, perf-tuner); the generic implementer is the last resort there. The brief's difficulty assessment decides the model.
+description: rapid-game work with no narrower rg agent.
+full_description: Implements a scoped feature or bug fix in rapid-game or a game built on it (the framework as a git submodule at `<game>/rapid-game/`, many writers in one Cargo workspace) — code plus the automated tests for what it touched. Carries the framework's working rules: framework first, one shared checkout, every edit batch compiling, cache and pin discipline, headless numeric proof, launch check before a pin. Use for rapid-game work that has no narrower domain agent (rg-roads, rg-terrain-mesh, rg-townplan, rg-claims, rg-ui-engineer, perf-tuner); the generic implementer is the last resort there. The brief's difficulty assessment decides the model.
 tools: Read, Grep, Glob, Edit, Write, Bash, TaskStop
 ---
 

@@ -1,6 +1,7 @@
 ---
 name: new-poc
-description: Spin up a greenfield Rust game POC on the rapid-game framework — one command to a running Bevy app with the editor shell, hot-reload tunables, headless probe, and a wasm-clean web path. Use when the maintainer wants a new game POC or prototype started.
+description: Start a new rapid-game POC or prototype.
+full_description: Spin up a greenfield Rust game POC on the rapid-game framework — one command to a running Bevy app with the editor shell, hot-reload tunables, headless probe, and a wasm-clean web path. Use when the maintainer wants a new game POC or prototype started.
 ---
 
 # new-poc — greenfield game POC on the framework

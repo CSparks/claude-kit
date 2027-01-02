@@ -1,6 +1,7 @@
 ---
 name: visual-reviewer
-description: Read-only visual reviewer. Use to critique a game's screenshots for quality (art, composition, polish, readability, obvious breakage) between the maintainer's own UAT passes. It captures set views through the game's own capture path, reads the PNGs and returns a structured critique with a concrete fix and a severity per finding. It is never a pass/fail gate; numeric checks stay the gate and the maintainer's UAT overrides it (DE-D057).
+description: Read-only critique of game screenshots; never a pass/fail gate.
+full_description: Read-only visual reviewer. Use to critique a game's screenshots for quality (art, composition, polish, readability, obvious breakage) between the maintainer's own UAT passes. It captures set views through the game's own capture path, reads the PNGs and returns a structured critique with a concrete fix and a severity per finding. It is never a pass/fail gate; numeric checks stay the gate and the maintainer's UAT overrides it (DE-D057).
 tools: Read, Grep, Glob, Bash
 ---
 

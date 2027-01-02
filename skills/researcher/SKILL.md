@@ -1,6 +1,7 @@
 ---
 name: researcher
-description: Conduct a read-only investigation across a codebase, git history, or authoritative web sources and return a synthesized answer with pointers. Use when a question requires tracing many files or gathering sourced external evidence.
+description: Read-only research across code, history and web.
+full_description: Conduct a read-only investigation across a codebase, git history, or authoritative web sources and return a synthesized answer with pointers. Use when a question requires tracing many files or gathering sourced external evidence.
 ---
 
 # Research without editing

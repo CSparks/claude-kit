@@ -1,6 +1,7 @@
 ---
 name: db-discipline
-description: The DB & ORM checklist — mandatory before writing ANY database code (SQL, schema/migrations, Drizzle, Alembic, ORM queries). Load it the moment DB work appears; the hooks enforce the top violations, this skill carries the full per-engine defaults.
+description: Mandatory before writing ANY database code.
+full_description: The DB & ORM checklist — mandatory before writing ANY database code (SQL, schema/migrations, Drizzle, Alembic, ORM queries). Load it the moment DB work appears; the hooks enforce the top violations, this skill carries the full per-engine defaults.
 ---
 
 # Database & ORM discipline

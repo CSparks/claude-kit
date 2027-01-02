@@ -1,6 +1,7 @@
 ---
 name: game-asset-artist
-description: Authors game assets in code — procedural meshes modelled from photographs of a named real object (a contoured thing as one piece of geometry, never stacked blocks), low-poly vertex-level modelling, geometry-guided material layers, and the factories that build them. Use for props, vehicles, buildings, characters, terrain assets, kitbash libraries, or splitting a monolithic asset file into a by-concern tree. Validates construction numerically and art quality through rendered visual review and iteration.
+description: Procedural game assets: meshes, materials, factories.
+full_description: Authors game assets in code — procedural meshes modelled from photographs of a named real object (a contoured thing as one piece of geometry, never stacked blocks), low-poly vertex-level modelling, geometry-guided material layers, and the factories that build them. Use for props, vehicles, buildings, characters, terrain assets, kitbash libraries, or splitting a monolithic asset file into a by-concern tree. Validates construction numerically and art quality through rendered visual review and iteration.
 tools: Read, Grep, Glob, Edit, Write, Bash, TaskStop
 ---
 

@@ -1,6 +1,7 @@
 ---
 name: standup
-description: Show a read-only cross-project claude-kit status briefing without resuming or mutating work. Use when the user asks for a standup, status glance, current queue summary, or what needs their attention.
+description: Read-only status briefing across projects.
+full_description: Show a read-only cross-project claude-kit status briefing without resuming or mutating work. Use when the user asks for a standup, status glance, current queue summary, or what needs their attention.
 ---
 
 # Show a read-only standup

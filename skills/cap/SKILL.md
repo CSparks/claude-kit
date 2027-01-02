@@ -1,6 +1,7 @@
 ---
 name: cap
-description: Capture and route an interjection into the active project's .ai store without derailing current work. Use when the user says to log, capture, remember, defer, or file an idea, bug, question, decision, or note.
+description: Log an idea, bug, question, decision or note without derailing work.
+full_description: Capture and route an interjection into the active project's .ai store without derailing current work. Use when the user says to log, capture, remember, defer, or file an idea, bug, question, decision, or note.
 ---
 
 # Capture an interjection

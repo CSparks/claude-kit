@@ -1,6 +1,7 @@
 ---
 name: release-checklist
-description: Run a disciplined pre-push / pre-release verification before publishing a change — tests, build, debug-leftover scan, version/changelog, and commit hygiene. Use before opening a PR, pushing to main, or cutting a release. Reports a go/no-go with the evidence; fixes nothing on its own.
+description: Go/no-go check before a PR, push or release.
+full_description: Run a disciplined pre-push / pre-release verification before publishing a change — tests, build, debug-leftover scan, version/changelog, and commit hygiene. Use before opening a PR, pushing to main, or cutting a release. Reports a go/no-go with the evidence; fixes nothing on its own.
 ---
 
 # Release checklist
