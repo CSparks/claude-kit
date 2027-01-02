@@ -60,7 +60,14 @@ hook-service claude was red from the rules change: its test runtime had no docs 
 
 Not done: the `t rule` words in `t` usage (scripts/t.mjs holds another writer's edit).
 
+Published 2027-01-02: commit 6cfcd970, runtime 6cfcd970 (the one before was 8ac5810b).
+
+Live checks in a new headless session in GrooveGrid (session a03df80c-71a0-43ef-bcb5-771738486e2a, read from its transcripts): `q rules` and `q rules dispatch` answer; the rules message carries the summary and no-Fable rows; the dispatch rule about tags came once, with the first agent call, and not again with the second; no game-art rule appeared although the session read an image and named an asset; the Explore agent was handed the read-only rules and no writer rule.
+
+Handoff (what is left): the coordinator recomposes ~/.claude/CLAUDE.md with the bootstrap, then takes the after-numbers with the command in the plan note; the `t rule` words go into `t` usage once scripts/t.mjs is free; hooks/README.md still describes the old block (another session's file); the stash "KIT-T2747: reviewer file with its own section overwritten" is untouched, it also holds other sessions' staged kit-shell files.
+
 ## History
 - [2027-01-02 06:21] (created) feature — Rule manager: one register holds every rule once with its tier, the situation that loads it, its source ruling and the gate that enforces…
 - [2027-01-02 07:10] (landed) 0e55ab26 Two standing rules say again what they said: check the CPU before a benchmark, work unaided at night (implements KIT-T27
-- [2027-01-02 07:51] (landed) d20e702c One register holds every kit rule; tier 1 is made from it at 4.3k characters, the rest is shown with its work or looked 
+- [2027-01-02 07:51] (landed) d20e702c One register holds every kit rule; tier 1 is made from it at 4.3k characters, the rest is shown with its work or looked
+- [2027-01-02 08:12] (landed) 6cfcd970 Tier 1 says each rule once and holds the three that cannot be undone (implements KIT-T2747, KIT-D255)
