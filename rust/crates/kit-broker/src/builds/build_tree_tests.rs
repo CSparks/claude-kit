@@ -33,11 +33,25 @@ fn a_tie_rounds_up_as_to_fixed_does() {
 }
 
 #[test]
+fn the_size_of_a_profile_folder_that_was_emptied_no_longer_counts() {
+    let scratch = Scratch::new("storage-emptied");
+    let (home, full, emptied) = (scratch.path("sweep"), scratch.path("full/debug"), scratch.path("emptied/debug"));
+    scratch.write("full/debug/deps/a.rlib", "a");
+    std::fs::create_dir_all(&emptied).expect("profile");
+    for (name, profile) in [("a", &full), ("b", &emptied)] {
+        scratch.write(&format!("sweep/claude-kit-build-storage/measure-{name}.json"), &json!({ "profile": profile, "total": GIB }).to_string());
+    }
+    let env = Env::from_pairs([("CLAUDE_KIT_SWEEP_HOME", home.as_str())]);
+    let counted: Vec<_> = crate::builds::ledger::all_measures(&env).iter().map(|record| record["profile"].clone()).collect();
+    assert_eq!(counted, [json!(full)]);
+}
+
+#[test]
 fn the_lines_are_the_javascripts_near_a_limit_and_quiet_within_it() {
     let scratch = Scratch::new("storage");
     let home = scratch.path("sweep");
     let profile = scratch.path("project/target/debug");
-    std::fs::create_dir_all(&profile).expect("profile");
+    scratch.write("project/target/debug/deps/a.rlib", "a");
     let now = kit_base::clock::Clock::system().now_ms;
     let drive = drive_of(&scratch.root(), &profile).expect("drive").id;
     scratch.write("sweep/claude-kit-build-storage.json", r#"{"capGb":1,"floorGb":0.000001}"#);

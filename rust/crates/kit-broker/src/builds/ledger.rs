@@ -24,7 +24,7 @@ pub fn file_of(dir: &str, kind: &str, key: &str) -> String {
     jspath::join(Style::native(), &[dir, &format!("{kind}-{}.json", path_key(key))])
 }
 
-/// Every profile folder's record; the record of a profile folder that is gone is removed.
+/// Every profile folder's record; the record of a profile folder that is gone or empty is removed.
 pub fn all_measures(env: &Env) -> Vec<Value> {
     let dir = ledger_dir(env);
     let Ok(entries) = std::fs::read_dir(&dir) else { return Vec::new() };
@@ -43,7 +43,7 @@ pub fn all_measures(env: &Env) -> Vec<Value> {
         .filter(|record| {
             let profile = record.get("profile").and_then(Value::as_str).filter(|p| !p.is_empty());
             let (Some(profile), true) = (profile, record.get("total").is_some_and(Value::is_number)) else { return false };
-            if std::path::Path::new(profile).exists() {
+            if std::fs::read_dir(profile).is_ok_and(|mut held| held.next().is_some()) {
                 return true;
             }
             for kind in [MEASURE, SIZES, ITEMS] {
