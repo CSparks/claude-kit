@@ -30,6 +30,8 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 ## Notes
 Fixed on committed code; the same fault was filed twice (also KIT-T2751, whose writer worked beside this one). The records.rs and landed_edits.rs reads and the four build-runner modules and hook-orient size line went through kit_base::local_files in 76329759 and ecf00d72 (KIT-T2751), which took the needless reads out. Left over from 80d02812 (KIT-T2750): kit-broker/src/slots/edit_place.rs, 2 calls, both needed: fs::write and fs::remove_file of the kit's own refused-edit record, which the shared reader does not do; listed as 2 under the kit's own records. Evidence: cargo test -p kit-base --test file_calls: on the working tree only three untracked files of other writers remain unlisted (hook-holder-beat/src/crate_paths.rs, kit-store/src/rules/add.rs, render.rs), none on main.
 
+Not checked on a clean tree: the test was only run on the shared checkout, where it stays red for three untracked files of other writers, so 'none on main' above is inferred.
+
 ## History
 - [2027-01-02 06:46] (created) bug — file_calls test of kit-base is red on main (2027-01-02): unlisted hook-holder-beat/src/crate_paths.rs and…
 - [2027-01-02 07:27] (status) todo → review
