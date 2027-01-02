@@ -27,5 +27,9 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 ## Plan
 1.
 
+## Notes
+Cause: the refused commit named the folder agents, and a folder does not settle which of two doubted sessions wrote a file (KIT-T2461, deliberate). Both sessions held only doubted credit, from calls that ran together. 0d4e6bd3 keeps the rule and makes the refusal list the files that pass by name. Open: a command's writes are still credited to every session whose call ran beside it.
+
 ## History
 - [2027-01-02 07:05] (created) bug — commit-foreign blames another live session for files that session committed earlier and holds no change in: 2027-01-02 the 20 agents/*.md,…
+- [2027-01-02 07:25] (landed) 0d4e6bd3 A refused folder commit says which files are this session's too and pass by name (implements KIT-T2754)

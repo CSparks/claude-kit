@@ -39,6 +39,8 @@ Left red, three places:
 
 hooks/README.md carries uncommitted edits (no claim names it; file time about two and a half days old). When it is committed, in the resume-check row replace "context size never blocks a resume (KIT-D149, KIT-D158)" with "a message that gives a new job to an agent at or over the handover size is not sent; one marked [stop], [correction], [answer] or [write-handoff] passes, and size alone never blocks a resume of the work in hand (KIT-D254)".
 
+Fixed in ecf00d72: cost.rs reads through local_files; kit-build is down to its real count 49. kit-build calls that cannot use the reader, in the new stale-link code: stale_link.rs remove_file of a stale library, create_dir_all and write of the cleared-record. The lock open moved to local_files::open (lock test passes). Not in that commit: hook-holder-beat/src/crate_paths.rs (untracked, another writer) and kit-store/src/rules/add.rs, render.rs (another writer's work in progress).
+
 ## History
 - [2027-01-02 06:48] (created) bug — kit-base test file_calls red on main 2027-01-02 (00:45, HEAD 175c6d96): five places, not three.
 - [2027-01-02 07:05] (edit) Notes replaced
